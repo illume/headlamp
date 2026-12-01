@@ -26,7 +26,7 @@ import {
   ResourceTableColumn,
   ResourceTableProps,
 } from '../common/Resource/ResourceTable';
-import { getPrinterColumnValue } from './printerColumnValue';
+import { getPrinterColumnTime, getPrinterColumnValue } from './printerColumnValue';
 
 export default function CustomResourceList() {
   const { t } = useTranslation(['glossary', 'translation']);
@@ -151,9 +151,17 @@ function CustomResourceTableInner(
       if (colSpec.jsonPath === '.metadata.creationTimestamp') {
         continue;
       }
+      // Hide additional printer columns with priority > 0 (matching kubectl get without -o wide).
+      if ((colSpec.priority ?? 0) > 0) {
+        continue;
+      }
       cols.push({
         label: colSpec.name,
         getValue: resource => getPrinterColumnValue(resource, colSpec),
+        ...(colSpec.type === 'date' && {
+          sort: (a: KubeObject<KubeCRD>, b: KubeObject<KubeCRD>) =>
+            getPrinterColumnTime(a, colSpec) - getPrinterColumnTime(b, colSpec),
+        }),
       });
     }
     return cols;

@@ -64,7 +64,7 @@ function deepMerge(target: Record<string, any>, source: Record<string, any>): Re
  * `disabled` is a UI affordance, not a confidentiality boundary — anything
  * sensitive must be protected via RBAC on the underlying ConfigMap/Secret.
  */
-async function fetchSource(
+export async function fetchSource(
   clusterName: string,
   source: SettingsSource
 ): Promise<Record<string, any> | null> {
@@ -149,7 +149,7 @@ function resolveClusterNames(
  * Fetches cluster-defined settings for all allowed clusters.
  * Returns a map of cluster name to settings object.
  */
-async function fetchAllClusterSettings(
+export async function fetchAllClusterSettings(
   sources: Record<string, SettingsSource[]>,
   knownClusters: string[]
 ): Promise<Record<string, any>> {
