@@ -80,8 +80,8 @@ test('loads the next page of pods', async ({ page }) => {
         kind: 'PodList',
         metadata: {
           resourceVersion: isNextPage ? '2' : '1',
-          continue: isNextPage ? 'another-page' : 'next-page',
-          remainingItemCount: 1,
+          continue: isNextPage ? '' : 'next-page',
+          remainingItemCount: isNextPage ? 0 : 1,
         },
         items: isNextPage
           ? [makePod('pod-second-page', '2')]
@@ -110,11 +110,15 @@ test('loads the next page of pods', async ({ page }) => {
   await page.getByRole('button', { name: 'Show/Hide search' }).click();
   await page.locator('#table-search-field').fill('pod-second-page');
   await expect(page.getByRole('link', { name: 'pod-second-page' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
 
   const nextPageRequest = listRequests.find(
     request => request.searchParams.get('continue') === 'next-page'
   );
   expect(nextPageRequest?.searchParams.get('limit')).toBe('1000');
+  expect(
+    listRequests.filter(request => request.searchParams.get('continue') === 'next-page')
+  ).toHaveLength(1);
 });
 
 test('changes column visibility with the keyboard', async ({ page }) => {
