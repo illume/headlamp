@@ -42,7 +42,7 @@ func IsBackendTokenProtocolAuthenticated(r *http.Request) bool {
 
 // VerifyBackendToken validates an optional configured credential without writing
 // a response or mutating request state.
-func VerifyBackendToken(useInCluster bool, r *http.Request) error {
+func VerifyBackendToken(_ bool, r *http.Request) error {
 	backendTokenEnv := os.Getenv("HEADLAMP_BACKEND_TOKEN")
 	if backendTokenEnv == "" {
 		return nil

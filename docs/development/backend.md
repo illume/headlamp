@@ -463,7 +463,8 @@ restricted even with that token. Trust follows the recorded source, not the
 internal routing flag.
 Desktop/development uploads retain local exec/OIDC providers, token and
 certificate/key files, and file-backed CAs after the backend-token middleware.
-Configure a nonempty `HEADLAMP_BACKEND_TOKEN` to protect that local trust boundary.
+Configure a nonempty `HEADLAMP_BACKEND_TOKEN` to protect the optional trusted-proxy
+boundary.
 OIDC contexts without stored credentials return HTTP 401 before provider lookup.
 API-proxy settings are resolved before credentials are replaced and retained for
 identity verification and forwarding. Gateway CA data and skip-verification
@@ -481,7 +482,8 @@ configured CA files fail closed. Embedded CA data takes precedence over a file.
 In-cluster service-account credentials are not used in place of a missing user
 token unless unsafe service-account mode was explicitly enabled. That unsafe
 mode deliberately shares the service-account identity, not individual user
-ownership. Desktop backend-token protection remains an additional boundary.
+ownership. Configured backend-token protection remains an additional boundary
+without replacing that per-user authorization.
 
 Run the local HTTP end-to-end and ownership regressions without a Kubernetes cluster:
 

@@ -32,6 +32,7 @@ const (
 	backendTokenProtocolPrefix = "base64url.headlamp.backend.authorization.k8s.io." // #nosec G101
 )
 
+//nolint:funlen // Table-driven test covers local and in-cluster direct checks.
 func TestCheckBackendToken(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -80,6 +81,12 @@ func TestCheckBackendToken(t *testing.T) {
 			envToken:     "desktop-token",
 			wantStatus:   http.StatusForbidden,
 			wantError:    true,
+		},
+		{
+			name:         "in-cluster bypass without configured token",
+			useInCluster: true,
+			headerToken:  "unvalidated-token",
+			wantStatus:   http.StatusOK,
 		},
 	}
 
@@ -220,7 +227,7 @@ func TestNewBackendTokenMiddleware(t *testing.T) {
 			name:            "in-cluster missing token rejects bearer authorization",
 			useInCluster:    true,
 			configuredToken: validToken,
-			authorization:   "******",
+			authorization:   "Bearer " + "x",
 			wantStatus:      http.StatusForbidden,
 		},
 		{
