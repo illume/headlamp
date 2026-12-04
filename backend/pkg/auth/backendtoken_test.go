@@ -60,11 +60,26 @@ func TestCheckBackendToken(t *testing.T) {
 			wantStatus:  http.StatusOK,
 		},
 		{
-			name:         "in-cluster bypass",
+			name:         "in-cluster valid token",
+			useInCluster: true,
+			envToken:     "desktop-token",
+			headerToken:  "desktop-token",
+			wantStatus:   http.StatusOK,
+		},
+		{
+			name:         "in-cluster wrong token",
 			useInCluster: true,
 			envToken:     "desktop-token",
 			headerToken:  "wrong-token",
-			wantStatus:   http.StatusOK,
+			wantStatus:   http.StatusForbidden,
+			wantError:    true,
+		},
+		{
+			name:         "in-cluster missing token",
+			useInCluster: true,
+			envToken:     "desktop-token",
+			wantStatus:   http.StatusForbidden,
+			wantError:    true,
 		},
 	}
 
@@ -116,6 +131,7 @@ func TestNewBackendTokenMiddleware(t *testing.T) {
 		tokenHeader         string
 		extraTokenHeaders   []string
 		protocolHeaders     []string
+		authorization       string
 		wantStatus          int
 		wantProtocol        string
 		wantTokenDownstream string
@@ -192,9 +208,31 @@ func TestNewBackendTokenMiddleware(t *testing.T) {
 			wantTokenDownstream: "unvalidated-token",
 		},
 		{
-			name:                "in-cluster bypass preserves transports",
+			name:             "in-cluster with token configured strips transports",
+			useInCluster:     true,
+			configuredToken:  validToken,
+			tokenHeader:      validToken,
+			protocolHeaders:  []string{tokenProtocol},
+			wantStatus:       http.StatusNoContent,
+			wantProtocolAuth: true,
+		},
+		{
+			name:            "in-cluster missing token rejects bearer authorization",
+			useInCluster:    true,
+			configuredToken: validToken,
+			authorization:   "******",
+			wantStatus:      http.StatusForbidden,
+		},
+		{
+			name:            "in-cluster wrong token is rejected",
+			useInCluster:    true,
+			configuredToken: validToken,
+			tokenHeader:     "wrong-token",
+			wantStatus:      http.StatusForbidden,
+		},
+		{
+			name:                "in-cluster without configured token preserves transports",
 			useInCluster:        true,
-			configuredToken:     validToken,
 			tokenHeader:         "unvalidated-token",
 			protocolHeaders:     []string{backendTokenProtocolPrefix + "%"},
 			wantStatus:          http.StatusNoContent,
@@ -214,6 +252,7 @@ func TestNewBackendTokenMiddleware(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			})
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+			req.Header.Set("Authorization", tt.authorization)
 
 			if tt.tokenHeader != "" {
 				req.Header.Set(backendTokenHeader, tt.tokenHeader)

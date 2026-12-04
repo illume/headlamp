@@ -40,11 +40,11 @@ func IsBackendTokenProtocolAuthenticated(r *http.Request) bool {
 	return authenticated
 }
 
-// VerifyBackendToken validates an optional desktop credential without writing
+// VerifyBackendToken validates an optional configured credential without writing
 // a response or mutating request state.
 func VerifyBackendToken(useInCluster bool, r *http.Request) error {
 	backendTokenEnv := os.Getenv("HEADLAMP_BACKEND_TOKEN")
-	if useInCluster || backendTokenEnv == "" {
+	if backendTokenEnv == "" {
 		return nil
 	}
 
@@ -75,7 +75,7 @@ func VerifyBackendToken(useInCluster bool, r *http.Request) error {
 	return nil
 }
 
-// CheckBackendToken verifies that a request carries the token configured by the desktop app.
+// CheckBackendToken verifies that a request carries the configured backend token.
 func CheckBackendToken(useInCluster bool, w http.ResponseWriter, r *http.Request) error {
 	if err := VerifyBackendToken(useInCluster, r); err != nil {
 		http.Error(w, "access denied", http.StatusForbidden)
@@ -85,12 +85,12 @@ func CheckBackendToken(useInCluster bool, w http.ResponseWriter, r *http.Request
 	return nil
 }
 
-// NewBackendTokenMiddleware protects API requests when the desktop app configures
-// a per-launch token and removes the private credential before forwarding.
+// NewBackendTokenMiddleware protects API requests when a backend token is
+// configured and removes the private credential before forwarding.
 func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if useInCluster || os.Getenv("HEADLAMP_BACKEND_TOKEN") == "" {
+			if os.Getenv("HEADLAMP_BACKEND_TOKEN") == "" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -102,7 +102,7 @@ func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handle
 
 			usedProtocol := hasBackendTokenProtocol(r)
 
-			if err := VerifyBackendToken(false, r); err != nil {
+			if err := VerifyBackendToken(useInCluster, r); err != nil {
 				http.Error(w, "access denied", http.StatusForbidden)
 
 				return
@@ -113,7 +113,7 @@ func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handle
 				return
 			}
 
-			if err := CheckBackendToken(false, w, r); err != nil {
+			if err := CheckBackendToken(useInCluster, w, r); err != nil {
 				return
 			}
 

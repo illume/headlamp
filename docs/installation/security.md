@@ -29,6 +29,51 @@ Headlamp has two primary deployment models with different trust boundaries:
   cluster, plugin, Helm, or proxy routes could be reached by other local users
   or processes. See [Backend token protection](../development/backend.md#backend-token-protection).
 
+## Optional in-cluster backend token
+
+Set `HEADLAMP_BACKEND_TOKEN` to add a server-to-server credential check in
+front of protected in-cluster routes. This is defence in depth: after this
+check, Headlamp still authenticates the user and sends the user's credentials
+to Kubernetes, where RBAC authorizes the request. An `Authorization` bearer
+token does not satisfy the backend-token check, and a configured token is
+stripped before requests are forwarded upstream.
+
+The browser and public frontend assets must never receive this secret. Configure
+a trusted proxy to remove or overwrite any client-supplied
+`X-HEADLAMP_BACKEND-TOKEN` header, then inject the configured value before
+forwarding to Headlamp. WebSocket requests need the same treatment. Restrict the
+Headlamp Service and pod network so clients cannot bypass that proxy; token
+protection is not a replacement for network controls.
+
+Supply the value from a Kubernetes Secret using the chart's `env` configuration:
+
+```yaml
+env:
+  - name: HEADLAMP_BACKEND_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: headlamp-backend-token
+        key: token
+```
+
+Keep the token stable for all replicas and pod restarts, and manage it as a
+server-side deployment secret. Do not generate a different token in each pod,
+embed it in a frontend build, return it from `/config`, log it, or include it
+in authentication errors. When rotating the value, coordinate the proxy secret
+and all Headlamp replicas. Headlamp accepts one token, so a rolling transition
+between different values can briefly reject requests; use an aligned deployment
+window or route traffic only to replicas matching the active proxy secret.
+
+Protection covers backend API routes, including configuration, cluster API and
+service proxying, Helm, port-forwarding, WebSockets, cluster management, and
+authentication-management endpoints, plus plugin deletion. Root/static assets,
+plugin listing and assets, metrics, and OIDC login/callback routes remain
+available without this header. The chart's default health probe uses the public
+root route, so it does not need the backend token.
+
+When `HEADLAMP_BACKEND_TOKEN` is unset or empty, compatibility is unchanged in
+both desktop and in-cluster modes.
+
 ## Authentication and RBAC
 
 - **Per-user credentials:** Headlamp relies on Kubernetes

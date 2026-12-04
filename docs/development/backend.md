@@ -77,22 +77,28 @@ backend binaries, including packaged desktop resources.
 
 ## Backend token protection
 
-`HEADLAMP_BACKEND_TOKEN` enables a local trust boundary around protected backend
-routes. The desktop app generates a random token for each launch and sends it to
-its backend and renderer. Development commands such as `npm run backend:start`
-set a predictable token for local use.
+`HEADLAMP_BACKEND_TOKEN` enables a server-side trust boundary around protected
+backend routes. The desktop app generates a random token for each launch and
+sends it to its backend and renderer. Development commands such as
+`npm run backend:start` set a predictable token for local use. An in-cluster
+deployment can configure the same token when a trusted proxy injects it on
+forwarded requests.
 
 When `HEADLAMP_BACKEND_TOKEN` is unset or empty, backend-token enforcement is
-disabled. This opt-in behavior preserves standalone development and test setups
-that start the backend directly. Do not expose a non-in-cluster server with an
-empty token: protected cluster, plugin, Helm, and proxy routes are then available
-without this additional credential check.
+disabled in every deployment mode. This opt-in behavior preserves existing
+desktop, in-cluster, development, and test behavior. Do not expose a server with
+an empty token when this additional boundary is required: protected cluster,
+plugin, Helm, and proxy routes are then available without the extra credential
+check.
 
 When the variable is non-empty, clients must send the same value in the
 `X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use Headlamp's private
-backend-token subprotocol instead. In-cluster mode does not use this desktop
-token boundary and continues to rely on its configured authentication and
-authorization mechanisms.
+backend-token subprotocol instead. The backend validates this credential before
+normal user authentication and Kubernetes authorization, then removes it before
+forwarding the request upstream. A bearer token or other user credential cannot
+substitute for a configured backend token. See
+[Security Requirements and Expectations](../installation/security.md#optional-in-cluster-backend-token)
+for deployment and trusted-proxy guidance.
 
 ## Multiplexed WebSocket ownership
 
