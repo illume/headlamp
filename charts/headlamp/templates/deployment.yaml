@@ -106,6 +106,19 @@
   {{- end }}
 {{- end }}
 
+{{- $writableRootEnv := list }}
+{{- if $readOnlyRootFs }}
+  {{- range $entry := list
+        (dict "name" "XDG_CONFIG_HOME" "value" "/tmp/.config")
+        (dict "name" "HELM_CONFIG_HOME" "value" "/tmp/.config/helm")
+        (dict "name" "HELM_CACHE_HOME" "value" "/tmp/.cache/helm")
+        (dict "name" "HELM_DATA_HOME" "value" "/tmp/.local/share/helm") }}
+    {{- if not (hasKey $environment $entry.name) }}
+      {{- $writableRootEnv = append $writableRootEnv $entry }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
 {{- $extraArgs := .Values.config.extraArgs }}
 {{- $argumentStates := list }}
 {{- range $extraArgs }}
@@ -281,14 +294,17 @@ spec:
             {{- end }}
           image: "{{ .Values.image.registry}}/{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{ if or $oidc .Values.env $staticPluginsDisabled }}
+          {{ if or $oidc .Values.env $staticPluginsDisabled $writableRootEnv }}
           {{- if $oidc.externalSecret.enabled }}
           # Check if externalSecret is enabled
           envFrom:
           - secretRef:
               name: {{ $oidc.externalSecret.name }}
-          {{- if or .Values.env $staticPluginsDisabled }}
+          {{- if or .Values.env $staticPluginsDisabled $writableRootEnv }}
           env:
+            {{- with $writableRootEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -299,6 +315,9 @@ spec:
           {{- end }}
           {{- else }}
           env:
+            {{- with $writableRootEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
             {{- if $oidc.secret.create }}
             {{- if $oidc.clientID }}
             - name: OIDC_CLIENT_ID

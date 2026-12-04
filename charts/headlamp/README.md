@@ -305,7 +305,7 @@ Use `["*"]` only when discovery has equivalent cluster-wide permissions.
 | securityContext.runAsUser | int | `100` | User ID to run container |
 | securityContext.runAsGroup | int | `101` | Group ID to run container |
 | securityContext.capabilities | object | `{}` | Container capabilities (e.g., drop: [ALL]) |
-| securityContext.readOnlyRootFilesystem | bool | `false` | Mount root filesystem as read-only |
+| securityContext.readOnlyRootFilesystem | bool | `true` | Mount root filesystem as read-only |
 
 NOTE: for `hostUsers=false` user namespaces must be supported. See: https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/
 
@@ -325,10 +325,22 @@ NOTE: for `hostUsers=false` user namespaces must be supported. See: https://kube
 
 ### Read-only root filesystem
 
-When `securityContext.readOnlyRootFilesystem: true` is set, the application needs a writable `/tmp` directory. The chart handles this automatically:
+The root filesystem is read-only by default. The chart supplies one narrowly scoped writable area, `/tmp`, using an `emptyDir`. It also directs XDG and Helm configuration, cache, and data writes beneath `/tmp`, which supports temporary files, enabled Helm repository operations, and backend user-plugin configuration without making other image paths writable.
 
 - An `emptyDir` volume named `headlamp-tmp` is created and mounted at `/tmp` in the main container.
 - If `pluginsManager` is enabled and its effective security context (own or inherited) also sets `readOnlyRootFilesystem: true`, a separate `emptyDir` volume named `headlamp-plugins-tmp` is created and mounted at `/tmp` in the plugin manager container.
+- The plugin manager continues to use its dedicated `plugins-dir` `emptyDir` for plugin installation and updates. Its npm cache and user configuration are written beneath `/tmp`.
+
+Writes to paths outside explicitly mounted volumes are expected to fail. Custom images and plugins that need other writable paths must supply additional `volumeMounts` and `volumes`.
+
+This default is a compatibility change for workloads that previously wrote to the container image filesystem. Add narrowly scoped writable mounts for those paths, or explicitly retain the previous behavior:
+
+```yaml
+securityContext:
+  readOnlyRootFilesystem: false
+```
+
+The non-root UID/GID and the remaining security context defaults are unchanged. Explicit environment values for `XDG_CONFIG_HOME`, `HELM_CONFIG_HOME`, `HELM_CACHE_HOME`, or `HELM_DATA_HOME` take precedence over the chart-provided `/tmp` locations; provide matching writable mounts when overriding them.
 
 **Overriding the automatic `/tmp` volume:**
 
