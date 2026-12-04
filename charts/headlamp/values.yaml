@@ -478,7 +478,9 @@ pluginsManager:
   #   limits:
   #     cpu: "1000m"
   #     memory: "4096Mi"
-  # If omitted, the plugin manager will inherit the global securityContext.
+  # If omitted, the plugin manager inherits the global securityContext. When
+  # fields are specified here, they override the matching global fields while
+  # the remaining global fields continue to apply.
   # By default the plugin manager inherits the global readOnlyRootFilesystem
   # setting. When readOnlyRootFilesystem is active (set here or inherited), the
   # chart automatically adds a writable emptyDir volume named

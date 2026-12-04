@@ -3,3 +3,5 @@ securityContext:
 
 pluginsManager:
   enabled: true
+  securityContext:
+    runAsUser: 1001

@@ -340,7 +340,9 @@ securityContext:
   readOnlyRootFilesystem: false
 ```
 
-The non-root UID/GID and the remaining security context defaults are unchanged. Explicit environment values for `XDG_CONFIG_HOME`, `HELM_CONFIG_HOME`, `HELM_CACHE_HOME`, or `HELM_DATA_HOME` take precedence over the chart-provided `/tmp` locations; provide matching writable mounts when overriding them.
+The non-root UID/GID and the remaining security context defaults are unchanged. Entries in `env` for `XDG_CONFIG_HOME`, `HELM_CONFIG_HOME`, `HELM_CACHE_HOME`, or `HELM_DATA_HOME` take precedence over the chart-provided `/tmp` locations; provide matching writable mounts when overriding them. Values supplied only through `envFrom` do not override these explicit defaults.
+
+The plugin manager inherits the global security context. Fields in `pluginsManager.securityContext` override matching global fields without removing the remaining inherited settings, including read-only root filesystem protection by default.
 
 **Overriding the automatic `/tmp` volume:**
 
