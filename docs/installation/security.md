@@ -36,7 +36,8 @@ front of protected in-cluster routes. This is defence in depth: after this
 check, Headlamp still authenticates the user and sends the user's credentials
 to Kubernetes, where RBAC authorizes the request. An `Authorization` bearer
 token does not satisfy the backend-token check, and a configured token is
-stripped before requests are forwarded upstream.
+stripped before requests are forwarded upstream. Keep Helm repository validation
+and download/response limits in place; this check does not replace either.
 
 The browser and public frontend assets must never receive this secret. Configure
 a trusted proxy to remove or overwrite any client-supplied
