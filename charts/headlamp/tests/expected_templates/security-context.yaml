@@ -208,9 +208,13 @@ spec:
             capabilities:
               drop:
               - ALL
+            privileged: false
             readOnlyRootFilesystem: true
+            runAsGroup: 101
             runAsNonRoot: true
             runAsUser: 1001
+            seccompProfile:
+              type: RuntimeDefault
       volumes:
         - name: plugins-dir
           emptyDir: {}
