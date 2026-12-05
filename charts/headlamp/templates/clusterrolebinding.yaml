@@ -1,8 +1,26 @@
-{{- if .Values.clusterRoleBinding.create -}}
+{{- $create := .Values.clusterRoleBinding.create -}}
+{{- $name := printf "%s-admin" (include "headlamp.fullname" .) -}}
+{{- $existing := lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $name -}}
+{{- $existingOwned := false -}}
+{{- if not (empty $existing) -}}
+  {{- $annotations := default (dict) $existing.metadata.annotations -}}
+  {{- $existingOwned = and
+        (eq (get $annotations "meta.helm.sh/release-name") .Release.Name)
+        (eq (get $annotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
+{{- end -}}
+{{- $preserveExisting := and .Release.IsUpgrade $existingOwned -}}
+{{- $shouldCreate := $preserveExisting -}}
+{{- $roleName := .Values.clusterRoleBinding.clusterRoleName -}}
+{{- if kindIs "bool" $create -}}
+  {{- $shouldCreate = $create -}}
+{{- else if $preserveExisting -}}
+  {{- $roleName = $existing.roleRef.name -}}
+{{- end -}}
+{{- if $shouldCreate -}}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "headlamp.fullname" . }}-admin
+  name: {{ $name }}
   labels:
     {{- include "headlamp.labels" . | nindent 4 }}
   {{- with .Values.clusterRoleBinding.annotations }}
@@ -12,7 +30,7 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ .Values.clusterRoleBinding.clusterRoleName }}
+  name: {{ $roleName }}
 subjects:
 - kind: ServiceAccount
   name: {{ include "headlamp.serviceAccountName" . }}
