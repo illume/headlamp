@@ -48,8 +48,10 @@ export default function CustomResourceDefinitionList() {
   return (
     <ResourceListView
       title={t('glossary|Custom Resources')}
+      resourceClass={CRD}
       headerProps={{
         noNamespaceFilter: true,
+        titleSideActions: [],
       }}
       data={currentItems}
       emptyActions={<EmptyStateActions />}

@@ -390,6 +390,7 @@ export function PodListRenderer(props: PodListProps) {
   return (
     <ResourceListView
       title={t('Pods')}
+      resourceClass={Pod}
       searchFilter={filterPod}
       headerProps={{
         noNamespaceFilter,

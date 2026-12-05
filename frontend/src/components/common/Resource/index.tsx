@@ -70,6 +70,8 @@ export * from './MatchExpressions';
 export * from './PortForward';
 export { default as PortForward } from './PortForward';
 export * from './Resource';
+export * from './ResourceInfoButton';
+export { default as ResourceInfoButton } from './ResourceInfoButton';
 export * from './ResourceTable';
 export * from './ResourceTableMultiActions';
 export { default as ResourceTableMultiActions } from './ResourceTableMultiActions';
