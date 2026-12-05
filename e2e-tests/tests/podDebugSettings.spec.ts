@@ -71,6 +71,8 @@ test('administrator node-shell settings apply hidden and disabled modes', async 
     'managed/debugger:v1'
   );
   await expect(page.getByRole('textbox', { name: 'Linux image' })).toBeDisabled();
-  await expect(page.getByRole('textbox', { name: 'Namespace' })).toHaveValue('managed-shells');
-  await expect(page.getByRole('textbox', { name: 'Namespace' })).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: 'Namespace', exact: true })).toHaveValue(
+    'managed-shells'
+  );
+  await expect(page.getByRole('textbox', { name: 'Namespace', exact: true })).toBeDisabled();
 });

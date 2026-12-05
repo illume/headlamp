@@ -39,8 +39,8 @@ vi.mock('../components/resourceMap/sources/definitions/relationIds', () => ({
 import {
   registerAppTheme,
   registerClusterEmptyState,
-  registerPluginSettings,
   registerClusterProviderDeleteHandler,
+  registerPluginSettings,
   registerResourceRelationProvider,
 } from './registry';
 
