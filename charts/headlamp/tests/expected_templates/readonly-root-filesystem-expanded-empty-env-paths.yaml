@@ -113,12 +113,12 @@ spec:
               value: /tmp/.config
             - name: HELM_CONFIG_HOME
               value: /tmp/.config/helm
-            - name: HELM_CACHE_HOME
-              value: /tmp/.cache/helm
             - name: HELM_DATA_HOME
               value: /tmp/.local/share/helm
             - name: EMPTY
               value: ""
+            - name: HELM_CACHE_HOME
+              value: /tmp/.cache/helm
           args:
             - "-in-cluster"
             - "-in-cluster-context-name=main"

@@ -113,8 +113,12 @@ spec:
               value: /tmp/.config
             - name: HELM_CONFIG_HOME
               value: /tmp/.config/helm
+            - name: XDG_CACHE_HOME
+              value: /tmp/.cache
             - name: HELM_CACHE_HOME
               value: /tmp/.cache/helm
+            - name: XDG_DATA_HOME
+              value: /tmp/.local/share
             - name: HELM_DATA_HOME
               value: /tmp/.local/share/helm
           args:

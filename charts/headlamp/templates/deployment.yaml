@@ -23,6 +23,7 @@
 {{- $backendEnvIssuerURL := "" }}
 {{- $oidcClientFileConfigured := false }}
 {{- $environment := dict }}
+{{- $resolvedEnv := list }}
 {{- $discoveryFlags := dict "enable-cluster-inventory" (dict "known" true "value" "false") "enable-cluster-api" (dict "known" true "value" "false") }}
 {{- $clusterInventory := .Values.config.clusterInventory | default dict }}
 {{- $clusterInventoryEnabled := $clusterInventory.enabled | default false }}
@@ -56,6 +57,7 @@
     {{- $value = .value | toString }}
   {{- end }}
   {{- $entry := include "headlamp.literalEnvValue" (dict "state" (dict "known" (hasKey . "value") "value" $value) "environment" $environment) | fromJson }}
+  {{- $resolvedEnv = append $resolvedEnv (dict "entry" . "resolved" $entry) }}
   {{- $_ := set $environment .name $entry }}
   {{- if or (not $entry.known) (ne $entry.value "") }}
     {{- if eq .name "HEADLAMP_CONFIG_ENABLE_CLUSTER_INVENTORY" }}
@@ -110,6 +112,17 @@
 {{- end }}
 
 {{- $writableRootEnv := list }}
+{{- $writablePathDefaults := dict
+      "XDG_CONFIG_HOME" "/tmp/.config"
+      "XDG_CACHE_HOME" "/tmp/.cache"
+      "XDG_DATA_HOME" "/tmp/.local/share"
+      "HELM_CONFIG_HOME" "/tmp/.config/helm"
+      "HELM_CACHE_HOME" "/tmp/.cache/helm"
+      "HELM_DATA_HOME" "/tmp/.local/share/helm" }}
+{{- $writablePathXDG := dict
+      "HELM_CONFIG_HOME" "XDG_CONFIG_HOME"
+      "HELM_CACHE_HOME" "XDG_CACHE_HOME"
+      "HELM_DATA_HOME" "XDG_DATA_HOME" }}
 {{- if $readOnlyRootFs }}
   {{- range $entry := list
         (dict "name" "XDG_CONFIG_HOME" "value" "/tmp/.config" "xdgName" "")
@@ -117,10 +130,6 @@
         (dict "name" "HELM_CACHE_HOME" "value" "/tmp/.cache/helm" "xdgName" "XDG_CACHE_HOME")
         (dict "name" "HELM_DATA_HOME" "value" "/tmp/.local/share/helm" "xdgName" "XDG_DATA_HOME") }}
     {{- $useDefault := not (hasKey $environment $entry.name) }}
-    {{- if hasKey $environment $entry.name }}
-      {{- $configured := get $environment $entry.name }}
-      {{- $useDefault = and $configured.known (eq $configured.value "") }}
-    {{- end }}
     {{- $useXDGDefault := true }}
     {{- if $entry.xdgName }}
       {{- if hasKey $environment $entry.xdgName }}
@@ -136,11 +145,20 @@
 {{- $renderedEnv := $env }}
 {{- if $readOnlyRootFs }}
   {{- $renderedEnv = list }}
-  {{- range $env }}
-    {{- $resolved := get $environment .name }}
-    {{- if not (and (has .name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (not (hasKey . "valueFrom")) $resolved.known (eq $resolved.value "")) }}
-      {{- $renderedEnv = append $renderedEnv . }}
+  {{- range $envState := $resolvedEnv }}
+    {{- $envEntry := $envState.entry }}
+    {{- $resolved := $envState.resolved }}
+    {{- $replaceWithDefault := true }}
+    {{- $xdgName := get $writablePathXDG $envEntry.name }}
+    {{- if and $xdgName (hasKey $environment $xdgName) }}
+      {{- $xdgConfigured := get $environment $xdgName }}
+      {{- $replaceWithDefault = and $xdgConfigured.known (eq $xdgConfigured.value "") }}
     {{- end }}
+    {{- if and $replaceWithDefault (has $envEntry.name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (not (hasKey $envEntry "valueFrom")) $resolved.known (eq $resolved.value "") }}
+      {{- $envEntry = deepCopy $envEntry }}
+      {{- $_ := set $envEntry "value" (get $writablePathDefaults $envEntry.name) }}
+    {{- end }}
+    {{- $renderedEnv = append $renderedEnv $envEntry }}
   {{- end }}
 {{- end }}
 
