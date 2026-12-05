@@ -54,6 +54,7 @@ type gatewayProcess struct {
 	protectedPort int
 	tls           bool
 	token         string
+	stopped       bool
 }
 
 //nolint:funlen // Starts the real binary and keeps readiness/error cleanup in one bounded helper.
@@ -64,18 +65,6 @@ func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
 	require.NoError(t, err)
 	require.NotEmpty(t, os.Getenv("HEADLAMP_E2E_BINARY"), "set HEADLAMP_E2E_BINARY to a built Headlamp backend")
 
-	publicListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	publicPort := publicListener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, publicListener.Close())
-
-	protectedListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	protectedPort := protectedListener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, protectedListener.Close())
-
 	directory := t.TempDir()
 	staticDirectory := filepath.Join(directory, "static")
 	require.NoError(t, os.Mkdir(staticDirectory, 0o700))
@@ -84,6 +73,8 @@ func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
 
 	output, err := os.CreateTemp(directory, "gateway-*.log")
 	require.NoError(t, err)
+
+	publicPort, protectedPort := ephemeralPortPair(t)
 
 	args := []string{
 		"-in-cluster",
@@ -151,7 +142,7 @@ func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
 	}()
 
 	t.Cleanup(func() {
-		process.stop(t)
+		process.cleanup(t)
 		require.NoError(t, output.Close())
 	})
 
@@ -198,9 +189,15 @@ func (p *gatewayProcess) client() *http.Client {
 func (p *gatewayProcess) stop(t *testing.T) {
 	t.Helper()
 
+	if p.stopped {
+		return
+	}
+
 	select {
 	case <-p.exited:
-		return
+		p.stopped = true
+		require.NoError(t, p.exitErr)
+		t.Fatal("gateway process exited before the test requested shutdown")
 	default:
 	}
 
@@ -213,7 +210,26 @@ func (p *gatewayProcess) stop(t *testing.T) {
 		<-p.exited
 	}
 
+	p.stopped = true
 	require.NoError(t, p.exitErr)
+}
+
+func (p *gatewayProcess) cleanup(t *testing.T) {
+	t.Helper()
+
+	if p.stopped {
+		return
+	}
+
+	select {
+	case <-p.exited:
+		p.stopped = true
+		require.NoError(t, p.exitErr)
+
+		return
+	default:
+		p.stop(t)
+	}
 }
 
 //nolint:funlen // Exercises real HTTP, network, and WebSocket gateway boundaries in one process.
@@ -379,19 +395,8 @@ func TestBackendTokenGatewayRequiresConfiguredToken(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, os.Getenv("HEADLAMP_E2E_BINARY"), "set HEADLAMP_E2E_BINARY to a built Headlamp backend")
 
-	publicListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	publicPort := publicListener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, publicListener.Close())
-
-	protectedListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	protectedPort := protectedListener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, protectedListener.Close())
-
 	directory := t.TempDir()
+	publicPort, protectedPort := ephemeralPortPair(t)
 	//nolint:gosec // The E2E caller explicitly selects this test binary.
 	command := exec.CommandContext(t.Context(), binary,
 		"-in-cluster",
@@ -431,4 +436,23 @@ func nonLoopbackAddresses(t *testing.T) []string {
 	}
 
 	return addresses
+}
+
+func ephemeralPortPair(t *testing.T) (int, int) {
+	t.Helper()
+
+	publicListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	protectedListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	publicPort := publicListener.Addr().(*net.TCPAddr).Port
+	protectedPort := protectedListener.Addr().(*net.TCPAddr).Port
+
+	require.NoError(t, protectedListener.Close())
+	require.NoError(t, publicListener.Close())
+	require.NotEqual(t, publicPort, protectedPort)
+
+	return publicPort, protectedPort
 }
