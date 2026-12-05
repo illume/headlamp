@@ -3328,6 +3328,7 @@ func rejectInClusterLocalCredentials(context *kubeconfig.Context) error {
 			context.Name,
 		)
 	}
+
 	if info.TokenFile != "" || info.ClientCertificate != "" || info.ClientKey != "" {
 		return fmt.Errorf(
 			"context %q contains a backend-local credential file not allowed in-cluster",

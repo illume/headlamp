@@ -315,12 +315,14 @@ func stripBackendTokenProtocols(header http.Header) {
 	header.Del("Sec-WebSocket-Protocol")
 
 	var protocols []string
+
 	for _, protocol := range strings.Split(protocolHeader, ",") {
 		protocol = strings.TrimSpace(protocol)
 		if protocol != "" && !strings.HasPrefix(protocol, backendTokenProtocolPrefix) {
 			protocols = append(protocols, protocol)
 		}
 	}
+
 	if len(protocols) > 0 {
 		header.Set("Sec-WebSocket-Protocol", strings.Join(protocols, ", "))
 	}
