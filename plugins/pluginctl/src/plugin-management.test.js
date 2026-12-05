@@ -245,7 +245,7 @@ describe('shared pluginctl behavior', () => {
 
     expect(global.fetch).toHaveBeenLastCalledWith(
       'https://artifacthub.io/api/v1/packages/headlamp/example-repository/example-plugin/1.0.0',
-      expect.any(Object)
+      { redirect: 'follow', follow: 10, signal: null }
     );
     expect(plugin).toMatchObject({ version: '1.0.0', packageId: 'package-id' });
   });
@@ -255,6 +255,26 @@ describe('shared pluginctl behavior', () => {
     const folder = path.join(root.name, 'missing-plugins-directory');
     expect(PluginManager.list(folder)).toEqual([]);
     root.removeCallback();
+  });
+
+  test('updates desktop-owned state path exports when configured', () => {
+    const originalPath = pluginManagement.preparedPluginScriptsPath();
+    const root = tmp.dirSync({ unsafeCleanup: true });
+    try {
+      pluginManagement.setPluginDataPath(root.name);
+      expect(pluginManagement.PREPARED_PLUGIN_SCRIPTS_PATH).toBe(
+        path.join(root.name, 'prepared-plugin-scripts')
+      );
+      expect(pluginManagement.PREPARED_PLUGIN_EXECUTABLES_PATH).toBe(
+        path.join(root.name, 'prepared-plugin-executables')
+      );
+      expect(pluginManagement.PLUGIN_INSTALLATION_RECEIPTS_PATH).toBe(
+        path.join(root.name, 'plugin-installation-receipts.json')
+      );
+    } finally {
+      pluginManagement.setPluginDataPath(path.dirname(originalPath));
+      root.removeCallback();
+    }
   });
 });
 

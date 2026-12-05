@@ -48,6 +48,9 @@ export function setAppConfigDirName(name: string): void {
 /** Sets the application-owned state directory used by desktop installations. */
 export function setPluginDataPath(directory: string): void {
   pluginDataPath = directory;
+  PREPARED_PLUGIN_EXECUTABLES_PATH = preparedPluginExecutablesPath();
+  PREPARED_PLUGIN_SCRIPTS_PATH = preparedPluginScriptsPath();
+  PLUGIN_INSTALLATION_RECEIPTS_PATH = pluginInstallationReceiptsPath();
 }
 
 /** Controls whether Artifact Hub provenance receipts are recorded during installation. */
@@ -104,7 +107,7 @@ function extractTlsErrorCode(err: unknown, tlsErrorCodes: string[]): string | un
 
 export async function fetchWithRetry(
   url: string,
-  options: RequestInit = {},
+  options: RequestInit & { follow?: number } = {},
   maxRetries = 3
 ): Promise<Response> {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -265,18 +268,9 @@ function getPluginDataPath(): string {
   return pluginDataPath || defaultAppDataDir();
 }
 
-export const PREPARED_PLUGIN_EXECUTABLES_PATH = path.join(
-  getPluginDataPath(),
-  'prepared-plugin-executables'
-);
-export const PREPARED_PLUGIN_SCRIPTS_PATH = path.join(
-  getPluginDataPath(),
-  'prepared-plugin-scripts'
-);
-export const PLUGIN_INSTALLATION_RECEIPTS_PATH = path.join(
-  getPluginDataPath(),
-  'plugin-installation-receipts.json'
-);
+export let PREPARED_PLUGIN_EXECUTABLES_PATH = preparedPluginExecutablesPath();
+export let PREPARED_PLUGIN_SCRIPTS_PATH = preparedPluginScriptsPath();
+export let PLUGIN_INSTALLATION_RECEIPTS_PATH = pluginInstallationReceiptsPath();
 
 export function preparedPluginScriptsPath(): string {
   return path.join(getPluginDataPath(), 'prepared-plugin-scripts');
@@ -1528,7 +1522,11 @@ async function downloadAndExtractSingleArchive(
   let archResponse: Awaited<ReturnType<typeof fetch>>;
 
   try {
-    archResponse = await fetchWithRetry(archiveURL, { redirect: 'follow', signal });
+    archResponse = await fetchWithRetry(archiveURL, {
+      redirect: 'follow',
+      follow: 10,
+      signal,
+    });
   } catch (err) {
     const tlsCode = extractTlsErrorCode(err, TLS_ERROR_CODES);
     if (tlsCode) {
@@ -1790,7 +1788,7 @@ async function fetchPluginInfo(
     }
     let response: Awaited<ReturnType<typeof fetch>>;
     try {
-      response = await fetchWithRetry(apiURL, { redirect: 'follow', signal });
+      response = await fetchWithRetry(apiURL, { redirect: 'follow', follow: 10, signal });
     } catch (err) {
       const tlsCode = extractTlsErrorCode(err, TLS_ERROR_CODES);
       if (tlsCode) {
@@ -1818,7 +1816,11 @@ async function fetchPluginInfo(
         );
       }
       const versionURL = `${apiURL.replace(/\/+$/, '')}/${pluginVersion}`;
-      const versionResponse = await fetchWithRetry(versionURL, { redirect: 'follow', signal });
+      const versionResponse = await fetchWithRetry(versionURL, {
+        redirect: 'follow',
+        follow: 10,
+        signal,
+      });
       if (!versionResponse.ok) {
         throw new Error(`HTTP error! status: ${versionResponse.status}`);
       }

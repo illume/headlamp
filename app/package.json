@@ -232,6 +232,7 @@
     "zod": "4.6.7"
   },
   "dependencies": {
+    "@headlamp-k8s/pluginctl": "file:../plugins/pluginctl",
     "@langchain/core": "1.2.7",
     "@langchain/langgraph": "1.4.9",
     "@langchain/mcp-adapters": "^1.0.0",

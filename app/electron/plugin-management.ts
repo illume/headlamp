@@ -18,9 +18,9 @@ import { app } from 'electron';
 import {
   setInstallationIntegrityEnabled,
   setPluginDataPath,
-} from '../../plugins/pluginctl/src/plugin-management';
+} from '@headlamp-k8s/pluginctl';
 
 setPluginDataPath(app?.getPath('userData') || '');
 setInstallationIntegrityEnabled(true);
 
-export * from '../../plugins/pluginctl/src/plugin-management';
+export * from '@headlamp-k8s/pluginctl';
