@@ -34,8 +34,10 @@ assert_binding_absent() {
 
 assert_cannot_get_secrets() {
   local result
-  result="$(kubectl auth can-i get secrets \
-    --as="system:serviceaccount:${NAMESPACE}:${service_account}")"
+  if result="$(kubectl auth can-i get secrets \
+    --as="system:serviceaccount:${NAMESPACE}:${service_account}")"; then
+    :
+  fi
   [[ "${result}" == "no" ]]
 }
 
@@ -247,7 +249,7 @@ kubectl annotate clusterrolebinding "${BINDING_NAME}" \
   meta.helm.sh/release-name=another-release --overwrite
 if upgrade_output=$(helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
-  --reuse-values \
+  --reset-values \
   --set-json clusterRoleBinding.create=null \
   --set clusterRoleBinding.clusterRoleName=cluster-admin \
   --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
@@ -264,7 +266,7 @@ kubectl annotate clusterrolebinding "${BINDING_NAME}" \
 
 helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
-  --reuse-values \
+  --reset-values \
   --set-json clusterRoleBinding.create=null \
   --set clusterRoleBinding.clusterRoleName=cluster-admin \
   --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
