@@ -92,6 +92,7 @@ spec:
         - name: headlamp
           securityContext:
             privileged: false
+            readOnlyRootFilesystem: true
             runAsGroup: 101
             runAsNonRoot: true
             runAsUser: 100
@@ -99,6 +100,14 @@ spec:
           imagePullPolicy: IfNotPresent
           
           env:
+            - name: XDG_CONFIG_HOME
+              value: /tmp/.config
+            - name: HELM_CONFIG_HOME
+              value: /tmp/.config/helm
+            - name: HELM_CACHE_HOME
+              value: /tmp/.cache/helm
+            - name: HELM_DATA_HOME
+              value: /tmp/.local/share/helm
             - name: OIDC_CLIENT_ID
               value: "headlamp"
             - name: OIDC_ISSUER_URL
@@ -152,3 +161,9 @@ spec:
             failureThreshold: 3
           resources:
             {}
+          volumeMounts:
+            - name: headlamp-tmp
+              mountPath: /tmp
+      volumes:
+        - name: headlamp-tmp
+          emptyDir: {}
