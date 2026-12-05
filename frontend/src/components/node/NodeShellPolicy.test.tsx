@@ -146,7 +146,7 @@ describe('node shell policy consumers', () => {
       </TestContext>
     );
     const options = vi.mocked(useTerminalStream).mock.lastCall![0];
-    await act(() => options.connectStream(vi.fn()));
+    await act(() => options.connectStream(vi.fn(), vi.fn()));
 
     expect(apply).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -186,7 +186,7 @@ describe('node shell policy consumers', () => {
         )
       )
     );
-    await act(() => options.connectStream(vi.fn()));
+    await act(() => options.connectStream(vi.fn(), vi.fn()));
 
     expect(apply).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();

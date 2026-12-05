@@ -20,6 +20,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../lib/k8s/api/v2/ApiError';
 import { clusterFetch } from '../lib/k8s/api/v2/fetch';
 import adminSettingsReducer, { setAdminSettings } from './adminSettingsSlice';
 import { useClusterDefinedSettings } from './fetchClusterSettings';
@@ -159,17 +160,16 @@ describe('cluster settings sources', () => {
     expect(store.getState().adminSettings.clusterSettings).toEqual({});
   });
 
-  it('continues to later sources after an RBAC denial', async () => {
+  it('does not apply partial settings after an RBAC denial', async () => {
     vi.mocked(clusterFetch)
-      .mockRejectedValueOnce(new Error('Forbidden'))
+      .mockRejectedValueOnce(new ApiError('Forbidden', { status: 403 }))
       .mockResolvedValueOnce(response({ timezone: 'UTC' }));
     const { store } = renderSettings({
       prod: [{ name: 'forbidden' }, { name: 'allowed' }],
     });
 
-    await waitFor(() =>
-      expect(store.getState().adminSettings.clusterSettings).toEqual({ prod: { timezone: 'UTC' } })
-    );
+    await waitFor(() => expect(store.getState().adminSettings.clusterSettings).toEqual({}));
+    expect(clusterFetch).toHaveBeenCalledTimes(1);
   });
 
   it('polls updates and removes settings when a source is deleted', async () => {
@@ -179,7 +179,7 @@ describe('cluster settings sources', () => {
     vi.mocked(clusterFetch)
       .mockResolvedValueOnce(response({ timezone: 'UTC' }))
       .mockResolvedValueOnce(response({ timezone: 'Asia/Tokyo' }))
-      .mockRejectedValueOnce(new Error('Not Found'));
+      .mockRejectedValueOnce(new ApiError('Not Found', { status: 404 }));
     const { store } = renderSettings();
 
     await act(() => vi.advanceTimersByTimeAsync(100));
