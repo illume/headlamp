@@ -57,7 +57,10 @@ async function loadAdminPluginSettings(
   await page.reload();
 }
 
-async function loadAdminClusterSettings(page: Page, configMapName: string) {
+async function loadAdminClusterSettings(
+  page: Page,
+  source: { name: string; namespace: string; type: 'ConfigMap' | 'Secret' }
+) {
   await page.route('**/config', async (route) => {
     const response = await route.fetch();
     const config = await response.json();
@@ -72,7 +75,7 @@ async function loadAdminClusterSettings(page: Page, configMapName: string) {
             },
           },
           clusterDefinedSettings: {
-            test: [{ name: configMapName, namespace: 'default', type: 'ConfigMap' }],
+            test: [source],
           },
         },
       },
@@ -177,7 +180,11 @@ test('cluster settings are loaded and refreshed from their ConfigMap', async ({ 
   expect(createResponse.status(), await createResponse.text()).toBe(201);
 
   try {
-    await loadAdminClusterSettings(page, configMapName);
+    await loadAdminClusterSettings(page, {
+      name: configMapName,
+      namespace: 'default',
+      type: 'ConfigMap',
+    });
     const effectiveValue = () =>
       page.evaluate(
         ({ name, cluster }) =>
@@ -215,6 +222,70 @@ test('cluster settings are loaded and refreshed from their ConfigMap', async ({ 
     await expect.poll(effectiveValue, { timeout: 30_000 }).toBe('Cluster value two');
   } finally {
     const deleteResponse = await page.request.delete(configMapURL, { headers });
+    expect([200, 202, 404]).toContain(deleteResponse.status());
+  }
+});
+
+test('cluster Secret settings decode UTF-8 and fall back after the Secret is deleted', async ({
+  page,
+}) => {
+  const token = process.env.HEADLAMP_TEST_TOKEN;
+  test.skip(!token, 'HEADLAMP_TEST_TOKEN is required to create a settings Secret');
+
+  const secretName = `settings-secret-e2e-${Date.now().toString(36)}`;
+  const secretURL = `/clusters/test/api/v1/namespaces/default/secrets/${secretName}`;
+  const headers = { Authorization: 'Bearer ' + (token ?? '') };
+  const secretMessage = `E2E Secret 你好 🌍 ${Date.now()}`;
+  const secretSettings = {
+    plugins: { [pluginName]: { errorMessage: secretMessage } },
+  };
+  const createResponse = await page.request.post(
+    '/clusters/test/api/v1/namespaces/default/secrets',
+    {
+      headers,
+      data: {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        metadata: { name: secretName, namespace: 'default' },
+        type: 'Opaque',
+        data: {
+          'settings.json': Buffer.from(JSON.stringify(secretSettings), 'utf8').toString('base64'),
+        },
+      },
+    }
+  );
+  expect(createResponse.status(), await createResponse.text()).toBe(201);
+
+  try {
+    await loadAdminClusterSettings(page, {
+      name: secretName,
+      namespace: 'default',
+      type: 'Secret',
+    });
+    const effectiveValue = () =>
+      page.evaluate(
+        ({ name, cluster }) =>
+          (window as any).pluginLib.Settings.get(name, 'errorMessage', cluster),
+        { name: pluginName, cluster: 'test' }
+      );
+    const effectiveSource = () =>
+      page.evaluate(
+        ({ name, cluster }) =>
+          (window as any).pluginLib.Settings.getSource(name, 'errorMessage', cluster),
+        { name: pluginName, cluster: 'test' }
+      );
+
+    await expect.poll(effectiveValue, { timeout: 30_000 }).toBe(secretMessage);
+    await expect.poll(effectiveSource, { timeout: 30_000 }).toBe('cluster');
+
+    const deleteResponse = await page.request.delete(secretURL, { headers });
+    expect([200, 202]).toContain(deleteResponse.status());
+
+    await page.reload();
+    await expect.poll(effectiveValue, { timeout: 30_000 }).toBe('Administrator fallback');
+    await expect.poll(effectiveSource, { timeout: 30_000 }).toBe('default');
+  } finally {
+    const deleteResponse = await page.request.delete(secretURL, { headers });
     expect([200, 202, 404]).toContain(deleteResponse.status());
   }
 });
