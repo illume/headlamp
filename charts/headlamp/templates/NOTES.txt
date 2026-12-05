@@ -1,3 +1,21 @@
+{{- $clusterRoleBindingCreate := .Values.clusterRoleBinding.create -}}
+{{- $clusterRoleBindingAutomaticUpgrade := and .Release.IsUpgrade (not (kindIs "bool" $clusterRoleBindingCreate)) -}}
+{{- $clusterRoleBindingName := printf "%s-admin" (include "headlamp.fullname" .) -}}
+{{- $clusterRoleBindingExisting := dict -}}
+{{- if $clusterRoleBindingAutomaticUpgrade -}}
+  {{- $clusterRoleBindingExisting = lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $clusterRoleBindingName -}}
+{{- end -}}
+{{- $clusterRoleBindingOwned := false -}}
+{{- if not (empty $clusterRoleBindingExisting) -}}
+  {{- $clusterRoleBindingAnnotations := default (dict) $clusterRoleBindingExisting.metadata.annotations -}}
+  {{- $clusterRoleBindingOwned = and
+        (eq (get $clusterRoleBindingAnnotations "meta.helm.sh/release-name") .Release.Name)
+        (eq (get $clusterRoleBindingAnnotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
+{{- end -}}
+{{- $clusterRoleBindingEnabled := and .Release.IsUpgrade $clusterRoleBindingOwned -}}
+{{- if kindIs "bool" $clusterRoleBindingCreate -}}
+  {{- $clusterRoleBindingEnabled = $clusterRoleBindingCreate -}}
+{{- end -}}
 1. Get the application URL by running these commands:
 {{- if .Values.ingress.enabled }}
 {{- range $host := .Values.ingress.hosts }}
@@ -20,7 +38,7 @@
   echo "Visit http://127.0.0.1:8080 to use your application"
   kubectl --namespace {{ include "headlamp.namespace" . }} port-forward $POD_NAME 8080:$CONTAINER_PORT
 {{- end }}
-{{- if .Values.clusterRoleBinding.create }}
+{{- if $clusterRoleBindingEnabled }}
   {{- if and ( ge .Capabilities.KubeVersion.Major "1" ) ( ge .Capabilities.KubeVersion.Minor "24" ) }}
 2. Get the token using
   kubectl create token {{ include "headlamp.serviceAccountName" . }} --namespace {{ include "headlamp.namespace" . }}
