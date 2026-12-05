@@ -84,6 +84,8 @@ type HeadlampCFG struct {
 	UseInCluster           bool
 	InClusterContextName   string
 	ListenAddr             string
+	BackendTokenProxy      bool
+	BackendTokenProxyPort  uint
 	CacheEnabled           bool
 	CacheMaxClientsets     int
 	DevMode                bool

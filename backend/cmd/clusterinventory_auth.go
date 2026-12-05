@@ -26,9 +26,54 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/auth"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/kubeconfig"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 var errUserAuthRequired = errors.New("user authentication is required for this OIDC connection")
+
+var authenticateClusterManagementUser = func(c *HeadlampConfig, r *http.Request, token string) error {
+	contexts, err := c.KubeConfigStore.GetContexts()
+	if err != nil {
+		return err
+	}
+
+	var inClusterContext *kubeconfig.Context
+
+	for i := range contexts {
+		if contexts[i].Source == kubeconfig.InCluster {
+			inClusterContext = contexts[i]
+			break
+		}
+	}
+
+	if inClusterContext == nil {
+		return errors.New("in-cluster authentication context is unavailable")
+	}
+
+	client, err := newUserClient(inClusterContext, token, 1)
+	if err != nil {
+		return err
+	}
+
+	authContext, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	review, err := client.AuthenticationV1().SelfSubjectReviews().Create(
+		authContext,
+		&authenticationv1.SelfSubjectReview{},
+		metav1.CreateOptions{},
+	)
+	if err != nil {
+		return err
+	}
+
+	if review.Status.UserInfo.Username == "" {
+		return errors.New("authenticated user identity is empty")
+	}
+
+	return nil
+}
 
 type requestCredentialSourceKey struct{}
 
@@ -42,6 +87,36 @@ func isBrowserCookieCredential(r *http.Request) bool {
 // connection, since stateless resolution can register a context or renew its TTL.
 func (c *HeadlampConfig) authenticatedHandler(next http.Handler) http.Handler {
 	return auth.NewBackendTokenMiddleware(c.UseInCluster)(c.requireUserAuthentication(next))
+}
+
+// clusterManagementHandler keeps desktop cluster-management behavior intact
+// while requiring an independently authenticated Kubernetes user in-cluster.
+// The auto-injected backend token identifies the gateway only and never serves
+// as proof of caller identity.
+func (c *HeadlampConfig) clusterManagementHandler(next http.Handler) http.Handler {
+	return auth.NewBackendTokenMiddleware(c.UseInCluster)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !c.UseInCluster {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		token := c.proxyAuthToken(r)
+		if token == "" {
+			token = requestBearerToken(r)
+		}
+
+		if token == "" {
+			http.Error(w, "user authentication is required for cluster management", http.StatusUnauthorized)
+			return
+		}
+
+		if err := authenticateClusterManagementUser(c, r, token); err != nil {
+			http.Error(w, "failed to authenticate user", http.StatusUnauthorized)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	}))
 }
 
 // requestClusterName returns the cluster a request targets: the {clusterName}

@@ -77,6 +77,8 @@ type Config struct {
 	EnableDynamicClusters      bool   `koanf:"enable-dynamic-clusters"`
 	AllowKubeconfigChanges     bool   `koanf:"allow-kubeconfig-changes"`
 	ListenAddr                 string `koanf:"listen-addr"`
+	BackendTokenProxy          bool   `koanf:"backend-token-proxy"`
+	BackendTokenProxyPort      uint   `koanf:"backend-token-proxy-port"`
 	WatchPluginsChanges        bool   `koanf:"watch-plugins-changes"`
 	Port                       uint   `koanf:"port"`
 	KubeConfigPath             string `koanf:"kubeconfig"`
@@ -407,6 +409,20 @@ func (c *Config) validateServiceAccountTokenFlags() error {
 func (c *Config) validateOptionValues() error {
 	if c.Port == 0 || c.Port > maxPort {
 		return fmt.Errorf("port must be between 1 and %d", maxPort)
+	}
+
+	if c.BackendTokenProxyPort == 0 || c.BackendTokenProxyPort > maxPort {
+		return fmt.Errorf("backend token proxy port must be between 1 and %d", maxPort)
+	}
+
+	if c.BackendTokenProxy {
+		if !c.InCluster {
+			return errors.New("--backend-token-proxy is only meant to be used with --in-cluster")
+		}
+
+		if c.BackendTokenProxyPort == c.Port {
+			return errors.New("--backend-token-proxy-port must differ from --port")
+		}
 	}
 
 	if !isValidLogLevel(c.LogLevel) {
@@ -824,6 +840,10 @@ func addGeneralFlags(f *flag.FlagSet, appName string) {
 	f.String("node-shell-namespace", "", "Default namespace to use when creating node shell pods")
 	f.String("listen-addr", "", "Address to listen on; default is empty, which means listening to any address")
 	f.Uint("port", defaultPort, "Port to listen from")
+	f.Bool("backend-token-proxy", false,
+		"Run a trusted loopback proxy that injects HEADLAMP_BACKEND_TOKEN into in-cluster requests")
+	f.Uint("backend-token-proxy-port", defaultPort+1,
+		"Loopback port for the protected backend when --backend-token-proxy is enabled")
 	f.String("proxy-urls", "", "Allow proxy requests to specified URLs")
 	f.String("backstage-origin", "",
 		"Comma-separated list of trusted Backstage origins for postMessage integration")

@@ -33,6 +33,13 @@
 {{-   fail (printf "config.clusterInventory.%s is no longer supported; Cluster Inventory requires per-user OIDC" $key) }}
 {{- end }}
 {{- end }}
+{{- if .Values.config.inCluster }}
+{{- range .Values.config.extraArgs }}
+{{- if or (hasPrefix "-backend-token-proxy" .) (hasPrefix "--backend-token-proxy" .) }}
+{{- fail "config.extraArgs cannot override backend-token proxy settings" }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $readOnlyRootFs := eq (include "headlamp.readOnlyRootFilesystem" .Values) "true" }}
 {{- $pluginManagerSecurityContext := dict }}
 {{- if .Values.pluginsManager.securityContext }}
@@ -281,7 +288,7 @@ spec:
             {{- end }}
           image: "{{ .Values.image.registry}}/{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{ if or $oidc .Values.env $staticPluginsDisabled }}
+          {{- if or $oidc .Values.env $staticPluginsDisabled }}
           {{- if $oidc.externalSecret.enabled }}
           # Check if externalSecret is enabled
           envFrom:
@@ -432,6 +439,8 @@ spec:
           args:
             {{- if .Values.config.inCluster }}
             - "-in-cluster"
+            - "-backend-token-proxy"
+            - "-backend-token-proxy-port=4467"
             {{- if .Values.config.inClusterContextName }}
             - "-in-cluster-context-name={{ .Values.config.inClusterContextName }}"
             {{- end }}

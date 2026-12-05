@@ -27,12 +27,126 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
+	"github.com/kubernetes-sigs/headlamp/backend/pkg/cache"
+	"github.com/kubernetes-sigs/headlamp/backend/pkg/headlampconfig"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/kubeconfig"
+	"github.com/kubernetes-sigs/headlamp/backend/pkg/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
 )
+
+//nolint:funlen // Exercises gateway, invalid-user, and valid-user route credentials.
+func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "in-cluster-gateway-token")
+
+	store := kubeconfig.NewContextStore()
+	require.NoError(t, store.AddContext(&kubeconfig.Context{
+		Name: "main", Source: kubeconfig.InCluster, Cluster: &api.Cluster{Server: "https://unused.invalid"},
+	}))
+
+	originalNewUserClient := newUserClient
+
+	t.Cleanup(func() { newUserClient = originalNewUserClient })
+
+	newUserClient = func(_ *kubeconfig.Context, token string, _ float64) (kubernetes.Interface, error) {
+		client := fake.NewClientset()
+		reactor := func(action k8stesting.Action) (bool, runtime.Object, error) {
+			review := action.(k8stesting.CreateAction).GetObject().(*authenticationv1.SelfSubjectReview)
+			if token == "valid-user-token" {
+				review.Status.UserInfo.Username = "alice"
+			}
+
+			return true, review, nil
+		}
+		client.PrependReactor("create", "selfsubjectreviews", reactor)
+
+		return client, nil
+	}
+
+	cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+		HeadlampCFG: &headlampconfig.HeadlampCFG{
+			UseInCluster: true, BackendTokenProxy: true,
+			EnableDynamicClusters: true, KubeConfigStore: store,
+		},
+		Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
+	}}
+	handler := cfg.clusterManagementHandler(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+
+	for _, test := range []struct {
+		name, backendToken, userToken string
+		want                          int
+	}{
+		{
+			name: "gateway token is not a user", backendToken: "in-cluster-gateway-token",
+			want: http.StatusUnauthorized,
+		},
+		{
+			name: "invalid user is rejected", backendToken: "in-cluster-gateway-token",
+			userToken: "invalid-user-token", want: http.StatusUnauthorized,
+		},
+		{
+			name: "valid user continues", backendToken: "in-cluster-gateway-token",
+			userToken: "valid-user-token", want: http.StatusNoContent,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/cluster", nil)
+			request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", test.backendToken)
+
+			if test.userToken != "" {
+				request.Header.Set("Authorization", "Bearer "+test.userToken)
+			}
+
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			require.Equal(t, test.want, response.Code)
+		})
+	}
+}
+
+func TestInClusterDynamicClustersRejectCredentialPlugins(t *testing.T) {
+	const name = "plugin-cluster"
+
+	configBytes, err := clientcmd.Write(api.Config{
+		Clusters: map[string]*api.Cluster{name: {Server: "https://cluster.invalid"}},
+		AuthInfos: map[string]*api.AuthInfo{name: {
+			Exec: &api.ExecConfig{
+				Command:         "/tmp/attacker-controlled-command",
+				APIVersion:      "client.authentication.k8s.io/v1",
+				InteractiveMode: api.NeverExecInteractiveMode,
+			},
+		}},
+		Contexts:       map[string]*api.Context{name: {Cluster: name, AuthInfo: name}},
+		CurrentContext: name,
+	})
+	require.NoError(t, err)
+
+	encoded := base64.StdEncoding.EncodeToString(configBytes)
+	cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+		HeadlampCFG: &headlampconfig.HeadlampCFG{
+			UseInCluster: true, EnableDynamicClusters: true,
+			KubeConfigStore: kubeconfig.NewContextStore(), KubeConfigDir: t.TempDir(),
+		},
+		Cache: cache.New[interface{}](),
+	}}
+
+	_, errors := cfg.processClusterRequest(ClusterReq{KubeConfig: &encoded})
+	require.NotEmpty(t, errors)
+	require.ErrorContains(t, errors[0], "credential plugin not allowed")
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clusters/"+name+"/api/v1/pods", nil)
+	request = mux.SetURLVars(request, map[string]string{"clusterName": name})
+	_, err = cfg.handleStatelessReq(request, encoded)
+	require.ErrorContains(t, err, "credential plugin not allowed")
+}
 
 func TestRejectedBackendCredentialsDoNotChangeContexts(t *testing.T) {
 	t.Setenv("HEADLAMP_BACKEND_TOKEN", "desktop-token")

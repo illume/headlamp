@@ -1328,6 +1328,100 @@ func TestExternalProxyForwarding(t *testing.T) {
 	assert.Empty(t, forwardedBackendToken)
 }
 
+//nolint:funlen // Exercises direct rejection and a trusted proxy through the real router.
+func TestInClusterBackendTokenTrustedProxyBoundary(t *testing.T) {
+	const backendToken = "in-cluster-proxy-token"
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", backendToken)
+
+	var upstreamHits atomic.Int32
+
+	forwardedBackendToken := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits.Add(1)
+
+		forwardedBackendToken <- r.Header.Get("X-HEADLAMP_BACKEND-TOKEN")
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(upstream.Close)
+
+	headlamp := httptest.NewServer(createHeadlampHandler(newTestHandlerCtx(t), &HeadlampConfig{
+		HeadlampConfig: &headlampconfig.HeadlampConfig{
+			HeadlampCFG: &headlampconfig.HeadlampCFG{
+				UseInCluster:    true,
+				EnableHelm:      true,
+				ProxyURLs:       []string{upstream.URL},
+				KubeConfigStore: kubeconfig.NewContextStore(),
+			},
+			Cache: cache.New[interface{}](),
+		},
+	}))
+	t.Cleanup(headlamp.Close)
+
+	rejectedHelm := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		"/clusters/missing/helm/repositories",
+		strings.NewReader(fmt.Sprintf(`{"name":"probe","url":%q}`, upstream.URL)))
+	rejectedHelm.RequestURI = ""
+	rejectedHelm.Header.Set("Authorization", "Bearer "+strings.Repeat("x", 1))
+
+	rejectedRecorder := httptest.NewRecorder()
+	headlamp.Config.Handler.ServeHTTP(rejectedRecorder, rejectedHelm)
+	require.Equal(t, http.StatusForbidden, rejectedRecorder.Code)
+	require.Zero(t, upstreamHits.Load(), "a rejected Helm request must not reach its upstream")
+
+	directTarget, err := url.Parse(headlamp.URL + "/externalproxy")
+	require.NoError(t, err)
+
+	direct := httptest.NewRequestWithContext(t.Context(), http.MethodGet, directTarget.String(), nil)
+	direct.RequestURI = ""
+	direct.Header.Set("proxy-to", upstream.URL)
+	direct.Header.Set("Authorization", "Bearer "+strings.Repeat("x", 1))
+
+	directRecorder := httptest.NewRecorder()
+	headlamp.Config.Handler.ServeHTTP(directRecorder, direct)
+	require.Equal(t, http.StatusForbidden, directRecorder.Code)
+	require.Zero(t, upstreamHits.Load(), "a direct request must not bypass the proxy boundary")
+
+	backendURL, err := url.Parse(headlamp.URL)
+	require.NoError(t, err)
+
+	reverseProxy := &httputil.ReverseProxy{
+		Rewrite: func(proxyRequest *httputil.ProxyRequest) {
+			proxyRequest.SetURL(backendURL)
+			proxyRequest.Out.Header.Set("X-HEADLAMP_BACKEND-TOKEN", backendToken)
+		},
+	}
+
+	trustedProxy := httptest.NewServer(reverseProxy)
+	t.Cleanup(trustedProxy.Close)
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, trustedProxy.URL+"/externalproxy", nil)
+	require.NoError(t, err)
+	request.Header.Set("proxy-to", upstream.URL)
+
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+
+	require.Equal(t, http.StatusNoContent, response.StatusCode)
+	require.EqualValues(t, 1, upstreamHits.Load())
+	require.Empty(t, <-forwardedBackendToken, "the private backend token must not reach the upstream")
+	require.NotContains(t, rejectedRecorder.Body.String(), backendToken)
+	require.NotContains(t, directRecorder.Body.String(), backendToken)
+
+	configRequest, err := http.NewRequestWithContext(t.Context(), http.MethodGet, trustedProxy.URL+"/config", nil)
+	require.NoError(t, err)
+
+	configResponse, err := http.DefaultClient.Do(configRequest)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = configResponse.Body.Close() })
+
+	configBody, err := io.ReadAll(configResponse.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, configResponse.StatusCode)
+	require.NotContains(t, string(configBody), backendToken, "the bootstrap response must not expose the secret")
+}
+
 // TestExternalProxyRedirectOutsideAllowlistIsBlocked covers the regression where an allowed
 // upstream could redirect the proxy to a URL that was never checked against ProxyURLs,
 // letting a response the attacker doesn't control (a 302 from an allowed host) send the
@@ -2951,14 +3045,14 @@ func TestRestrictedEndpointsRequireToken(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assertRouteRequiresBackendToken(t, tc.method, tc.path, tc.body, validToken)
+			assertRouteRequiresBackendToken(t, tc.method, tc.path, tc.body, validToken, false)
 		})
 	}
 }
 
 // newRestrictedEndpointsHandler builds a handler with a fresh plugin tree and
 // kubeconfig store so the mutating valid-token subtest can't leak state.
-func newRestrictedEndpointsHandler(t *testing.T) http.Handler {
+func newRestrictedEndpointsHandler(t *testing.T, useInCluster bool) http.Handler {
 	t.Helper()
 
 	pluginRoot := t.TempDir()
@@ -2981,7 +3075,7 @@ func newRestrictedEndpointsHandler(t *testing.T) http.Handler {
 	c := HeadlampConfig{
 		HeadlampConfig: &headlampconfig.HeadlampConfig{
 			HeadlampCFG: &headlampconfig.HeadlampCFG{
-				UseInCluster:          false,
+				UseInCluster:          useInCluster,
 				KubeConfigPath:        "./headlamp_testdata/kubeconfig",
 				EnableDynamicClusters: true,
 				EnableHelm:            true,
@@ -3002,7 +3096,13 @@ func newRestrictedEndpointsHandler(t *testing.T) http.Handler {
 // assertRouteRequiresBackendToken runs the three auth variants (missing,
 // wrong, valid) against a single route. The valid case only asserts the
 // gate did not fire; the route's actual response is out of scope.
-func assertRouteRequiresBackendToken(t *testing.T, method, path string, body interface{}, validToken string) {
+func assertRouteRequiresBackendToken(
+	t *testing.T,
+	method, path string,
+	body interface{},
+	validToken string,
+	useInCluster bool,
+) {
 	t.Helper()
 
 	variants := []struct {
@@ -3018,7 +3118,7 @@ func assertRouteRequiresBackendToken(t *testing.T, method, path string, body int
 
 	for _, av := range variants {
 		t.Run(av.name, func(t *testing.T) {
-			handler := newRestrictedEndpointsHandler(t)
+			handler := newRestrictedEndpointsHandler(t, useInCluster)
 
 			req, err := makeJSONReq(method, path, body)
 			require.NoError(t, err)
@@ -3026,6 +3126,8 @@ func assertRouteRequiresBackendToken(t *testing.T, method, path string, body int
 			if av.setHeader {
 				req.Header.Set("X-HEADLAMP_BACKEND-TOKEN", av.headerValue)
 			}
+
+			req.Header.Set("Authorization", "Bearer "+strings.Repeat("x", 1))
 
 			rr := httptest.NewRecorder()
 			handler.ServeHTTP(rr, req)
@@ -3043,27 +3145,10 @@ func assertRouteRequiresBackendToken(t *testing.T, method, path string, body int
 	}
 }
 
-// TestRestrictedEndpointsBypassedWithoutConfiguredToken preserves standalone
-// development and test servers where backend-token enforcement is not configured.
+// TestRestrictedEndpointsBypassedWithoutConfiguredToken preserves existing
+// desktop and in-cluster behavior when backend-token enforcement is not configured.
 func TestRestrictedEndpointsBypassedWithoutConfiguredToken(t *testing.T) {
 	t.Setenv("HEADLAMP_BACKEND_TOKEN", "")
-
-	c := HeadlampConfig{
-		HeadlampConfig: &headlampconfig.HeadlampConfig{
-			HeadlampCFG: &headlampconfig.HeadlampCFG{
-				UseInCluster:          false,
-				KubeConfigPath:        "./headlamp_testdata/kubeconfig",
-				EnableDynamicClusters: true,
-				PluginDir:             t.TempDir(),
-				UserPluginDir:         t.TempDir(),
-				KubeConfigStore:       kubeconfig.NewContextStore(),
-			},
-			Cache:            cache.New[interface{}](),
-			TelemetryConfig:  GetDefaultTestTelemetryConfig(),
-			TelemetryHandler: &telemetry.RequestHandler{},
-		},
-	}
-	handler := createHeadlampHandler(newTestHandlerCtx(t), &c)
 
 	routes := []struct {
 		method string
@@ -3075,17 +3160,38 @@ func TestRestrictedEndpointsBypassedWithoutConfiguredToken(t *testing.T) {
 		{http.MethodDelete, "/plugins/test-plugin"},
 	}
 
-	for _, route := range routes {
-		t.Run(route.method+" "+route.path, func(t *testing.T) {
-			req, err := makeJSONReq(route.method, route.path, nil)
-			require.NoError(t, err)
+	for _, useInCluster := range []bool{false, true} {
+		t.Run(fmt.Sprintf("in-cluster=%t", useInCluster), func(t *testing.T) {
+			c := HeadlampConfig{
+				HeadlampConfig: &headlampconfig.HeadlampConfig{
+					HeadlampCFG: &headlampconfig.HeadlampCFG{
+						UseInCluster:          useInCluster,
+						KubeConfigPath:        "./headlamp_testdata/kubeconfig",
+						EnableDynamicClusters: true,
+						PluginDir:             t.TempDir(),
+						UserPluginDir:         t.TempDir(),
+						KubeConfigStore:       kubeconfig.NewContextStore(),
+					},
+					Cache:            cache.New[interface{}](),
+					TelemetryConfig:  GetDefaultTestTelemetryConfig(),
+					TelemetryHandler: &telemetry.RequestHandler{},
+				},
+			}
+			handler := createHeadlampHandler(newTestHandlerCtx(t), &c)
 
-			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, req)
+			for _, route := range routes {
+				t.Run(route.method+" "+route.path, func(t *testing.T) {
+					req, err := makeJSONReq(route.method, route.path, nil)
+					require.NoError(t, err)
 
-			assert.NotEqual(t, http.StatusForbidden, rr.Code,
-				"%s %s must remain available when no backend token is configured",
-				route.method, route.path)
+					rr := httptest.NewRecorder()
+					handler.ServeHTTP(rr, req)
+
+					assert.NotEqual(t, http.StatusForbidden, rr.Code,
+						"%s %s must remain available when no backend token is configured",
+						route.method, route.path)
+				})
+			}
 		})
 	}
 }
@@ -3181,30 +3287,12 @@ func TestPluginLoadingRoutesAllowRequestsWithoutBackendToken(t *testing.T) {
 	}
 }
 
-// TestRestrictedEndpointsBypassedInCluster checks the other half of the gate:
-// when UseInCluster is true it must never fire, since there's no desktop app
-// to hand a token to. A non-empty env var is set to make sure that doesn't
-// accidentally re-enable rejection.
-func TestRestrictedEndpointsBypassedInCluster(t *testing.T) {
-	t.Setenv("HEADLAMP_BACKEND_TOKEN", "some-token")
-
-	c := HeadlampConfig{
-		HeadlampConfig: &headlampconfig.HeadlampConfig{
-			HeadlampCFG: &headlampconfig.HeadlampCFG{
-				UseInCluster:          true,
-				KubeConfigPath:        "./headlamp_testdata/kubeconfig",
-				EnableDynamicClusters: true,
-				EnableHelm:            true,
-				PluginDir:             t.TempDir(),
-				UserPluginDir:         t.TempDir(),
-				KubeConfigStore:       kubeconfig.NewContextStore(),
-			},
-			Cache:            cache.New[interface{}](),
-			TelemetryConfig:  GetDefaultTestTelemetryConfig(),
-			TelemetryHandler: &telemetry.RequestHandler{},
-		},
-	}
-	handler := createHeadlampHandler(newTestHandlerCtx(t), &c)
+// TestRestrictedEndpointsRequireTokenInCluster covers the production in-cluster
+// route gate and verifies a user bearer token cannot substitute for the
+// configured server-to-proxy credential.
+func TestRestrictedEndpointsRequireTokenInCluster(t *testing.T) {
+	const validToken = "in-cluster-backend-token"
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", validToken)
 
 	routes := []struct {
 		method string
@@ -3212,25 +3300,14 @@ func TestRestrictedEndpointsBypassedInCluster(t *testing.T) {
 	}{
 		{http.MethodPost, "/cluster"},
 		{http.MethodDelete, "/cluster/" + minikubeName},
-		{http.MethodDelete, "/plugins/test-plugin"},
 		{http.MethodGet, "/clusters/" + minikubeName + "/helm/releases"},
 	}
 
 	for _, route := range routes {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
-			req, err := makeJSONReq(route.method, route.path, nil)
-			require.NoError(t, err)
-			// No X-HEADLAMP_BACKEND-TOKEN header on purpose.
-
-			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, req)
-
-			assert.NotEqual(t, http.StatusForbidden, rr.Code,
-				"%s %s must not be rejected by the backend-token gate when UseInCluster=true",
-				route.method, route.path)
-			assert.NotEqual(t, http.StatusUnauthorized, rr.Code,
-				"%s %s must not be rejected by the backend-token gate when UseInCluster=true",
-				route.method, route.path)
+			assertRouteRequiresBackendToken(
+				t, route.method, route.path, nil, validToken, true,
+			)
 		})
 	}
 }
