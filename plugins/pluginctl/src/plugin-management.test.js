@@ -198,6 +198,66 @@ describe('normalizeChecksum', () => {
   });
 });
 
+describe('shared pluginctl behavior', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  test('fetches a requested Artifact Hub plugin version', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          name: 'example-plugin',
+          version: '2.0.0',
+          available_versions: [{ version: '2.0.0' }, { version: '1.0.0' }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          package_id: 'package-id',
+          name: 'example-plugin',
+          display_name: 'Example plugin',
+          version: '1.0.0',
+          repository: {
+            repository_id: 'repository-id',
+            name: 'example-repository',
+            user_alias: 'publisher',
+          },
+          data: {
+            'headlamp/plugin/archive-url':
+              'https://github.com/example/plugin/releases/download/v1/plugin.tar.gz',
+            'headlamp/plugin/archive-checksum': '0'.repeat(64),
+            'headlamp/plugin/version-compat': '>=0.22',
+            'headlamp/plugin/distro-compat': 'desktop',
+          },
+        }),
+      });
+
+    const plugin = await PluginManager.fetchPluginInfo(
+      'https://artifacthub.io/packages/headlamp/example-repository/example-plugin',
+      { pluginVersion: '1.0.0' }
+    );
+
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      'https://artifacthub.io/api/v1/packages/headlamp/example-repository/example-plugin/1.0.0',
+      expect.any(Object)
+    );
+    expect(plugin).toMatchObject({ version: '1.0.0', packageId: 'package-id' });
+  });
+
+  test('lists no plugins when the configured directory is absent', () => {
+    const root = tmp.dirSync({ unsafeCleanup: true });
+    const folder = path.join(root.name, 'missing-plugins-directory');
+    expect(PluginManager.list(folder)).toEqual([]);
+    root.removeCallback();
+  });
+});
+
 describe('install with an uppercase archive-checksum', () => {
   const crypto = require('crypto');
   const tar = require('tar');
