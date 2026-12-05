@@ -608,4 +608,18 @@ describe('ResourceListView effective noNamespaceFilter', () => {
     expect(lastResourceTablePropsHolder.current.noNamespaceFilter).toBe(false);
     expect(lastSectionFilterHeaderPropsHolder.current.noNamespaceFilter).toBe(false);
   });
+
+  it('does not add the default create action when title actions are empty', () => {
+    render(
+      <ResourceListView
+        title="Pods"
+        resourceClass={resourceClass}
+        columns={[]}
+        headerProps={{ titleSideActions: [] }}
+      />
+    );
+
+    expect(screen.getByText('resource information')).toBeVisible();
+    expect(screen.queryByText('create resource')).not.toBeInTheDocument();
+  });
 });

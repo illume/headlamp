@@ -49,17 +49,21 @@ describe('DocsViewer', () => {
     );
 
     expect(await screen.findByText('A Pod runs one or more containers.')).toBeVisible();
-    const field = screen.getByText('spec');
+    const tree = screen.getByRole('tree');
+    const field = screen.getByRole('treeitem', { name: 'spec' });
+    const fieldLabel = screen.getByText('spec');
+    expect(tree).toHaveAttribute('tabindex', '0');
+    expect(field).toHaveAttribute('tabindex', '-1');
 
-    await userEvent.hover(field);
+    await userEvent.hover(fieldLabel);
     const fieldDescription = 'Specification of the desired behavior of the Pod.';
     expect(await screen.findByRole('tooltip')).toHaveTextContent(fieldDescription);
     expect(field).toHaveAccessibleName('spec');
-    expect(field).toHaveAccessibleDescription(fieldDescription);
 
-    await userEvent.unhover(field);
+    await userEvent.unhover(fieldLabel);
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
-    act(() => field.focus());
+    act(() => tree.focus());
+    await userEvent.keyboard('{ArrowDown}');
     expect(await screen.findByRole('tooltip')).toHaveTextContent(fieldDescription);
     expect(field).toHaveAccessibleName('spec');
     expect(field).toHaveAccessibleDescription(fieldDescription);

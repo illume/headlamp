@@ -16,6 +16,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCluster } from '../../../lib/k8s/api/v1/hooks';
 import { KubeObjectClass } from '../../../lib/k8s/KubeObject';
 import ActionButton from '../ActionButton';
 import { Dialog } from '../Dialog';
@@ -28,6 +29,7 @@ export interface ResourceInfoButtonProps {
 export default function ResourceInfoButton({ resourceClass }: ResourceInfoButtonProps) {
   const [open, setOpen] = React.useState(false);
   const { t } = useTranslation();
+  const cluster = useCluster();
   const apiVersions = Array.isArray(resourceClass.apiVersion)
     ? resourceClass.apiVersion
     : [resourceClass.apiVersion];
@@ -47,6 +49,7 @@ export default function ResourceInfoButton({ resourceClass }: ResourceInfoButton
       >
         <DocsViewer
           docSpecs={apiVersions.map(apiVersion => ({ apiVersion, kind: resourceClass.kind }))}
+          cluster={cluster}
         />
       </Dialog>
     </>

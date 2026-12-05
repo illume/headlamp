@@ -28,10 +28,14 @@ import LightTooltip from '../Tooltip/TooltipLight';
 
 export interface DocsViewerProps {
   docSpecs: { apiVersion?: string; kind: string }[];
+  cluster?: string | null;
 }
 
 function DocsViewer(props: DocsViewerProps) {
-  const { docSpecs } = props;
+  const { docSpecs, cluster } = props;
+  const tooltipIdPrefix = React.useId();
+  const [focusedNodeId, setFocusedNodeId] = React.useState<string | null>(null);
+  const [hoveredNodeId, setHoveredNodeId] = React.useState<string | null>(null);
   const [docs, setDocs] = React.useState<
     (
       | {
@@ -51,14 +55,19 @@ function DocsViewer(props: DocsViewerProps) {
   const { t } = useTranslation();
 
   React.useEffect(() => {
+    let active = true;
     setDocsLoading(true);
+    setDocs([]);
     // fetch docSpecs for all the resources specified
     Promise.allSettled(
       docSpecs.map(docSpec => {
-        return getDocDefinitions(docSpec.apiVersion ?? '', docSpec.kind);
+        return getDocDefinitions(docSpec.apiVersion ?? '', docSpec.kind, cluster);
       })
     )
       .then(values => {
+        if (!active) {
+          return;
+        }
         const docSpecsFromApi = values.map((value, index) => {
           if (value.status === 'fulfilled') {
             return {
@@ -78,21 +87,30 @@ function DocsViewer(props: DocsViewerProps) {
         setDocs(docSpecsFromApi);
       })
       .catch(() => {
-        setDocsLoading(false);
+        if (active) {
+          setDocsLoading(false);
+        }
       });
-  }, [docSpecs]);
+    return () => {
+      active = false;
+    };
+  }, [docSpecs, cluster]);
 
-  function makeItems(name: string, value: any, key: string) {
+  function makeItems(name: string, value: any, key: string, treeIndex: number) {
     const tooltipDescription =
       typeof value.description === 'string'
         ? value.description.replace(/\s+/g, ' ').trim()
         : value.description;
+    const nodeId = `${treeIndex}:${key}`;
+    const descriptionId = `${tooltipIdPrefix}-${treeIndex}-${key}`;
+    const focused = focusedNodeId === nodeId;
+    const hovered = hoveredNodeId === nodeId;
     const nameLabel = (
       <Typography
         component="span"
         display="inline"
-        tabIndex={tooltipDescription ? 0 : undefined}
-        aria-label={tooltipDescription ? name : undefined}
+        onMouseEnter={() => setHoveredNodeId(nodeId)}
+        onMouseLeave={() => setHoveredNodeId(null)}
       >
         {name}
       </Typography>
@@ -102,10 +120,17 @@ function DocsViewer(props: DocsViewerProps) {
       <TreeItem
         key={key}
         nodeId={`${key}`}
+        aria-label={name}
+        aria-describedby={focused && tooltipDescription ? descriptionId : undefined}
         label={
           <div>
             {tooltipDescription ? (
-              <LightTooltip title={tooltipDescription} describeChild>
+              <LightTooltip
+                id={descriptionId}
+                title={tooltipDescription}
+                describeChild
+                open={focused || hovered}
+              >
                 {nameLabel}
               </LightTooltip>
             ) : (
@@ -120,7 +145,7 @@ function DocsViewer(props: DocsViewerProps) {
       >
         <Typography color="textSecondary">{value.description}</Typography>
         {Object.entries(value.properties || {}).map(([name, value], i) =>
-          makeItems(name, value, `${key}_${i}`)
+          makeItems(name, value, `${key}_${i}`, treeIndex)
         )}
       </TreeItem>
     );
@@ -165,9 +190,15 @@ function DocsViewer(props: DocsViewerProps) {
                   sx={{ flexGrow: 1, maxWidth: 400 }}
                   defaultCollapseIcon={<Icon icon="mdi:chevron-down" />}
                   defaultExpandIcon={<Icon icon="mdi:chevron-right" />}
+                  onNodeFocus={(_, nodeId) => setFocusedNodeId(`${idx}:${nodeId}`)}
+                  onBlur={event => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setFocusedNodeId(null);
+                    }
+                  }}
                 >
                   {Object.entries(docSpec.data.properties || {}).map(([name, value], i) =>
-                    makeItems(name, value, i.toString())
+                    makeItems(name, value, i.toString(), idx)
                   )}
                 </TreeView>
               </Box>

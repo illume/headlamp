@@ -51,6 +51,7 @@ export default function CustomResourceDefinitionList() {
       resourceClass={CRD}
       headerProps={{
         noNamespaceFilter: true,
+        titleSideActions: [],
       }}
       data={currentItems}
       emptyActions={<EmptyStateActions />}
