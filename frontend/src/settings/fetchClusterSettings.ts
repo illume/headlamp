@@ -17,7 +17,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { useDispatch, useStore } from 'react-redux';
-import { decodeBase64 } from '../helpers/base64';
 import { ApiError } from '../lib/k8s/api/v2/ApiError';
 import { clusterFetch } from '../lib/k8s/api/v2/fetch';
 import {
@@ -94,7 +93,9 @@ async function fetchSourceResult(
     if (isSecret) {
       const encoded = resource?.data?.[SETTINGS_DATA_KEY];
       if (typeof encoded === 'string') {
-        raw = decodeBase64(encoded);
+        raw = new TextDecoder('utf-8', { fatal: true }).decode(
+          Uint8Array.from(atob(encoded), character => character.charCodeAt(0))
+        );
       }
     } else {
       raw = resource?.data?.[SETTINGS_DATA_KEY];
@@ -104,7 +105,11 @@ async function fetchSourceResult(
       return { data: null, failed: false };
     }
 
-    return { data: JSON.parse(raw), failed: false };
+    const data: unknown = JSON.parse(raw);
+    return {
+      data: data !== null && typeof data === 'object' && !Array.isArray(data) ? data : null,
+      failed: false,
+    };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return { data: null, failed: false };
