@@ -19,6 +19,7 @@ test('adds deterministic conditional schemas for known plugins', () => {
           },
         },
       },
+      config: { properties: { settings: {} } },
     },
   };
   const packages = [
@@ -49,7 +50,7 @@ test('adds deterministic conditional schemas for known plugins', () => {
     '#/definitions/knownPluginSettings/plugin_93457ce1c3d1'
   );
   assert.equal(
-    result.properties.pluginsManager.properties.config.properties.plugins.items.allOf[0].if
+    result.properties.pluginsManager.properties.config.properties.plugins.items.allOf[0].if.anyOf[0]
       .properties.name.const,
     'example-plugin'
   );
@@ -65,7 +66,7 @@ test('adds deterministic conditional schemas for known plugins', () => {
   );
 });
 
-test('wraps properties inside root composition constraints', () => {
+test('removes required constraints from assertion branches only', () => {
   const chartSchema = {
     properties: {
       pluginsManager: {
@@ -77,6 +78,7 @@ test('wraps properties inside root composition constraints', () => {
           },
         },
       },
+      config: { properties: { settings: {} } },
     },
   };
   const result = updateValuesSchema(chartSchema, [
@@ -92,6 +94,12 @@ test('wraps properties inside root composition constraints', () => {
               properties: { endpoint: { type: 'string', format: 'uri' } },
             },
           ],
+          if: { required: ['kind'] },
+          then: { required: ['endpoint'] },
+          else: { required: ['endpoint'] },
+          not: { required: ['endpoint'] },
+          anyOf: [{ required: ['endpoint'] }],
+          oneOf: [{ required: ['endpoint'] }],
         },
       },
     },
@@ -104,7 +112,54 @@ test('wraps properties inside root composition constraints', () => {
     type: 'string',
     format: 'uri',
   });
-  assert.deepEqual(settingsSchema.allOf[0].required, ['endpoint']);
+  assert.equal(settingsSchema.required, undefined);
+  assert.equal(settingsSchema.allOf[0].required, undefined);
+  assert.equal(settingsSchema.then.required, undefined);
+  assert.equal(settingsSchema.else.required, undefined);
+  assert.deepEqual(settingsSchema.if.required, ['kind']);
+  assert.deepEqual(settingsSchema.not.required, ['endpoint']);
+  assert.deepEqual(settingsSchema.anyOf[0].required, ['endpoint']);
+  assert.deepEqual(settingsSchema.oneOf[0].required, ['endpoint']);
+});
+
+test('matches known schemas by settingsName and validates explicit plugin defaults', () => {
+  const chartSchema = {
+    properties: {
+      pluginsManager: {
+        properties: {
+          config: {
+            properties: {
+              plugins: { items: { allOf: [] } },
+            },
+          },
+        },
+      },
+      config: { properties: { settings: {} } },
+    },
+  };
+  const result = updateValuesSchema(chartSchema, [
+    {
+      name: '@example/logo',
+      pluginManagerName: 'team-logo',
+      headlamp: {
+        settingsSchema: {
+          type: 'object',
+          properties: { url: { type: 'string' } },
+        },
+      },
+    },
+  ]);
+  const itemSchema =
+    result.properties.pluginsManager.properties.config.properties.plugins.items.allOf[0];
+
+  assert.equal(itemSchema.if.anyOf[0].properties.name.const, 'team-logo');
+  assert.equal(itemSchema.if.anyOf[1].properties.settingsName.const, '@example/logo');
+  assert.equal(
+    result.properties.config.properties.settings.properties.defaults.properties.plugins.properties[
+      '@example/logo'
+    ].$ref,
+    itemSchema.then.properties.settings.$ref
+  );
 });
 
 test('rejects references that would resolve outside an imported schema', () => {

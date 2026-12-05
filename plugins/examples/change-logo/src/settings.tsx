@@ -19,6 +19,7 @@ import { NameValueTable } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import { useEffect, useState } from 'react';
+import { useSelector } from 'react-redux';
 
 /**
  * The Settings component for the change-logo plugin allows users to configure certain properties, such as the logo URL.
@@ -47,17 +48,28 @@ export function AutoSaveInput({
   disabled = false,
 }) {
   const [value, setValue] = useState(defaultValue);
+  const [isDirty, setIsDirty] = useState(false);
   const [timer, setTimer] = useState(null);
+
+  useEffect(() => {
+    if (!isDirty) {
+      setValue(defaultValue);
+    }
+  }, [defaultValue, isDirty]);
 
   const handleChange = event => {
     const newValue = event.target.value;
     setValue(newValue);
+    setIsDirty(true);
 
     if (timer) {
       clearTimeout(timer);
     }
 
-    const newTimer = setTimeout(() => onSave(newValue), delay);
+    const newTimer = setTimeout(() => {
+      onSave(newValue);
+      setIsDirty(false);
+    }, delay);
     setTimer(newTimer);
   };
 
@@ -102,8 +114,10 @@ export const store = new ConfigStore<pluginConfig>('change-logo');
  * @returns {JSX.Element} The rendered settings component with configuration options.
  */
 export default function Settings() {
-  const config = store.get();
-  const [currentConfig, setCurrentConfig] = useState(config);
+  const useConfig = store.useConfig();
+  const currentConfig = useConfig();
+  const adminSettings = useSelector((state: any) => state.adminSettings);
+  const effectiveUrl = adminSettings ? PluginSettings.get('change-logo', 'url') : undefined;
   if (PluginSettings.isHidden('change-logo', 'url')) {
     return null;
   }
@@ -120,8 +134,6 @@ export default function Settings() {
     const updatedConfig = { url: value };
     // Save the updated configuration to the store
     store.set(updatedConfig);
-    // Update the component state to reflect the new configuration
-    setCurrentConfig(store.get());
   }
 
   // Define rows for the settings table, including the AutoSaveInput component for the logo URL
@@ -130,7 +142,7 @@ export default function Settings() {
       name: 'Logo URL',
       value: (
         <AutoSaveInput
-          defaultValue={disabled ? PluginSettings.get('change-logo', 'url') : currentConfig?.url}
+          defaultValue={disabled ? effectiveUrl : currentConfig?.url ?? effectiveUrl}
           disabled={disabled}
           onSave={handleSave}
           delay={1000}

@@ -28,6 +28,10 @@ function temporaryDirectory(): string {
   return directory;
 }
 
+function registryResult(value: string, kind = 'String'): string {
+  return JSON.stringify({ found: true, kind, value });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   temporaryDirectories
@@ -38,9 +42,7 @@ afterEach(() => {
 describe('managed desktop policy', () => {
   it('loads Windows registry policy and materializes admin settings', () => {
     const run = vi.fn(() =>
-      Buffer.from(
-        '    PolicyJSON    REG_SZ    {"defaults":{"theme":"dark"},"backend":{"log-level":"warn"}}'
-      )
+      registryResult('{"defaults":{"theme":"dark"},"backend":{"log-level":"warn"}}')
     ) as any;
     const directory = temporaryDirectory();
 
@@ -54,11 +56,12 @@ describe('managed desktop policy', () => {
     expect(policy.source).toBe('windows-registry');
     expect(policy.backend).toEqual({ 'log-level': 'warn' });
     expect(run).toHaveBeenCalledWith(
-      'C:\\Windows\\System32\\reg.exe',
-      ['query', String.raw`HKLM\Software\Policies\headlamp`, '/v', 'PolicyJSON', '/reg:64'],
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', expect.stringContaining('OutputEncoding')],
       expect.objectContaining({
+        encoding: 'utf8',
         timeout: 5000,
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'pipe'],
       })
     );
     expect(JSON.parse(fs.readFileSync(policy.adminSettingsPath!, 'utf8'))).toEqual({
@@ -67,9 +70,7 @@ describe('managed desktop policy', () => {
   });
 
   it('uses the product name for the Windows policy location', () => {
-    const run = vi.fn(() =>
-      Buffer.from('PolicyJSON    REG_SZ    {"defaults":{"theme":"dark"}}')
-    ) as any;
+    const run = vi.fn(() => registryResult('{"defaults":{"theme":"dark"}}')) as any;
     const directory = temporaryDirectory();
 
     const policy = loadManagedPolicy({
@@ -81,19 +82,14 @@ describe('managed desktop policy', () => {
     });
 
     expect(policy.source).toBe('windows-registry');
-    expect(run).toHaveBeenCalledWith(
-      'C:\\Windows\\System32\\reg.exe',
-      ['query', 'HKLM\\Software\\Policies\\example-desktop', '/v', 'PolicyJSON', '/reg:64'],
-      expect.objectContaining({ timeout: 5000 })
-    );
+    expect(run.mock.calls[0][2]).toMatchObject({ timeout: 5000, encoding: 'utf8' });
+    expect(run.mock.calls[0][1][3]).toContain(String.raw`Software\Policies\example-desktop`);
     expect(policy.adminSettingsPath).toBe(path.join(directory, 'managed-policy-settings.json'));
   });
 
   it('loads multiline JSON from a Windows registry value', () => {
     const run = vi.fn(() =>
-      Buffer.from(
-        '    PolicyJSON    REG_SZ    {\n      "backend": {\n        "log-level": "warn"\n      }\n    }'
-      )
+      registryResult('{\n  "backend": {\n    "log-level": "warn"\n  }\n}')
     ) as any;
 
     const policy = loadManagedPolicy({
@@ -106,13 +102,53 @@ describe('managed desktop policy', () => {
     expect(policy.backend).toEqual({ 'log-level': 'warn' });
   });
 
+  it('reads non-ASCII Windows policy values using UTF-8 output', () => {
+    const policy = loadManagedPolicy({
+      platform: 'win32',
+      env: {},
+      userDataPath: temporaryDirectory(),
+      run: vi.fn(() =>
+        registryResult('{"defaults":{"plugins":{"example":{"label":"こんにちは 🌐"}}}}')
+      ) as any,
+    });
+
+    expect(JSON.parse(fs.readFileSync(policy.adminSettingsPath!, 'utf8'))).toEqual({
+      defaults: { plugins: { example: { label: 'こんにちは 🌐' } } },
+    });
+  });
+
+  it('propagates Windows registry access failures and falls back only when the value is absent', () => {
+    const accessError = Object.assign(new Error('registry access denied'), {
+      status: 1,
+      stderr: Buffer.from('Access is denied'),
+    });
+    expect(() =>
+      loadManagedPolicy({
+        platform: 'win32',
+        env: {},
+        userDataPath: temporaryDirectory(),
+        run: vi.fn(() => {
+          throw accessError;
+        }) as any,
+      })
+    ).toThrow(accessError);
+
+    const policy = loadManagedPolicy({
+      platform: 'win32',
+      env: {},
+      userDataPath: temporaryDirectory(),
+      run: vi.fn(() => '{"found":false}') as any,
+    });
+    expect(policy).toEqual({ backend: {} });
+  });
+
   it('rejects malformed enterprise policy instead of falling back', () => {
     expect(() =>
       loadManagedPolicy({
         platform: 'win32',
         env: {},
         userDataPath: temporaryDirectory(),
-        run: vi.fn(() => Buffer.from('PolicyJSON    REG_SZ    []')) as any,
+        run: vi.fn(() => registryResult('[]')) as any,
       })
     ).toThrow(/must contain a JSON object/);
 
@@ -143,9 +179,41 @@ describe('managed desktop policy', () => {
       ['read', '/Library/Managed Preferences/com.microsoft.Headlamp', 'PolicyJSON'],
       expect.objectContaining({
         timeout: 5000,
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'pipe'],
       })
     );
+  });
+
+  it('falls back only when a macOS managed preference is absent', () => {
+    const domain = '/Library/Managed Preferences/com.microsoft.Headlamp';
+    const missingError = Object.assign(new Error('defaults read failed'), {
+      status: 1,
+      stderr: Buffer.from(`The domain/default pair of (${domain}, PolicyJSON) does not exist`),
+    });
+    const policy = loadManagedPolicy({
+      platform: 'darwin',
+      env: {},
+      userDataPath: temporaryDirectory(),
+      run: vi.fn(() => {
+        throw missingError;
+      }) as any,
+    });
+    expect(policy).toEqual({ backend: {} });
+
+    const accessError = Object.assign(new Error('defaults read failed'), {
+      status: 1,
+      stderr: Buffer.from('Permission denied'),
+    });
+    expect(() =>
+      loadManagedPolicy({
+        platform: 'darwin',
+        env: {},
+        userDataPath: temporaryDirectory(),
+        run: vi.fn(() => {
+          throw accessError;
+        }) as any,
+      })
+    ).toThrow(accessError);
   });
 
   it('passes an invalid explicit file to the backend for fail-closed validation', () => {

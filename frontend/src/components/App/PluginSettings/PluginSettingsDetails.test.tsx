@@ -131,6 +131,47 @@ describe('PluginSettingsDetails metadata', () => {
     });
   });
 
+  it('preserves defaults for settings whose names are inherited object properties', async () => {
+    const onSave = vi.fn();
+    const schemaPlugin: PluginInfo = {
+      ...plugin,
+      headlamp: {
+        settingsSchema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: JSON.parse(
+            '{"constructor":{"type":"string","default":"constructor value"},"toString":{"type":"string","default":"toString value"}}'
+          ),
+        },
+      },
+    };
+
+    render(
+      <TestContext>
+        <ThemeProvider theme={theme}>
+          <PluginSettingsDetailsPure plugin={schemaPlugin} onSave={onSave} onDelete={() => {}} />
+        </ThemeProvider>
+      </TestContext>
+    );
+
+    for (const [name, value] of [
+      ['constructor', 'constructor value'],
+      ['toString', 'toString value'],
+    ]) {
+      expect(await screen.findByRole('textbox', { name })).toHaveValue(value);
+      expect(screen.getByRole('textbox', { name })).toHaveAttribute('aria-invalid', 'false');
+    }
+
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(save).toBeEnabled());
+    await userEvent.click(save);
+
+    expect(onSave).toHaveBeenCalledWith({
+      constructor: 'constructor value',
+      toString: 'toString value',
+    });
+  });
+
   it('keeps using a registered settings component when a schema is also present', () => {
     render(
       <TestContext>

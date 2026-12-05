@@ -73,14 +73,24 @@ function adminSettingsSchema(schema, stripRequired = true) {
       ])
     );
   }
-  for (const keyword of ['allOf', 'anyOf', 'oneOf']) {
+  for (const keyword of ['allOf']) {
+    if (Array.isArray(schema[keyword])) {
+      result[keyword] = schema[keyword].map(value => adminSettingsSchema(value));
+    }
+  }
+  for (const keyword of ['anyOf', 'oneOf']) {
     if (Array.isArray(schema[keyword])) {
       result[keyword] = schema[keyword].map(value => adminSettingsSchema(value, false));
     }
   }
-  for (const keyword of ['not', 'if', 'then', 'else']) {
+  for (const keyword of ['not', 'if']) {
     if (schema[keyword] && typeof schema[keyword] === 'object') {
       result[keyword] = adminSettingsSchema(schema[keyword], false);
+    }
+  }
+  for (const keyword of ['then', 'else']) {
+    if (schema[keyword] && typeof schema[keyword] === 'object') {
+      result[keyword] = adminSettingsSchema(schema[keyword]);
     }
   }
   return result;
@@ -99,8 +109,16 @@ export function updateValuesSchema(valuesSchema, packages) {
     schemas[schemaName] = adminSettingsSchema(packageJson.headlamp.settingsSchema);
     conditions.push({
       if: {
-        properties: { name: { const: pluginName } },
-        required: ['name'],
+        anyOf: [
+          {
+            properties: { name: { const: pluginName } },
+            required: ['name'],
+          },
+          {
+            properties: { settingsName: { const: packageJson.name } },
+            required: ['settingsName'],
+          },
+        ],
       },
       then: {
         properties: {
@@ -110,6 +128,16 @@ export function updateValuesSchema(valuesSchema, packages) {
         ...(hasAlias ? { dependencies: { settings: ['settingsName'] } } : {}),
       },
     });
+
+    const explicitSettings = valuesSchema.properties.config.properties.settings;
+    explicitSettings.properties ??= {};
+    explicitSettings.properties.defaults ??= { type: 'object' };
+    explicitSettings.properties.defaults.properties ??= {};
+    explicitSettings.properties.defaults.properties.plugins ??= { type: 'object' };
+    explicitSettings.properties.defaults.properties.plugins.properties ??= {};
+    explicitSettings.properties.defaults.properties.plugins.properties[packageJson.name] = {
+      $ref: `#/definitions/knownPluginSettings/${schemaName}`,
+    };
   }
 
   valuesSchema.definitions ??= {};
@@ -194,6 +222,12 @@ export async function sync({ sourcesPath = defaultSourcesPath, schemaPath = defa
     'allOf',
     valuesSchema.properties.pluginsManager.properties.config.properties.plugins.items.allOf,
     schemaSource.indexOf('"pluginsManager"')
+  );
+  schemaSource = replacePropertyValue(
+    schemaSource,
+    'settings',
+    valuesSchema.properties.config.properties.settings,
+    schemaSource.indexOf('"config"')
   );
   await writeFile(schemaFilename, schemaSource);
   console.log(`Synced settings schemas for ${packages.length} plugins`);

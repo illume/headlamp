@@ -96,6 +96,20 @@ function schemaErrorMessage(schema: Record<string, any>, error: ErrorObject): st
   return message?.[error.keyword];
 }
 
+export function createErrorsByField(
+  errors: ErrorObject[],
+  schema: Record<string, any>,
+  translate: (message: string) => string
+): Record<string, string> {
+  const result: Record<string, string> = Object.create(null);
+  for (const error of errors) {
+    const field = errorField(error);
+    const message = schemaErrorMessage(schema, error) ?? error.message ?? 'Invalid value';
+    result[field] = translate(message);
+  }
+  return result;
+}
+
 function getFieldType(schema: Record<string, any>, field: Record<string, any>): string | undefined {
   if (typeof field.type === 'string') {
     return field.type;
@@ -171,15 +185,10 @@ export default function PluginSettingsSchemaForm(props: PluginSettingsSchemaForm
     onValidityChange(validation.valid);
   }, [onValidityChange, validation.valid]);
 
-  const errorsByField = useMemo(() => {
-    const result: Record<string, string> = {};
-    for (const error of validation.errors) {
-      const field = errorField(error);
-      const message = schemaErrorMessage(schema, error) ?? error.message ?? 'Invalid value';
-      result[field] = t(message);
-    }
-    return result;
-  }, [schema, t, validation.errors]);
+  const errorsByField = useMemo(
+    () => createErrorsByField(validation.errors, schema, t),
+    [schema, t, validation.errors]
+  );
 
   function update(name: string, value: any) {
     const next = { ...data };

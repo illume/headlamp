@@ -253,8 +253,29 @@
           "description": "Default namespace to use when creating node shell pods"
         },
         "settings": {
-          "type": ["object", "null"],
-          "description": "Organization-wide Headlamp and plugin settings written to the backend admin settings file"
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Organization-wide Headlamp and plugin settings written to the backend admin settings file",
+          "properties": {
+            "defaults": {
+              "type": "object",
+              "properties": {
+                "plugins": {
+                  "type": "object",
+                  "properties": {
+                    "@kinvolk/headlamp-pod-counter": {
+                      "$ref": "#/definitions/knownPluginSettings/plugin_b1e9b087f366"
+                    },
+                    "change-logo": {
+                      "$ref": "#/definitions/knownPluginSettings/plugin_577421e1c66f"
+                    }
+                  }
+                }
+              }
+            }
+          }
         },
         "unsafeUseServiceAccountToken": {
           "type": "boolean",
@@ -1096,13 +1117,27 @@
                 "allOf": [
                   {
                     "if": {
-                      "properties": {
-                        "name": {
-                          "const": "headlamp-pod-counter"
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "const": "headlamp-pod-counter"
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "settingsName": {
+                              "const": "@kinvolk/headlamp-pod-counter"
+                            }
+                          },
+                          "required": [
+                            "settingsName"
+                          ]
                         }
-                      },
-                      "required": [
-                        "name"
                       ]
                     },
                     "then": {
@@ -1123,13 +1158,27 @@
                   },
                   {
                     "if": {
-                      "properties": {
-                        "name": {
-                          "const": "change-logo"
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "name": {
+                              "const": "change-logo"
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "settingsName": {
+                              "const": "change-logo"
+                            }
+                          },
+                          "required": [
+                            "settingsName"
+                          ]
                         }
-                      },
-                      "required": [
-                        "name"
                       ]
                     },
                     "then": {

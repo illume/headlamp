@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getAdminSettingsName, getAdminSettingsPath } from './settings';
 
-const WINDOWS_POLICY_KEY = String.raw`HKLM\Software\Policies`;
+const WINDOWS_POLICY_KEY = String.raw`Software\Policies`;
 const MACOS_POLICY_DOMAIN = 'com.microsoft.Headlamp';
 const POLICY_VALUE = 'PolicyJSON';
 const POLICY_COMMAND_TIMEOUT_MS = 5000;
@@ -67,35 +67,59 @@ function readWindowsPolicy(
   systemRoot: string,
   productName: string
 ): Record<string, any> | undefined {
-  let output: string;
+  const registryPath = `${WINDOWS_POLICY_KEY}\\${getAdminSettingsName(productName)}`;
+  const script = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+try {
+  $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+  $key = $base.OpenSubKey('${registryPath.replaceAll("'", "''")}')
+  if ($null -eq $key) {
+    $base.Close()
+    [Console]::Write('{"found":false}')
+    exit 0
+  }
   try {
-    output = String(
-      run(
-        path.win32.join(systemRoot, 'System32', 'reg.exe'),
-        [
-          'query',
-          `${WINDOWS_POLICY_KEY}\\${getAdminSettingsName(productName)}`,
-          '/v',
-          POLICY_VALUE,
-          '/reg:64',
-        ],
-        {
-          encoding: 'utf8',
-          maxBuffer: 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'ignore'],
-          timeout: POLICY_COMMAND_TIMEOUT_MS,
-          windowsHide: true,
-        }
-      )
-    );
-  } catch {
+    if ($key.GetValueNames() -notcontains '${POLICY_VALUE}') {
+      [Console]::Write('{"found":false}')
+      exit 0
+    }
+    $kind = $key.GetValueKind('${POLICY_VALUE}').ToString()
+    $value = $key.GetValue('${POLICY_VALUE}', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    @{ found = $true; kind = $kind; value = $value } | ConvertTo-Json -Compress | ForEach-Object { [Console]::Write($_) }
+  } finally {
+    $key.Close()
+    $base.Close()
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.ToString())
+  exit 1
+}`;
+  const output = String(
+    run(
+      path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      {
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: POLICY_COMMAND_TIMEOUT_MS,
+        windowsHide: true,
+      }
+    )
+  );
+  const result = JSON.parse(output.trim()) as {
+    found: boolean;
+    kind?: string;
+    value?: unknown;
+  };
+  if (!result.found) {
     return undefined;
   }
-  const match = output.match(/PolicyJSON\s+REG_(?:SZ|EXPAND_SZ)\s+([\s\S]+)$/);
-  if (!match) {
-    return undefined;
+  if (result.kind !== 'String' && result.kind !== 'ExpandString') {
+    throw new Error('Windows managed PolicyJSON must be a string registry value');
   }
-  const policy = parsePolicy(match[1], true);
+  const policy = parsePolicy(String(result.value ?? ''), true);
   if (!policy) {
     throw new Error('Windows managed PolicyJSON must contain a JSON object');
   }
@@ -103,22 +127,23 @@ function readWindowsPolicy(
 }
 
 function readMacOSPolicy(run: typeof execFileSync, appId: string): Record<string, any> | undefined {
+  const domain = `/Library/Managed Preferences/${appId || MACOS_POLICY_DOMAIN}`;
   let output: string;
   try {
     output = String(
-      run(
-        '/usr/bin/defaults',
-        ['read', `/Library/Managed Preferences/${appId || MACOS_POLICY_DOMAIN}`, POLICY_VALUE],
-        {
-          encoding: 'utf8',
-          maxBuffer: 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'ignore'],
-          timeout: POLICY_COMMAND_TIMEOUT_MS,
-        }
-      )
+      run('/usr/bin/defaults', ['read', domain, POLICY_VALUE], {
+        encoding: 'utf8',
+        maxBuffer: 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: POLICY_COMMAND_TIMEOUT_MS,
+      })
     );
-  } catch {
-    return undefined;
+  } catch (error) {
+    const stderr = String((error as NodeJS.ErrnoException & { stderr?: Buffer }).stderr ?? '');
+    if (stderr.includes(`The domain/default pair of (${domain}, ${POLICY_VALUE}) does not exist`)) {
+      return undefined;
+    }
+    throw error;
   }
   const policy = parsePolicy(output, true);
   if (!policy) {

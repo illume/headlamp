@@ -189,11 +189,11 @@ export function PluginSettingsDetailsPure(props: PluginSettingsDetailsPureProps)
         delete result[key];
         continue;
       }
-      if (data?.[key] !== undefined) {
+      if (data && Object.hasOwn(data, key) && data[key] !== undefined) {
         result[key] = data[key];
       }
       if (
-        result[key] === undefined &&
+        (!Object.hasOwn(result, key) || result[key] === undefined) &&
         getNestedValue(adminSettings.defaults, path) === undefined &&
         field.default !== undefined
       ) {

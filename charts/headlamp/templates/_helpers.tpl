@@ -26,7 +26,11 @@ act as defaults; explicit config.settings values take precedence.
     {{- if .settings -}}
       {{- $settingsName := .settingsName | default .name -}}
       {{- $explicit := deepCopy (get $pluginDefaults $settingsName | default dict) -}}
-      {{- $_ := set $pluginDefaults $settingsName (mergeOverwrite (deepCopy .settings) $explicit) -}}
+      {{- $merged := deepCopy .settings -}}
+      {{- range $key, $value := $explicit -}}
+        {{- $_ := set $merged $key (deepCopy $value) -}}
+      {{- end -}}
+      {{- $_ := set $pluginDefaults $settingsName $merged -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}

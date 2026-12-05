@@ -7,6 +7,9 @@ config:
           endpoint:
             $value: https://example.com
             $display: disabled
+        change-logo:
+          url:
+            $value: https://explicit.example.com/logo.svg
 pluginsManager:
   enabled: true
   config:
@@ -16,12 +19,15 @@ pluginsManager:
       settings:
         endpoint: https://manager.example.com
         retries: 3
+        managerOnly: true
     - name: change-logo
       source: https://artifacthub.io/packages/headlamp/example/change-logo
       settings:
         url:
           $value: https://example.com/logo.svg
           $display: disabled
+          $clusterDefined:
+          - staging
     - name: headlamp-pod-counter
       settingsName: "@kinvolk/headlamp-pod-counter"
       source: https://artifacthub.io/packages/headlamp/example/headlamp-pod-counter

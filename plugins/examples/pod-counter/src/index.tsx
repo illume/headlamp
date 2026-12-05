@@ -24,6 +24,7 @@ import {
 import { NameValueTable } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
+import { useSelector } from 'react-redux';
 import Message from './Message';
 
 function PodCounter() {
@@ -66,6 +67,10 @@ registerAppBarAction(function reorderNotifications({ actions }) {
  */
 function Settings(props) {
   const { data, onDataChange } = props;
+  const adminSettings = useSelector((state: any) => state.adminSettings);
+  const errorMessage = adminSettings
+    ? PluginSettings.get('@kinvolk/headlamp-pod-counter', 'errorMessage')
+    : undefined;
   const hidden = PluginSettings.isHidden('@kinvolk/headlamp-pod-counter', 'errorMessage');
   const disabled = PluginSettings.isDisabled('@kinvolk/headlamp-pod-counter', 'errorMessage');
 
@@ -89,11 +94,7 @@ function Settings(props) {
               fullWidth
               disabled={disabled}
               helperText="Enter the custom error message to display when the pod count cannot be retrieved."
-              value={
-                disabled
-                  ? PluginSettings.get('@kinvolk/headlamp-pod-counter', 'errorMessage')
-                  : data?.errorMessage ?? 'Uh... pods!?'
-              }
+              value={disabled ? errorMessage : data?.errorMessage ?? errorMessage ?? 'Uh... pods!?'}
               onChange={handleChange}
               variant="standard"
               inputProps={{ 'aria-label': 'Custom Error Message' }}

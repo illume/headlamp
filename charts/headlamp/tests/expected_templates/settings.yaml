@@ -39,11 +39,14 @@ data:
     - name: example-plugin
       settings:
         endpoint: https://manager.example.com
+        managerOnly: true
         retries: 3
       source: https://artifacthub.io/packages/headlamp/example/example-plugin
     - name: change-logo
       settings:
         url:
+          $clusterDefined:
+          - staging
           $display: disabled
           $value: https://example.com/logo.svg
       source: https://artifacthub.io/packages/headlamp/example/change-logo
@@ -66,7 +69,7 @@ metadata:
     app.kubernetes.io/version: "0.46.0"
     app.kubernetes.io/managed-by: Helm
 data:
-  settings.json: "{\"defaults\":{\"plugins\":{\"@kinvolk/headlamp-pod-counter\":{\"errorMessage\":\"Pods unavailable\"},\"change-logo\":{\"url\":{\"$display\":\"disabled\",\"$value\":\"https://example.com/logo.svg\"}},\"example-plugin\":{\"endpoint\":{\"$display\":\"disabled\",\"$value\":\"https://example.com\"},\"retries\":5}}}}"
+  settings.json: "{\"defaults\":{\"plugins\":{\"@kinvolk/headlamp-pod-counter\":{\"errorMessage\":\"Pods unavailable\"},\"change-logo\":{\"url\":{\"$value\":\"https://explicit.example.com/logo.svg\"}},\"example-plugin\":{\"endpoint\":{\"$display\":\"disabled\",\"$value\":\"https://example.com\"},\"managerOnly\":true,\"retries\":5}}}}"
 ---
 # Source: headlamp/templates/clusterrolebinding.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -136,7 +139,7 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/settings: ae8fa51b6da1bec8548438253e8f08c131132e333878bda5a5131ab0a80d1d6a
+        checksum/settings: 9c854a89afb15ad1a7c63304285f1ec01a2ed797d798b2a9ea5c11334c448304
       labels:
         app.kubernetes.io/name: headlamp
         app.kubernetes.io/instance: headlamp

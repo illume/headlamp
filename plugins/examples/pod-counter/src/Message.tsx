@@ -16,6 +16,7 @@
 
 import { ConfigStore, Settings } from '@kinvolk/headlamp-plugin/lib';
 import { Typography } from '@mui/material';
+import { useSelector } from 'react-redux';
 
 export interface MessageProps {
   /** String to display. */
@@ -39,14 +40,14 @@ export default function Message({ msg, error, cluster }: MessageProps) {
   const config = new ConfigStore<{ errorMessage?: string }>('@kinvolk/headlamp-pod-counter');
   const useConf = config.useConfig();
   const conf = useConf();
+  const adminSettings = useSelector((state: any) => state.adminSettings);
+  const errorMessage = adminSettings
+    ? Settings.get('@kinvolk/headlamp-pod-counter', 'errorMessage', cluster ?? undefined)
+    : undefined;
 
   return (
     <Typography color="textPrimary" sx={{ fontStyle: 'italic' }}>
-      {!error
-        ? `# Pods: ${msg}`
-        : Settings.get('@kinvolk/headlamp-pod-counter', 'errorMessage', cluster ?? undefined) ??
-          conf?.errorMessage ??
-          'Uh, pods!?'}
+      {!error ? `# Pods: ${msg}` : errorMessage ?? conf?.errorMessage ?? 'Uh, pods!?'}
     </Typography>
   );
 }
