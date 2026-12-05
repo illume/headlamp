@@ -18,14 +18,18 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"time"
 )
 
 const (
@@ -33,7 +37,141 @@ const (
 	backendTokenProtocolPrefix = "base64url.headlamp.backend.authorization.k8s.io." // #nosec G101
 )
 
-type backendTokenProtocolContextKey struct{}
+type (
+	backendTokenProtocolContextKey      struct{}
+	backendTokenAuthenticatedContextKey struct{}
+)
+
+const (
+	backendTokenRotationInterval = 24 * time.Hour
+	backendTokenGracePeriod      = time.Minute
+)
+
+var generatedBackendTokenState struct {
+	sync.RWMutex
+	current  string
+	previous string
+}
+
+func generateBackendToken() (string, error) {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return "", fmt.Errorf("generating backend token: %w", err)
+	}
+
+	return base64.RawURLEncoding.EncodeToString(secret), nil
+}
+
+// InitializeGeneratedBackendToken prepares a process-local credential for the
+// in-cluster trusted gateway. A configured environment token takes precedence.
+func InitializeGeneratedBackendToken() (string, bool, error) {
+	if token := os.Getenv("HEADLAMP_BACKEND_TOKEN"); token != "" {
+		return token, false, nil
+	}
+
+	token, err := generateBackendToken()
+	if err != nil {
+		return "", false, err
+	}
+
+	generatedBackendTokenState.Lock()
+	generatedBackendTokenState.current = token
+	generatedBackendTokenState.previous = ""
+	generatedBackendTokenState.Unlock()
+
+	return token, true, nil
+}
+
+// RotateGeneratedBackendToken rotates the process-local credential and retains
+// the old value temporarily for already-forwarded requests.
+func RotateGeneratedBackendToken() (string, error) {
+	token, err := generateBackendToken()
+	if err != nil {
+		return "", err
+	}
+
+	generatedBackendTokenState.Lock()
+	generatedBackendTokenState.previous = generatedBackendTokenState.current
+	generatedBackendTokenState.current = token
+	generatedBackendTokenState.Unlock()
+
+	return token, nil
+}
+
+// StartGeneratedBackendTokenRotation rotates an in-process token without
+// requiring Secret updates or a pod restart. The verifier accepts the previous
+// token for a short grace period so an in-flight proxy request cannot fail.
+func StartGeneratedBackendTokenRotation(ctx context.Context) {
+	ticker := time.NewTicker(backendTokenRotationInterval)
+
+	go func() {
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := RotateGeneratedBackendToken(); err != nil {
+					continue
+				}
+
+				timer := time.NewTimer(backendTokenGracePeriod)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+
+				generatedBackendTokenState.Lock()
+				generatedBackendTokenState.previous = ""
+				generatedBackendTokenState.Unlock()
+			}
+		}
+	}()
+}
+
+func backendTokenCandidates() []string {
+	if token := os.Getenv("HEADLAMP_BACKEND_TOKEN"); token != "" {
+		return []string{token}
+	}
+
+	generatedBackendTokenState.RLock()
+	defer generatedBackendTokenState.RUnlock()
+
+	tokens := []string{generatedBackendTokenState.current}
+	if generatedBackendTokenState.previous != "" {
+		tokens = append(tokens, generatedBackendTokenState.previous)
+	}
+
+	return tokens
+}
+
+// CurrentBackendToken returns the credential that the trusted gateway injects.
+func CurrentBackendToken() string {
+	if token := os.Getenv("HEADLAMP_BACKEND_TOKEN"); token != "" {
+		return token
+	}
+
+	generatedBackendTokenState.RLock()
+	defer generatedBackendTokenState.RUnlock()
+
+	return generatedBackendTokenState.current
+}
+
+// ResetGeneratedBackendTokenForTesting clears process-local generated state.
+func ResetGeneratedBackendTokenForTesting() {
+	generatedBackendTokenState.Lock()
+	generatedBackendTokenState.current = ""
+	generatedBackendTokenState.previous = ""
+	generatedBackendTokenState.Unlock()
+}
+
+func isBackendTokenAuthenticated(r *http.Request) bool {
+	authenticated, _ := r.Context().Value(backendTokenAuthenticatedContextKey{}).(bool)
+	return authenticated
+}
 
 // IsBackendTokenProtocolAuthenticated reports whether the desktop backend token
 // in the WebSocket subprotocol was verified by NewBackendTokenMiddleware.
@@ -45,8 +183,12 @@ func IsBackendTokenProtocolAuthenticated(r *http.Request) bool {
 // VerifyBackendToken validates an optional configured credential without writing
 // a response or mutating request state.
 func VerifyBackendToken(_ bool, r *http.Request) error {
-	backendTokenEnv := os.Getenv("HEADLAMP_BACKEND_TOKEN")
-	if backendTokenEnv == "" {
+	if isBackendTokenAuthenticated(r) {
+		return nil
+	}
+
+	backendTokensExpected := backendTokenCandidates()
+	if len(backendTokensExpected) == 0 || backendTokensExpected[0] == "" {
 		return nil
 	}
 
@@ -70,11 +212,13 @@ func VerifyBackendToken(_ bool, r *http.Request) error {
 		token = protocolToken
 	}
 
-	if subtle.ConstantTimeCompare([]byte(token), []byte(backendTokenEnv)) != 1 {
-		return errors.New("X-HEADLAMP_BACKEND-TOKEN does not match HEADLAMP_BACKEND_TOKEN")
+	for _, expected := range backendTokensExpected {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(expected)) == 1 {
+			return nil
+		}
 	}
 
-	return nil
+	return errors.New("X-HEADLAMP_BACKEND-TOKEN does not match the configured token")
 }
 
 // CheckBackendToken verifies that a request carries the configured backend token.
@@ -92,7 +236,7 @@ func CheckBackendToken(useInCluster bool, w http.ResponseWriter, r *http.Request
 func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if os.Getenv("HEADLAMP_BACKEND_TOKEN") == "" {
+			if CurrentBackendToken() == "" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -120,6 +264,8 @@ func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handle
 			}
 
 			r.Header.Del(backendTokenHeader)
+			r = r.WithContext(context.WithValue(
+				r.Context(), backendTokenAuthenticatedContextKey{}, true))
 
 			if usedProtocol {
 				r = r.WithContext(context.WithValue(
@@ -134,7 +280,7 @@ func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handle
 // NewBackendTokenProxy creates a trusted reverse proxy that overwrites
 // client-supplied backend-token credentials before forwarding. The target is
 // expected to be a loopback-only Headlamp listener.
-func NewBackendTokenProxy(target *url.URL, token string) http.Handler {
+func NewBackendTokenProxy(target *url.URL, token func() string) http.Handler {
 	return &httputil.ReverseProxy{
 		Rewrite: func(proxyRequest *httputil.ProxyRequest) {
 			proxyRequest.SetURL(target)
@@ -160,7 +306,7 @@ func NewBackendTokenProxy(target *url.URL, token string) http.Handler {
 			proxyRequest.Out.Header.Set("X-Forwarded-Proto", forwardedProto)
 			proxyRequest.Out.Header.Del(backendTokenHeader)
 			stripBackendTokenProtocols(proxyRequest.Out.Header)
-			proxyRequest.Out.Header.Set(backendTokenHeader, token)
+			proxyRequest.Out.Header.Set(backendTokenHeader, token())
 		},
 	}
 }

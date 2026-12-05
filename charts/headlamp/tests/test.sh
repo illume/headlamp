@@ -34,8 +34,7 @@ render_templates() {
     values_file="$1"
     output_dir="$2"
     # Render templates
-    helm template headlamp ${CHART_DIR} --values ${values_file} \
-        --set-string backendToken.secret.token=headlamp-test-token > "${output_dir}/rendered_templates.yaml"
+    helm template headlamp ${CHART_DIR} --values ${values_file} > "${output_dir}/rendered_templates.yaml"
     # Verify the file was created successfully
     if [ ! -s "${output_dir}/rendered_templates.yaml" ]; then
         echo "ERROR: Failed to render templates for ${values_file}"
@@ -46,8 +45,7 @@ render_templates() {
 # Function to verify templates fail to render for a specific values file
 render_templates_expect_failure() {
     values_file="$1"
-    if output=$(helm template headlamp ${CHART_DIR} --values ${values_file} \
-        --set-string backendToken.secret.token=headlamp-test-token 2>&1); then
+    if output=$(helm template headlamp ${CHART_DIR} --values ${values_file} 2>&1); then
         echo "ERROR: Expected template rendering to fail for ${values_file}, but it succeeded"
         echo "${output}"
         exit 1

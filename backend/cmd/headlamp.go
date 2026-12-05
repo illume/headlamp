@@ -2279,13 +2279,21 @@ func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.H
 
 //nolint:funlen // Starts and coordinates the protected loopback and public gateway listeners.
 func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
-	token := os.Getenv("HEADLAMP_BACKEND_TOKEN")
-	if token == "" {
-		err := errors.New("HEADLAMP_BACKEND_TOKEN is required when --backend-token-proxy is enabled")
-		logger.Log(logger.LevelError, nil, err, "Failed to start backend token proxy")
+	_, generated, err := auth.InitializeGeneratedBackendToken()
+	if err != nil {
+		logger.Log(logger.LevelError, nil, err, "Failed to initialize backend token")
 		HandleServerStartError(&err)
 
 		return
+	}
+
+	if generated {
+		rotationContext := config.ServerCtx
+		if rotationContext == nil {
+			rotationContext = context.Background()
+		}
+
+		auth.StartGeneratedBackendTokenRotation(rotationContext)
 	}
 
 	internalAddr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", config.BackendTokenProxyPort))
@@ -2322,7 +2330,7 @@ func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFun
 	}
 	publicServer := &http.Server{
 		Addr:              externalAddr,
-		Handler:           auth.NewBackendTokenProxy(target, token),
+		Handler:           auth.NewBackendTokenProxy(target, auth.CurrentBackendToken),
 		ReadHeaderTimeout: serverReadHeaderTimeout,
 		IdleTimeout:       serverIdleTimeout,
 	}
@@ -3151,7 +3159,7 @@ func (c *HeadlampConfig) getConfig(w http.ResponseWriter, r *http.Request) {
 
 // addCluster adds cluster to store and updates the kubeconfig file.
 //
-//nolint:funlen // Handler validates cluster configs, updates store, and manages kubeconfig
+//nolint:funlen // Handler validates credentials, configs, updates store, and manages kubeconfig.
 func (c *HeadlampConfig) addCluster(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	start := time.Now()
@@ -3282,9 +3290,17 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 		*clusterReq.KubeConfig,
 		kubeconfig.DynamicCluster,
 	)
-	setupErrors := c.handleLoadErrors(err, contextLoadErrors)
 
-	if len(contextLoadErrors) == 0 {
+	setupErrors := c.handleLoadErrors(err, contextLoadErrors)
+	if c.UseInCluster {
+		for i := range contexts {
+			if err := rejectInClusterLocalCredentials(&contexts[i]); err != nil {
+				setupErrors = append(setupErrors, err)
+			}
+		}
+	}
+
+	if len(setupErrors) == 0 {
 		configPath, err := c.writeKubeConfig(*clusterReq.KubeConfig)
 		if err != nil {
 			setupErrors = append(setupErrors, err)
@@ -3296,6 +3312,22 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 	}
 
 	return contexts, setupErrors
+}
+
+func rejectInClusterLocalCredentials(context *kubeconfig.Context) error {
+	if context == nil || context.AuthInfo == nil {
+		return nil
+	}
+
+	info := context.AuthInfo
+	if info.Exec != nil || info.AuthProvider != nil {
+		return fmt.Errorf(
+			"context %q contains a backend-local credential plugin not allowed in-cluster",
+			context.Name,
+		)
+	}
+
+	return nil
 }
 
 // processManualConfig processes the manual config request.
@@ -3833,17 +3865,17 @@ func (c *HeadlampConfig) addClusterSetupRoute(r *mux.Router) {
 		http.HandlerFunc(c.parseKubeConfig))).Methods("POST")
 
 	// POST a cluster
-	r.HandleFunc("/cluster", c.addCluster).Methods("POST")
+	r.Handle("/cluster", c.clusterManagementHandler(http.HandlerFunc(c.addCluster))).Methods("POST")
 
 	// Delete a cluster
-	r.HandleFunc("/cluster/{name}", c.deleteCluster).Methods("DELETE")
+	r.Handle("/cluster/{name}", c.clusterManagementHandler(http.HandlerFunc(c.deleteCluster))).Methods("DELETE")
 
 	// Rename a cluster
 	r.Handle("/cluster/{name}",
-		c.authenticatedHandler(http.HandlerFunc(c.renameCluster))).Methods("PUT")
+		c.clusterManagementHandler(http.HandlerFunc(c.renameCluster))).Methods("PUT")
 
 	r.Handle("/cluster/{name}/tags",
-		c.authenticatedHandler(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
+		c.clusterManagementHandler(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
 }
 
 func (c *HeadlampConfig) drainContextKey(r *http.Request, cluster string) (string, error) {

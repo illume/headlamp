@@ -82,24 +82,23 @@ backend routes. The desktop app generates a random token for each launch and
 sends it to its backend and renderer. Development commands such as
 `npm run backend:start` set a predictable token for local use.
 
-When `HEADLAMP_BACKEND_TOKEN` is unset or empty, backend-token enforcement is
-disabled for custom deployments. This compatibility behavior preserves existing
-desktop, in-cluster, development, and test behavior. Do not expose a server with
-an empty token when this additional boundary is required: protected cluster,
-plugin, Helm, and proxy routes are then available without the extra credential
-check.
+When `HEADLAMP_BACKEND_TOKEN` is unset and `-backend-token-proxy` is not
+enabled, backend-token enforcement remains disabled for custom deployments.
+This compatibility behavior preserves existing desktop, development, and test
+behavior. With the proxy flag, Headlamp generates a 256-bit process-local token
+automatically, rotates it every 24 hours, and retains the previous value for one
+minute to finish in-flight requests.
 
-The Helm chart sets the variable by default. It runs the backend on a loopback
-listener behind Headlamp's in-process trusted gateway, which overwrites client
-headers and forwards the server-side credential for both HTTP and WebSocket
-requests.
+The Helm chart enables `-backend-token-proxy` by default; it does not create or
+mount a Secret. Headlamp runs the protected backend on loopback and the public
+gateway overwrites client headers before forwarding HTTP and WebSocket requests.
 
-When the variable is non-empty, callers to the protected listener must send the
-same value in the `X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use
-Headlamp's private backend-token subprotocol instead. The backend validates
-this credential before normal user authentication and Kubernetes authorization,
-then removes it before forwarding the request upstream. A bearer token or other
-user credential cannot substitute for a configured backend token. See
+When enforcement is active, callers to the protected listener must send the
+active value in the `X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use
+Headlamp's private backend-token subprotocol. The backend validates this
+credential before normal user authentication and Kubernetes authorization, then
+removes it before forwarding the request upstream. A bearer token or other user
+credential cannot substitute for the backend token. See
 [Security Requirements and Expectations](../installation/security.md#default-in-cluster-backend-token-protection)
 for deployment and trusted-gateway guidance.
 

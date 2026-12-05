@@ -31,18 +31,6 @@ initContainers: []
 # -- An optional list of extra containers to be run along side the main containers.
 extraContainers: []
 
-backendToken:
-  # -- Pre-provisioned Secret containing the shared backend token. When set,
-  # the chart does not create a Secret.
-  existingSecret: ""
-  secret:
-    # -- Name of the chart-managed backend-token Secret. Defaults to <fullname>-backend-token.
-    name: ""
-    # -- Key in the Secret containing HEADLAMP_BACKEND_TOKEN.
-    key: token
-    # -- Optional literal token. Prefer an existing Secret in production; empty generates a stable random value.
-    token: ""
-
 config:
   inCluster: true
   inClusterContextName: "main"

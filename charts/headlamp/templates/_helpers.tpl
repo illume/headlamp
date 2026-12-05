@@ -76,14 +76,6 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-Name of the Secret used by the in-cluster backend-token gateway.
-*/}}
-{{- define "headlamp.backendTokenSecretName" -}}
-{{- default (printf "%s-backend-token" (include "headlamp.fullname" .)) .Values.backendToken.secret.name }}
-{{- end }}
-
-
-{{/*
 Expand Kubernetes-style environment references once, preserving pod-only values
 as unknown and escaped dollars as literals. Return JSON state.
 */}}

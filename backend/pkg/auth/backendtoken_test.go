@@ -129,6 +129,32 @@ func TestCheckBackendTokenRejectsDuplicateHeaders(t *testing.T) {
 	assert.NotContains(t, recorder.Body.String(), validToken)
 }
 
+func TestGeneratedBackendTokenRotation(t *testing.T) {
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "")
+	t.Cleanup(auth.ResetGeneratedBackendTokenForTesting)
+
+	oldToken, generated, err := auth.InitializeGeneratedBackendToken()
+	require.NoError(t, err)
+	require.True(t, generated)
+	require.NotEmpty(t, oldToken)
+	require.Equal(t, oldToken, auth.CurrentBackendToken())
+
+	newToken, err := auth.RotateGeneratedBackendToken()
+	require.NoError(t, err)
+	require.NotEqual(t, oldToken, newToken)
+	require.Equal(t, newToken, auth.CurrentBackendToken())
+
+	for _, token := range []string{oldToken, newToken} {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		request.Header.Set(backendTokenHeader, token)
+		require.NoError(t, auth.VerifyBackendToken(true, request))
+	}
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	request.Header.Set(backendTokenHeader, "guessable-token")
+	require.Error(t, auth.VerifyBackendToken(true, request))
+}
+
 //nolint:funlen // Table-driven test function covering token middleware validation scenarios.
 func TestNewBackendTokenMiddleware(t *testing.T) {
 	const validToken = "desktop-token"
@@ -312,7 +338,7 @@ func TestNewBackendTokenProxyOverwritesClientCredentials(t *testing.T) {
 	target, err := url.Parse(upstream.URL)
 	require.NoError(t, err)
 
-	proxy := httptest.NewServer(auth.NewBackendTokenProxy(target, token))
+	proxy := httptest.NewServer(auth.NewBackendTokenProxy(target, func() string { return token }))
 	t.Cleanup(proxy.Close)
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxy.URL+"/resource", nil)
@@ -358,7 +384,7 @@ func TestNewBackendTokenProxyPreservesWebSocketUpgrade(t *testing.T) {
 	target, err := url.Parse(upstream.URL)
 	require.NoError(t, err)
 
-	proxy := httptest.NewServer(auth.NewBackendTokenProxy(target, token))
+	proxy := httptest.NewServer(auth.NewBackendTokenProxy(target, func() string { return token }))
 	t.Cleanup(proxy.Close)
 
 	dialer := websocket.Dialer{
@@ -386,7 +412,7 @@ func TestNewBackendTokenProxyDerivesForwardedProtoFromTLS(t *testing.T) {
 	target, err := url.Parse(upstream.URL)
 	require.NoError(t, err)
 
-	proxy := httptest.NewTLSServer(auth.NewBackendTokenProxy(target, "proxy-token"))
+	proxy := httptest.NewTLSServer(auth.NewBackendTokenProxy(target, func() string { return "proxy-token" }))
 	t.Cleanup(proxy.Close)
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxy.URL, nil)

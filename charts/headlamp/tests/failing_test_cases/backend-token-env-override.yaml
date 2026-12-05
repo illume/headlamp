@@ -1,3 +1,0 @@
-env:
-  - name: HEADLAMP_BACKEND_TOKEN
-    value: untrusted-override

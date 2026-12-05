@@ -202,8 +202,9 @@ default in-cluster gateway topology against real TCP and TLS listeners:
 client-supplied HTTP and WebSocket backend-token transports are overwritten,
 the protected listener rejects direct unauthenticated requests and is not bound
 on non-loopback addresses, public static/config routes remain available, TLS
-WebSockets continue to work, missing gateway configuration fails before
-readiness, and shutdown completes with an active connection.
+WebSockets continue to work, the backend generates its token when no environment
+credential is configured, process restarts reject old tokens, and shutdown
+completes with an active connection.
 
 From the repository root:
 

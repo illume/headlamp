@@ -54,6 +54,14 @@ func TestPortForwardStoredUploadsRespectCredentialProvenance(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
 
+	originalAuthenticator := authenticateClusterManagementUser
+
+	t.Cleanup(func() { authenticateClusterManagementUser = originalAuthenticator })
+
+	authenticateClusterManagementUser = func(_ *HeadlampConfig, _ *http.Request, _ string) error {
+		return nil
+	}
+
 	for _, test := range []struct {
 		name       string
 		inCluster  bool
@@ -117,6 +125,10 @@ func TestPortForwardStoredUploadsRespectCredentialProvenance(t *testing.T) {
 			upload, err := makeJSONReq(http.MethodPost, "/cluster", ClusterReq{KubeConfig: &encoded})
 			require.NoError(t, err)
 			upload.Header.Set("X-HEADLAMP_BACKEND-TOKEN", "desktop-token")
+
+			if test.inCluster {
+				upload.Header.Set("Authorization", "Bearer "+"alice")
+			}
 
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, upload)

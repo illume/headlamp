@@ -57,8 +57,12 @@ type gatewayProcess struct {
 	stopped       bool
 }
 
-//nolint:funlen // Starts the real binary and keeps readiness/error cleanup in one bounded helper.
 func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
+	return startGatewayProcessWithToken(t, tlsEnabled, gatewayBackendToken)
+}
+
+//nolint:funlen // Starts the real binary and keeps readiness/error cleanup in one bounded helper.
+func startGatewayProcessWithToken(t *testing.T, tlsEnabled bool, token string) *gatewayProcess {
 	t.Helper()
 
 	binary, err := filepath.Abs(os.Getenv("HEADLAMP_E2E_BINARY"))
@@ -78,6 +82,7 @@ func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
 
 	args := []string{
 		"-in-cluster",
+		"-enable-dynamic-clusters",
 		"-backend-token-proxy",
 		"-listen-addr=127.0.0.1",
 		"-port=" + strconv.Itoa(publicPort),
@@ -101,7 +106,7 @@ func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
 	command := exec.CommandContext(t.Context(), binary, args...)
 
 	command.Env = append(os.Environ(),
-		"HEADLAMP_BACKEND_TOKEN="+gatewayBackendToken,
+		"HEADLAMP_BACKEND_TOKEN="+token,
 		"HOME="+directory,
 		"XDG_CONFIG_HOME="+directory,
 		"TMPDIR="+directory,
@@ -120,7 +125,7 @@ func startGatewayProcess(t *testing.T, tlsEnabled bool) *gatewayProcess {
 		publicPort:    publicPort,
 		protectedPort: protectedPort,
 		tls:           tlsEnabled,
-		token:         gatewayBackendToken,
+		token:         token,
 	}
 	ready := make(chan struct{})
 	scanned := make(chan struct{})
@@ -319,6 +324,22 @@ func TestBackendTokenGatewayProcess(t *testing.T) {
 		require.Contains(t, string(body), "Gateway E2E")
 	})
 
+	t.Run("gateway token cannot authorize cluster mutations", func(t *testing.T) {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+			process.baseURL(false)+"/cluster",
+			strings.NewReader(`{"name":"attacker","server":"https://attacker.invalid"}`))
+		require.NoError(t, err)
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", process.token)
+
+		response, err := process.client().Do(request)
+		require.NoError(t, err)
+
+		_, _ = io.Copy(io.Discard, response.Body)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, http.StatusUnauthorized, response.StatusCode)
+	})
+
 	t.Run("gateway overwrites private WebSocket protocol", func(t *testing.T) {
 		protectedHeaders := http.Header{}
 		protectedHeaders.Set("Origin", process.baseURL(false))
@@ -390,32 +411,58 @@ func TestBackendTokenGatewayTLSProcess(t *testing.T) {
 	require.NoError(t, connection.Close())
 }
 
-func TestBackendTokenGatewayRequiresConfiguredToken(t *testing.T) {
-	binary, err := filepath.Abs(os.Getenv("HEADLAMP_E2E_BINARY"))
+func TestBackendTokenGatewayGeneratesTokenWithoutConfiguration(t *testing.T) {
+	process := startGatewayProcessWithToken(t, false, "")
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		process.baseURL(false)+"/config", nil)
 	require.NoError(t, err)
-	require.NotEmpty(t, os.Getenv("HEADLAMP_E2E_BINARY"), "set HEADLAMP_E2E_BINARY to a built Headlamp backend")
 
-	directory := t.TempDir()
-	publicPort, protectedPort := ephemeralPortPair(t)
-	//nolint:gosec // The E2E caller explicitly selects this test binary.
-	command := exec.CommandContext(t.Context(), binary,
-		"-in-cluster",
-		"-backend-token-proxy",
-		"-listen-addr=127.0.0.1",
-		"-port="+strconv.Itoa(publicPort),
-		"-backend-token-proxy-port="+strconv.Itoa(protectedPort))
-
-	command.Env = append(os.Environ(),
-		"HEADLAMP_BACKEND_TOKEN=",
-		"HOME="+directory,
-		"XDG_CONFIG_HOME="+directory,
-		"TMPDIR="+directory)
-
-	output, err := command.CombinedOutput()
+	response, err := process.client().Do(request)
 	require.NoError(t, err)
-	require.NotContains(t, string(output), "HEADLAMP_BACKEND_READY")
-	require.Contains(t, string(output),
-		"HEADLAMP_BACKEND_TOKEN is required when --backend-token-proxy is enabled")
+
+	_, _ = io.Copy(io.Discard, response.Body)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	process.stop(t)
+}
+
+func TestBackendTokenGatewayRejectsTokenFromPreviousProcess(t *testing.T) {
+	oldProcess := startGatewayProcessWithToken(t, false, "old-e2e-gateway-token-0123456789")
+	oldProcess.stop(t)
+
+	newProcess := startGatewayProcessWithToken(t, false, "new-e2e-gateway-token-0123456789")
+
+	oldRequest, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		newProcess.baseURL(true)+"/config", nil)
+	require.NoError(t, err)
+
+	oldRequest.Host = "127.0.0.1:" + strconv.Itoa(newProcess.publicPort)
+	oldRequest.Header.Set("X-HEADLAMP_BACKEND-TOKEN", oldProcess.token)
+
+	oldResponse, err := newProcess.client().Do(oldRequest)
+	require.NoError(t, err)
+
+	_, _ = io.Copy(io.Discard, oldResponse.Body)
+	require.NoError(t, oldResponse.Body.Close())
+	require.Equal(t, http.StatusForbidden, oldResponse.StatusCode)
+
+	newRequest, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		newProcess.baseURL(true)+"/config", nil)
+	require.NoError(t, err)
+
+	newRequest.Host = "127.0.0.1:" + strconv.Itoa(newProcess.publicPort)
+	newRequest.Header.Set("X-HEADLAMP_BACKEND-TOKEN", newProcess.token)
+
+	newResponse, err := newProcess.client().Do(newRequest)
+	require.NoError(t, err)
+
+	_, _ = io.Copy(io.Discard, newResponse.Body)
+	require.NoError(t, newResponse.Body.Close())
+	require.Equal(t, http.StatusOK, newResponse.StatusCode)
+
+	newProcess.stop(t)
 }
 
 func nonLoopbackAddresses(t *testing.T) []string {
