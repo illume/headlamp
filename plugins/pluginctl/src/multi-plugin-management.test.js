@@ -18,7 +18,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = require('fs').promises;
 const os = require('os');
-const MultiPluginManager = require('./multi-plugin-management');
+const MultiPluginManager = require('../dist/src/multi-plugin-management').default;
 
 describe('MultiPluginManagement', () => {
   let tempDir;

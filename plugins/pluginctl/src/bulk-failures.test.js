@@ -17,12 +17,16 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const MultiPluginManager = require('./multi-plugin-management');
-const { PluginManager } = require('./plugin-management');
+const MultiPluginManager = require('../dist/src/multi-plugin-management').default;
+const { PluginManager } = require('../dist/src/plugin-management');
 
 let directory;
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pluginctl-failures-'));
+  jest.spyOn(global, 'setTimeout').mockImplementation(callback => {
+    callback();
+    return 0;
+  });
 });
 afterEach(() => {
   jest.restoreAllMocks();

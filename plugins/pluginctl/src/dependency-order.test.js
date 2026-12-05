@@ -17,7 +17,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const MultiPluginManager = require('./multi-plugin-management');
+const MultiPluginManager = require('../dist/src/multi-plugin-management').default;
 
 let directory;
 beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pluginctl-order-')); });

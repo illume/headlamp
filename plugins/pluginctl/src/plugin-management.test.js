@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-const pluginManagement = require('./plugin-management.js');
+const pluginManagement = require('../dist/src/plugin-management');
 const tmp = require('tmp');
 const fs = require('fs');
 const path = require('path');
@@ -187,13 +187,13 @@ describe('normalizeChecksum', () => {
 
   test('rejects values that are not a SHA-256 hex digest', () => {
     expect(() => pluginManagement.normalizeChecksum('sha256:dummy')).toThrow(
-      'Invalid plugin/archive-checksum'
+      'Invalid checksum'
     );
     expect(() => pluginManagement.normalizeChecksum(`sha256:${hex}00`)).toThrow(
-      'Invalid plugin/archive-checksum'
+      'Invalid checksum'
     );
     expect(() => pluginManagement.normalizeChecksum('md5:d41d8cd98f00b204e9800998ecf8427e')).toThrow(
-      'Invalid plugin/archive-checksum'
+      'Invalid checksum'
     );
   });
 });
@@ -487,7 +487,7 @@ describe('extraction pipeline', () => {
           const tar = require('tar');
           const zlib = require('zlib');
           const crypto = require('crypto');
-          const { PluginManager } = require('./src/plugin-management');
+          const { PluginManager } = require('./dist/src/plugin-management');
           (async () => {
             const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pluginctl-pipeline-'));
             try {

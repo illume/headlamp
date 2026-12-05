@@ -24,10 +24,10 @@ const fs = require("fs-extra");
 const os = require("os");
 const path = require("path");
 const yargs = require("yargs/yargs");
-const PluginManager = require("../src/plugin-management").PluginManager;
+const PluginManager = require("../dist/src/plugin-management").PluginManager;
 const { table } = require("table");
 const tar = require("tar");
-const MultiPluginManager = require("../src/multi-plugin-management");
+const MultiPluginManager = require("../dist/src/multi-plugin-management").default;
 
 /**
  * extract copies folders of packages in the form:
