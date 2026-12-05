@@ -344,7 +344,37 @@ The non-root UID/GID and the remaining security context defaults are unchanged. 
 
 The plugin manager inherits the global security context when `pluginsManager.securityContext` is omitted. When a plugin-manager security context is supplied, it replaces the global context, except that an omitted `readOnlyRootFilesystem` setting inherits the global value.
 
-The chart sets `XDG_CONFIG_HOME` to `/tmp/.config` by default, so Headlamp's default kubeconfig directory moves from `/home/headlamp/.config/Headlamp/kubeconfigs` to `/tmp/.config/Headlamp/kubeconfigs`. Existing kubeconfig mounts at the former path are no longer found automatically after upgrade. Update the mount path to the new directory, or keep the existing mount and configure an explicit kubeconfig path with `HEADLAMP_CONFIG_KUBECONFIG` (or `config.extraArgs: ["-kubeconfig=/path/to/config"]`). For persisted dynamic-cluster kubeconfigs, set `HEADLAMP_CONFIG_KUBECONFIG_DIR` to the mounted writable directory so the existing files remain available.
+The chart sets `XDG_CONFIG_HOME` to `/tmp/.config` by default, so these Headlamp
+paths move after upgrade:
+
+- Kubeconfigs: `/home/headlamp/.config/Headlamp/kubeconfigs` becomes
+  `/tmp/.config/Headlamp/kubeconfigs`.
+- Catalog-installed plugins: `/home/headlamp/.config/Headlamp/user-plugins`
+  becomes `/tmp/.config/Headlamp/user-plugins`.
+
+Existing kubeconfig and plugin mounts at the former paths are no longer found
+automatically. Update the mount paths, or keep the existing mounts and set
+`XDG_CONFIG_HOME=/home/headlamp/.config`. To use a different persistent location
+for only one type of data, set `HEADLAMP_CONFIG_KUBECONFIG` or
+`HEADLAMP_CONFIG_KUBECONFIG_DIR` for kubeconfigs, and
+`HEADLAMP_CONFIG_USER_PLUGINS_DIR` for catalog-installed plugins. A single
+`config.extraArgs` kubeconfig can instead be set with
+`["-kubeconfig=/path/to/config"]`.
+
+Helm paths also move from the previous container-home defaults:
+
+| Purpose | Previous default | New default |
+|---------|------------------|-------------|
+| Helm configuration and repositories | `/home/headlamp/.config/helm` | `/tmp/.config/helm` |
+| Helm repository cache | `/home/headlamp/.cache/helm` | `/tmp/.cache/helm` |
+| Helm data and plugins | `/home/headlamp/.local/share/helm` | `/tmp/.local/share/helm` |
+
+To keep existing writable Helm mounts, set `HELM_CONFIG_HOME`, `HELM_CACHE_HOME`,
+and `HELM_DATA_HOME` to their mounted paths. Alternatively, set
+`XDG_CONFIG_HOME=/home/headlamp/.config`,
+`XDG_CACHE_HOME=/home/headlamp/.cache`, and
+`XDG_DATA_HOME=/home/headlamp/.local/share` to restore all corresponding
+defaults.
 
 **Overriding the automatic `/tmp` volume:**
 

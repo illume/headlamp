@@ -23,7 +23,6 @@
 {{- $backendEnvIssuerURL := "" }}
 {{- $oidcClientFileConfigured := false }}
 {{- $environment := dict }}
-{{- $resolvedEnv := list }}
 {{- $discoveryFlags := dict "enable-cluster-inventory" (dict "known" true "value" "false") "enable-cluster-api" (dict "known" true "value" "false") }}
 {{- $clusterInventory := .Values.config.clusterInventory | default dict }}
 {{- $clusterInventoryEnabled := $clusterInventory.enabled | default false }}
@@ -57,7 +56,6 @@
     {{- $value = .value | toString }}
   {{- end }}
   {{- $entry := include "headlamp.literalEnvValue" (dict "state" (dict "known" (hasKey . "value") "value" $value) "environment" $environment) | fromJson }}
-  {{- $resolvedEnv = append $resolvedEnv (dict "entry" . "resolved" $entry) }}
   {{- $_ := set $environment .name $entry }}
   {{- if or (not $entry.known) (ne $entry.value "") }}
     {{- if eq .name "HEADLAMP_CONFIG_ENABLE_CLUSTER_INVENTORY" }}
@@ -145,9 +143,17 @@
 {{- $renderedEnv := $env }}
 {{- if $readOnlyRootFs }}
   {{- $renderedEnv = list }}
-  {{- range $envState := $resolvedEnv }}
-    {{- $envEntry := $envState.entry }}
-    {{- $resolved := $envState.resolved }}
+  {{- $renderedEnvironment := dict }}
+  {{- range $envEntry := $writableRootEnv }}
+    {{- $_ := set $renderedEnvironment $envEntry.name (dict "known" true "value" $envEntry.value "expanded" true) }}
+  {{- end }}
+  {{- range $envEntry := $env }}
+    {{- $value := "" }}
+    {{- if hasKey $envEntry "value" }}
+      {{- $value = $envEntry.value | toString }}
+    {{- end }}
+    {{- $resolved := include "headlamp.literalEnvValue" (dict "state" (dict "known" (hasKey $envEntry "value") "value" $value) "environment" $renderedEnvironment) | fromJson }}
+    {{- $renderedValue := $resolved }}
     {{- $replaceWithDefault := true }}
     {{- $xdgName := get $writablePathXDG $envEntry.name }}
     {{- if and $xdgName (hasKey $environment $xdgName) }}
@@ -156,9 +162,12 @@
     {{- end }}
     {{- if and $replaceWithDefault (has $envEntry.name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (not (hasKey $envEntry "valueFrom")) $resolved.known (eq $resolved.value "") }}
       {{- $envEntry = deepCopy $envEntry }}
-      {{- $_ := set $envEntry "value" (get $writablePathDefaults $envEntry.name) }}
+      {{- $defaultValue := get $writablePathDefaults $envEntry.name }}
+      {{- $_ := set $envEntry "value" $defaultValue }}
+      {{- $renderedValue = dict "known" true "value" $defaultValue "expanded" true }}
     {{- end }}
     {{- $renderedEnv = append $renderedEnv $envEntry }}
+    {{- $_ := set $renderedEnvironment $envEntry.name $renderedValue }}
   {{- end }}
 {{- end }}
 
