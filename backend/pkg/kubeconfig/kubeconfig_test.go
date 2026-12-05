@@ -46,6 +46,8 @@ func TestLoadDynamicContextsDoesNotReplaceTrustedContext(t *testing.T) {
 	config := api.NewConfig()
 	config.Clusters["trusted"] = &api.Cluster{Server: "https://replacement.example"}
 	config.Contexts["trusted"] = &api.Context{Cluster: "trusted"}
+	config.Clusters["independent"] = &api.Cluster{Server: "https://independent.example"}
+	config.Contexts["independent"] = &api.Context{Cluster: "independent"}
 	require.NoError(t, clientcmd.WriteToFile(*config, path))
 
 	store := kubeconfig.NewContextStore()
@@ -65,6 +67,10 @@ func TestLoadDynamicContextsDoesNotReplaceTrustedContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Same(t, trusted, stored)
 	assert.Equal(t, "https://trusted.example", stored.Cluster.Server)
+
+	independent, err := store.GetContext("independent")
+	require.NoError(t, err)
+	assert.Equal(t, kubeconfig.DynamicCluster, independent.Source)
 }
 
 func TestLoadOIDCConfigFromFileAndMemory(t *testing.T) {
@@ -1591,7 +1597,7 @@ func TestLoadContextsFromMultipleFilesResolvesRelativeToEachFile(t *testing.T) {
 	assert.Equal(t, filepath.Join(dirB, "pki", "token"), byName["cluster-b"].AuthInfo.TokenFile)
 }
 
-func TestLoadContextsFromBase64StringLeavesRelativePKIPathsUnresolved(t *testing.T) {
+func TestLoadContextsFromBase64StringRejectsRelativePKIPaths(t *testing.T) {
 	t.Parallel()
 
 	content := `apiVersion: v1
@@ -1618,14 +1624,9 @@ users:
 
 	contexts, contextErrors, err := kubeconfig.LoadContextsFromBase64String(encoded, kubeconfig.DynamicCluster)
 	require.NoError(t, err)
-	require.Empty(t, contextErrors)
-	require.Len(t, contexts, 1)
-
-	ctx := contexts[0]
-	assert.Equal(t, "pki/ca.pem", ctx.Cluster.CertificateAuthority)
-	assert.Equal(t, "pki/admin.pem", ctx.AuthInfo.ClientCertificate)
-	assert.Equal(t, "pki/admin.key", ctx.AuthInfo.ClientKey)
-	assert.Equal(t, "pki/token", ctx.AuthInfo.TokenFile)
+	require.Len(t, contextErrors, 1)
+	require.Empty(t, contexts)
+	assert.ErrorContains(t, contextErrors[0].Error, "certificate-authority files")
 }
 
 func TestLoadContextsFromFileResolvesParentRelativePKIPaths(t *testing.T) {
