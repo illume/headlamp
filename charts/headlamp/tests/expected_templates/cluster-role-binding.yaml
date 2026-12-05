@@ -37,9 +37,9 @@ roleRef:
   kind: ClusterRole
   name: view
 subjects:
-- kind: ServiceAccount
-  name: headlamp
-  namespace: default
+  - kind: ServiceAccount
+    name: headlamp
+    namespace: default
 ---
 # Source: headlamp/templates/service.yaml
 apiVersion: v1

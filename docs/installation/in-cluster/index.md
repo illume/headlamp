@@ -34,7 +34,7 @@ but does not bind it to `cluster-admin` or any other role. During a Helm upgrade
 the chart's automatic value preserves an existing legacy binding until an
 administrator explicitly migrates it. Users continue to access Kubernetes with
 their own credentials and permissions. See the chart's
-[ServiceAccount permissions and migration](../../../charts/headlamp/README.md#serviceaccount-permissions-and-migration)
+[ServiceAccount permissions and migration](https://github.com/kubernetes-sigs/headlamp/blob/main/charts/headlamp/README.md#serviceaccount-permissions-and-migration)
 guidance when enabling a server-side discovery feature or upgrading an older
 release.
 

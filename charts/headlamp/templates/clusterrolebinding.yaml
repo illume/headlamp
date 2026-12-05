@@ -10,11 +10,15 @@
 {{- end -}}
 {{- $preserveExisting := and .Release.IsUpgrade $existingOwned -}}
 {{- $shouldCreate := $preserveExisting -}}
-{{- $roleName := .Values.clusterRoleBinding.clusterRoleName -}}
+{{- $roleRef := dict "apiGroup" "rbac.authorization.k8s.io" "kind" "ClusterRole" "name" .Values.clusterRoleBinding.clusterRoleName -}}
+{{- $subjects := list (dict "kind" "ServiceAccount" "name" (include "headlamp.serviceAccountName" .) "namespace" (include "headlamp.namespace" .)) -}}
+{{- $annotations := .Values.clusterRoleBinding.annotations -}}
 {{- if kindIs "bool" $create -}}
   {{- $shouldCreate = $create -}}
 {{- else if $preserveExisting -}}
-  {{- $roleName = $existing.roleRef.name -}}
+  {{- $roleRef = $existing.roleRef -}}
+  {{- $subjects = $existing.subjects -}}
+  {{- $annotations = default (dict) $existing.metadata.annotations -}}
 {{- end -}}
 {{- if $shouldCreate -}}
 apiVersion: rbac.authorization.k8s.io/v1
@@ -23,16 +27,12 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "headlamp.labels" . | nindent 4 }}
-  {{- with .Values.clusterRoleBinding.annotations }}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: {{ $roleName }}
+  {{- toYaml $roleRef | nindent 2 }}
 subjects:
-- kind: ServiceAccount
-  name: {{ include "headlamp.serviceAccountName" . }}
-  namespace: {{ include "headlamp.namespace" . }}
+  {{- toYaml $subjects | nindent 2 }}
 {{- end }}

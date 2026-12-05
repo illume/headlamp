@@ -152,9 +152,23 @@ is not a substitute for per-user authentication in multi-user deployments.
 > This prevents ordinary upgrades from removing or changing existing
 > permissions. The `true` and `false` values always opt in or out explicitly.
 
-Before removing a binding inherited from an older release, determine which
-Headlamp workflows depend on it and grant only those permissions separately.
-Then explicitly disable the binding:
+Kubernetes treats a binding's `roleRef` as immutable. Migrating an existing
+binding to a different role therefore requires two upgrades: first explicitly
+remove the old binding, then create a binding to the reviewed role.
+
+1. Inspect the existing binding, its Helm ownership, subject, and role reference:
+
+```console
+$ helm get manifest my-headlamp --namespace kube-system |
+  grep -A20 'kind: ClusterRoleBinding'
+$ kubectl get clusterrolebinding <binding-name> -o yaml
+```
+
+2. Determine which workflows need the binding and create the scoped role or
+   namespaced bindings they require. The role should not already be broader than
+   the documented feature permissions.
+
+3. Remove the old binding explicitly:
 
 ```console
 $ helm upgrade my-headlamp headlamp/headlamp \
@@ -163,29 +177,42 @@ $ helm upgrade my-headlamp headlamp/headlamp \
   --set clusterRoleBinding.create=false
 ```
 
-The explicit migration removes the binding from that Helm release while preserving
-the ServiceAccount and the shared `cluster-admin` ClusterRole. Before upgrading,
-inspect the release and binding:
+Verify that the chart-generated binding is absent:
 
 ```console
-$ helm get manifest my-headlamp --namespace kube-system |
-  grep -A20 'kind: ClusterRoleBinding'
-$ kubectl get clusterrolebinding \
-  -l app.kubernetes.io/instance=my-headlamp,app.kubernetes.io/managed-by=Helm
+$ kubectl get clusterrolebinding <binding-name>
 ```
 
-Afterward, verify that the expected `<release-name>-headlamp-admin` binding (or
-the chart's `fullnameOverride` equivalent) is absent. A binding annotated with
-`helm.sh/resource-policy: keep` is intentionally retained by Helm. Orphaned
-resources can also remain after interrupted or unmanaged changes.
+This command must return `NotFound`; the ServiceAccount and the shared
+`cluster-admin` ClusterRole remain.
 
-GitOps controllers that support Helm upgrade semantics can use the same
-automatic preservation. Controllers that render the chart as a fresh release
-cannot distinguish an existing legacy installation. Before upgrading their
-chart version, pin `clusterRoleBinding.create: true` in the desired state. After
-the compatibility rollout, replace it with the reviewed scoped-role configuration
-or `false`. Keep the explicit `false` value in GitOps or the values file so a
-later reconciliation does not recreate the administrative binding.
+4. Create the scoped binding in a separate upgrade:
+
+```console
+$ helm upgrade my-headlamp headlamp/headlamp \
+  --namespace kube-system \
+  --reuse-values \
+  --set clusterRoleBinding.create=true \
+  --set clusterRoleBinding.clusterRoleName=headlamp-server
+```
+
+5. Keep `create=false` in release values when no binding is wanted. A later
+   explicit `true` is the only way to recreate it.
+
+A binding annotated with `helm.sh/resource-policy: keep` is intentionally
+retained by Helm. Orphaned resources can also remain after interrupted or
+unmanaged changes.
+
+GitOps controllers that run Helm upgrades can use the same live lookup. Before
+upgrading with a controller that renders manifests without cluster lookup, pin
+`clusterRoleBinding.create: true`. Then perform the two-step migration above and
+persist the final explicit `true` with a scoped role, or `false`, in desired
+state. Do not rely on the chart's automatic `null` value in render-only GitOps
+workflows.
+
+Use `<fullname>-admin` as the generated binding name, and prefer the exact name
+from the rendered manifest or `kubectl get clusterrolebinding -l
+app.kubernetes.io/instance=<release>` over guessing it from the release name.
 
 Before manually deleting a retained or orphaned binding, verify all of the
 following match the release: the Helm ownership annotations
