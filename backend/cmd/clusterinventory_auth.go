@@ -68,8 +68,8 @@ var authenticateClusterManagementUser = func(c *HeadlampConfig, r *http.Request,
 		return err
 	}
 
-	if review.Status.UserInfo.Username == "" {
-		return errors.New("authenticated user identity is empty")
+	if review.Status.UserInfo.Username == "" || review.Status.UserInfo.Username == "system:anonymous" {
+		return errors.New("authenticated user identity is empty or anonymous")
 	}
 
 	return nil

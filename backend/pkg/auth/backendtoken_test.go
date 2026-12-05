@@ -347,6 +347,7 @@ func TestNewBackendTokenProxyOverwritesClientCredentials(t *testing.T) {
 	request.Header.Add(backendTokenHeader, "attacker-two")
 	request.Header.Add("Sec-WebSocket-Protocol",
 		"v4.channel.k8s.io, "+backendTokenProtocolPrefix+"attacker")
+	request.Header.Add("Sec-WebSocket-Protocol", "headlamp.user.identity")
 	request.Header.Set("X-Forwarded-Proto", "https")
 	request.Host = "headlamp.example.test"
 
@@ -356,7 +357,7 @@ func TestNewBackendTokenProxyOverwritesClientCredentials(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, response.StatusCode)
 	require.Equal(t, token, <-receivedHeader)
-	require.Equal(t, []string{"v4.channel.k8s.io"}, <-receivedProtocol)
+	require.Equal(t, []string{"v4.channel.k8s.io, headlamp.user.identity"}, <-receivedProtocol)
 	require.Equal(t, request.Host, <-receivedHost)
 	require.Equal(t, "https", <-receivedProto)
 }
@@ -417,6 +418,7 @@ func TestNewBackendTokenProxyDerivesForwardedProtoFromTLS(t *testing.T) {
 
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxy.URL, nil)
 	require.NoError(t, err)
+	request.Header.Set("X-Forwarded-Proto", "http")
 
 	response, err := proxy.Client().Do(request)
 	require.NoError(t, err)

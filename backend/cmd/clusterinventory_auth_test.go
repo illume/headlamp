@@ -18,6 +18,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,9 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 			if token == "valid-user-token" {
 				review.Status.UserInfo.Username = "alice"
 			}
+			if token == "anonymous-token" {
+				review.Status.UserInfo.Username = "system:anonymous"
+			}
 
 			return true, review, nil
 		}
@@ -93,6 +97,10 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 			userToken: "invalid-user-token", want: http.StatusUnauthorized,
 		},
 		{
+			name: "anonymous user is rejected", backendToken: "in-cluster-gateway-token",
+			userToken: "anonymous-token", want: http.StatusUnauthorized,
+		},
+		{
 			name: "valid user continues", backendToken: "in-cluster-gateway-token",
 			userToken: "valid-user-token", want: http.StatusNoContent,
 		},
@@ -115,6 +123,8 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 func TestInClusterDynamicClustersRejectCredentialPlugins(t *testing.T) {
 	const name = "plugin-cluster"
 
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "")
+
 	configBytes, err := clientcmd.Write(api.Config{
 		Clusters: map[string]*api.Cluster{name: {Server: "https://cluster.invalid"}},
 		AuthInfos: map[string]*api.AuthInfo{name: {
@@ -135,17 +145,52 @@ func TestInClusterDynamicClustersRejectCredentialPlugins(t *testing.T) {
 			UseInCluster: true, EnableDynamicClusters: true,
 			KubeConfigStore: kubeconfig.NewContextStore(), KubeConfigDir: t.TempDir(),
 		},
-		Cache: cache.New[interface{}](),
+		Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
 	}}
 
-	_, errors := cfg.processClusterRequest(ClusterReq{KubeConfig: &encoded})
+	contexts, errors := cfg.processClusterRequest(ClusterReq{KubeConfig: &encoded})
+	require.Empty(t, contexts)
 	require.NotEmpty(t, errors)
 	require.ErrorContains(t, errors[0], "credential plugin not allowed")
+
+	existing := &kubeconfig.Context{Name: name, Cluster: &api.Cluster{Server: "https://existing.invalid"}}
+	require.NoError(t, cfg.KubeConfigStore.AddContext(existing))
+	body, err := json.Marshal(ClusterReq{KubeConfig: &encoded})
+	require.NoError(t, err)
+	post := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/cluster", strings.NewReader(string(body)))
+	response := httptest.NewRecorder()
+	cfg.addCluster(response, post)
+	require.Equal(t, http.StatusBadRequest, response.Code)
+	stored, err := cfg.KubeConfigStore.GetContext(name)
+	require.NoError(t, err)
+	require.Equal(t, existing.Cluster.Server, stored.Cluster.Server)
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clusters/"+name+"/api/v1/pods", nil)
 	request = mux.SetURLVars(request, map[string]string{"clusterName": name})
 	_, err = cfg.handleStatelessReq(request, encoded)
 	require.ErrorContains(t, err, "credential plugin not allowed")
+}
+
+func TestInClusterRejectsCredentialFileReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		info api.AuthInfo
+		want bool
+	}{
+		{"token file", api.AuthInfo{TokenFile: "/token"}, true},
+		{"certificate file", api.AuthInfo{ClientCertificate: "/cert"}, true},
+		{"key file", api.AuthInfo{ClientKey: "/key"}, true},
+		{"embedded", api.AuthInfo{Token: "inline", ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := rejectInClusterLocalCredentials(&kubeconfig.Context{Name: "test", AuthInfo: &tc.info})
+			if tc.want {
+				require.ErrorContains(t, err, "credential file not allowed")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }
 
 func TestRejectedBackendCredentialsDoNotChangeContexts(t *testing.T) {

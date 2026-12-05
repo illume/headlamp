@@ -425,6 +425,20 @@ func TestBackendTokenGatewayGeneratesTokenWithoutConfiguration(t *testing.T) {
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusOK, response.StatusCode)
 
+	for _, token := range []string{"", "incorrect-token"} {
+		directRequest, requestErr := http.NewRequestWithContext(t.Context(), http.MethodGet,
+			process.baseURL(true)+"/config", nil)
+		require.NoError(t, requestErr)
+		directRequest.Host = "127.0.0.1:" + strconv.Itoa(process.publicPort)
+		directRequest.Header.Set("X-HEADLAMP_BACKEND-TOKEN", token)
+
+		directResponse, requestErr := process.client().Do(directRequest)
+		require.NoError(t, requestErr)
+		_, _ = io.Copy(io.Discard, directResponse.Body)
+		require.NoError(t, directResponse.Body.Close())
+		require.Equal(t, http.StatusForbidden, directResponse.StatusCode)
+	}
+
 	process.stop(t)
 }
 

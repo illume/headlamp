@@ -2301,6 +2301,7 @@ func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFun
 	internalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", internalAddr)
 	if err != nil {
 		logger.Log(logger.LevelError, nil, err, "Failed to start protected backend listener")
+		config.removeStaticFilesCopy()
 		HandleServerStartError(&err)
 
 		return
@@ -2314,6 +2315,7 @@ func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFun
 	externalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", externalAddr)
 	if err != nil {
 		logger.Log(logger.LevelError, nil, err, "Failed to start backend token proxy listener")
+		config.removeStaticFilesCopy()
 		HandleServerStartError(&err)
 
 		return
@@ -3295,7 +3297,7 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 	if c.UseInCluster {
 		for i := range contexts {
 			if err := rejectInClusterLocalCredentials(&contexts[i]); err != nil {
-				setupErrors = append(setupErrors, err)
+				return nil, append(setupErrors, err)
 			}
 		}
 	}
@@ -3323,6 +3325,12 @@ func rejectInClusterLocalCredentials(context *kubeconfig.Context) error {
 	if info.Exec != nil || info.AuthProvider != nil {
 		return fmt.Errorf(
 			"context %q contains a backend-local credential plugin not allowed in-cluster",
+			context.Name,
+		)
+	}
+	if info.TokenFile != "" || info.ClientCertificate != "" || info.ClientKey != "" {
+		return fmt.Errorf(
+			"context %q contains a backend-local credential file not allowed in-cluster",
 			context.Name,
 		)
 	}

@@ -42,13 +42,11 @@ token does not satisfy the backend-token check, and a configured token is
 stripped before requests are forwarded upstream. Keep Helm repository validation
 and download/response limits in place; this check does not replace either.
 
-The security improvement is a direct-request barrier, not a replacement for
-identity. A caller cannot bypass an authenticating proxy by connecting directly
-to the Headlamp Service and supplying its own token: the public gateway
-overwrites those values, the protected listener is reachable only through pod
-loopback, and the injected credential is stripped before normal request handling.
-Normal user authentication and Kubernetes RBAC remain separate, required
-controls.
+The gateway injects a valid token into every request it receives, including
+requests that bypass an external authenticating proxy. It therefore does not
+provide a direct-request barrier at the Headlamp Service. Restrict network
+access to the Service and pod to prevent bypassing that proxy. Normal user
+authentication and Kubernetes RBAC remain separate, required controls.
 
 The browser and public frontend assets never receive this secret. The chart
 gateway removes all client-supplied `X-HEADLAMP_BACKEND-TOKEN` values and
@@ -76,8 +74,8 @@ authenticated Kubernetes user. The gateway-injected backend token only proves
 that traffic crossed the trusted gateway; it is not user identity. Keep the
 Service/Ingress restricted to intended clients and preserve normal per-user
 Kubernetes authentication. User-submitted dynamic kubeconfigs cannot configure
-exec or auth-provider credential plugins; those commands would otherwise execute
-inside the Headlamp backend process.
+exec or auth-provider credential plugins, or references to backend-local token,
+client certificate, or private key files.
 
 Protection covers backend API routes, including configuration, cluster API and
 service proxying, Helm, port-forwarding, WebSockets, cluster management, and

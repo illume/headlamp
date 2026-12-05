@@ -296,11 +296,10 @@ func NewBackendTokenProxy(target *url.URL, token func() string) http.Handler {
 			}
 
 			forwardedProto := proxyRequest.In.Header.Get("X-Forwarded-Proto")
-			if forwardedProto == "" {
+			if proxyRequest.In.TLS != nil {
+				forwardedProto = "https"
+			} else if forwardedProto == "" {
 				forwardedProto = "http"
-				if proxyRequest.In.TLS != nil {
-					forwardedProto = "https"
-				}
 			}
 
 			proxyRequest.Out.Header.Set("X-Forwarded-Proto", forwardedProto)
@@ -315,11 +314,15 @@ func stripBackendTokenProtocols(header http.Header) {
 	protocolHeader := strings.Join(header.Values("Sec-WebSocket-Protocol"), ",")
 	header.Del("Sec-WebSocket-Protocol")
 
+	var protocols []string
 	for _, protocol := range strings.Split(protocolHeader, ",") {
 		protocol = strings.TrimSpace(protocol)
 		if protocol != "" && !strings.HasPrefix(protocol, backendTokenProtocolPrefix) {
-			header.Add("Sec-WebSocket-Protocol", protocol)
+			protocols = append(protocols, protocol)
 		}
+	}
+	if len(protocols) > 0 {
+		header.Set("Sec-WebSocket-Protocol", strings.Join(protocols, ", "))
 	}
 }
 
