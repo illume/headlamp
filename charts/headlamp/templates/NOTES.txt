@@ -1,6 +1,10 @@
 {{- $clusterRoleBindingCreate := .Values.clusterRoleBinding.create -}}
+{{- $clusterRoleBindingAutomaticUpgrade := and .Release.IsUpgrade (not (kindIs "bool" $clusterRoleBindingCreate)) -}}
 {{- $clusterRoleBindingName := printf "%s-admin" (include "headlamp.fullname" .) -}}
-{{- $clusterRoleBindingExisting := lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $clusterRoleBindingName -}}
+{{- $clusterRoleBindingExisting := dict -}}
+{{- if $clusterRoleBindingAutomaticUpgrade -}}
+  {{- $clusterRoleBindingExisting = lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $clusterRoleBindingName -}}
+{{- end -}}
 {{- $clusterRoleBindingOwned := false -}}
 {{- if not (empty $clusterRoleBindingExisting) -}}
   {{- $clusterRoleBindingAnnotations := default (dict) $clusterRoleBindingExisting.metadata.annotations -}}

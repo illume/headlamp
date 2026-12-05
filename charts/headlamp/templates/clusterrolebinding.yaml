@@ -1,6 +1,10 @@
 {{- $create := .Values.clusterRoleBinding.create -}}
+{{- $automaticUpgrade := and .Release.IsUpgrade (not (kindIs "bool" $create)) -}}
 {{- $name := printf "%s-admin" (include "headlamp.fullname" .) -}}
-{{- $existing := lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $name -}}
+{{- $existing := dict -}}
+{{- if $automaticUpgrade -}}
+  {{- $existing = lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $name -}}
+{{- end -}}
 {{- $existingOwned := false -}}
 {{- if not (empty $existing) -}}
   {{- $annotations := default (dict) $existing.metadata.annotations -}}
@@ -9,6 +13,9 @@
         (eq (get $annotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
 {{- end -}}
 {{- $preserveExisting := and .Release.IsUpgrade $existingOwned -}}
+{{- if and $automaticUpgrade (not (empty $existing)) (not $existingOwned) -}}
+  {{- fail (printf "ClusterRoleBinding %q exists but is not owned by Helm release %q in namespace %q" $name .Release.Name .Release.Namespace) -}}
+{{- end -}}
 {{- $shouldCreate := $preserveExisting -}}
 {{- $roleRef := dict "apiGroup" "rbac.authorization.k8s.io" "kind" "ClusterRole" "name" .Values.clusterRoleBinding.clusterRoleName -}}
 {{- $subjects := list (dict "kind" "ServiceAccount" "name" (include "headlamp.serviceAccountName" .) "namespace" (include "headlamp.namespace" .)) -}}

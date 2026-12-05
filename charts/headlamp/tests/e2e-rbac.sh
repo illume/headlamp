@@ -26,6 +26,19 @@ KEEP_CLUSTER="${KEEP_CLUSTER:-false}"
 port_forward_pid=""
 cluster_created=false
 
+assert_binding_absent() {
+  local binding
+  binding="$(kubectl get clusterrolebinding "${BINDING_NAME}" --ignore-not-found -o name)"
+  [[ -z "${binding}" ]]
+}
+
+assert_cannot_get_secrets() {
+  local result
+  result="$(kubectl auth can-i get secrets \
+    --as="system:serviceaccount:${NAMESPACE}:${service_account}")"
+  [[ "${result}" == "no" ]]
+}
+
 cleanup() {
   if [[ -n "${port_forward_pid}" ]]; then
     kill "${port_forward_pid}" 2>/dev/null || true
@@ -75,7 +88,7 @@ service_account="$(
     -o jsonpath='{.items[0].spec.template.spec.serviceAccountName}'
 )"
 kubectl get serviceaccount "${service_account}" --namespace "${NAMESPACE}" >/dev/null
-! kubectl get clusterrolebinding "${BINDING_NAME}" >/dev/null 2>&1
+assert_binding_absent
 
 helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
@@ -86,7 +99,7 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --timeout 5m \
   ${E2E_HELM_SET_ARGS:-}
 
-! kubectl get clusterrolebinding "${BINDING_NAME}" >/dev/null 2>&1
+assert_binding_absent
 
 kubectl create serviceaccount headlamp-reader --namespace "${NAMESPACE}"
 cat <<EOF | kubectl apply -f -
@@ -115,9 +128,20 @@ subjects:
     namespace: ${NAMESPACE}
 EOF
 
+service_name="$(
+  kubectl get service \
+    --namespace "${NAMESPACE}" \
+    --selector "app.kubernetes.io/instance=${RELEASE}" \
+    -o jsonpath='{.items[0].metadata.name}'
+)"
+if [[ -z "${service_name}" ]]; then
+  echo "Could not find the chart Service for release ${RELEASE}" >&2
+  exit 1
+fi
+
 kubectl port-forward \
   --namespace "${NAMESPACE}" \
-  service/"${RELEASE}" 18080:80 >/dev/null 2>&1 &
+  service/"${service_name}" 18080:80 >/dev/null 2>&1 &
 port_forward_pid=$!
 
 for _ in $(seq 1 30); do
@@ -187,9 +211,7 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
 kubectl auth can-i get pods \
   --as="system:serviceaccount:${NAMESPACE}:${service_account}" \
   --quiet
-! kubectl auth can-i get secrets \
-  --as="system:serviceaccount:${NAMESPACE}:${service_account}" \
-  --quiet
+assert_cannot_get_secrets
 
 helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
@@ -200,12 +222,50 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --timeout 5m \
   ${E2E_HELM_SET_ARGS:-}
 
-! kubectl get clusterrolebinding "${BINDING_NAME}" >/dev/null 2>&1
+assert_binding_absent
 
 helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
   --reuse-values \
   --set clusterRoleBinding.create=true \
+  --set clusterRoleBinding.clusterRoleName=headlamp-scoped-reader \
+  --set clusterRoleBinding.annotations.review=preserved \
+  --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
+  --set-json 'probes.readinessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
+  --wait \
+  --timeout 5m \
+  ${E2E_HELM_SET_ARGS:-}
+
+[[ "$(kubectl get clusterrolebinding "${BINDING_NAME}" \
+  -o jsonpath='{.roleRef.name}')" == "headlamp-scoped-reader" ]]
+
+kubectl patch clusterrolebinding "${BINDING_NAME}" \
+  --type=json \
+  --patch='[{"op":"add","path":"/subjects/-","value":{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"legacy-binding-user"}}]'
+
+kubectl annotate clusterrolebinding "${BINDING_NAME}" \
+  meta.helm.sh/release-name=another-release --overwrite
+if upgrade_output=$(helm upgrade "${RELEASE}" "${CHART_DIR}" \
+  --namespace "${NAMESPACE}" \
+  --reuse-values \
+  --set-json clusterRoleBinding.create=null \
+  --set clusterRoleBinding.clusterRoleName=cluster-admin \
+  --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
+  --set-json 'probes.readinessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
+  --wait \
+  --timeout 5m \
+  ${E2E_HELM_SET_ARGS:-} 2>&1); then
+  echo "Automatic upgrade unexpectedly accepted a binding with mismatched ownership" >&2
+  exit 1
+fi
+[[ "${upgrade_output}" == *"not owned by Helm release"* ]]
+kubectl annotate clusterrolebinding "${BINDING_NAME}" \
+  "meta.helm.sh/release-name=${RELEASE}" --overwrite
+
+helm upgrade "${RELEASE}" "${CHART_DIR}" \
+  --namespace "${NAMESPACE}" \
+  --reuse-values \
+  --set-json clusterRoleBinding.create=null \
   --set clusterRoleBinding.clusterRoleName=cluster-admin \
   --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
   --set-json 'probes.readinessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
@@ -214,24 +274,10 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
   ${E2E_HELM_SET_ARGS:-}
 
 [[ "$(kubectl get clusterrolebinding "${BINDING_NAME}" \
-  -o jsonpath='{.roleRef.name}')" == "cluster-admin" ]]
-
-kubectl patch clusterrolebinding "${BINDING_NAME}" \
-  --type=json \
-  --patch='[{"op":"add","path":"/subjects/-","value":{"apiGroup":"rbac.authorization.k8s.io","kind":"User","name":"legacy-binding-user"}}]'
-
-helm upgrade "${RELEASE}" "${CHART_DIR}" \
-  --namespace "${NAMESPACE}" \
-  --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
-  --set-json 'probes.readinessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
-  --wait \
-  --timeout 5m \
-  ${E2E_HELM_SET_ARGS:-}
-
+  -o jsonpath='{.roleRef.name}')" == "headlamp-scoped-reader" ]]
 [[ "$(kubectl get clusterrolebinding "${BINDING_NAME}" \
-  -o jsonpath='{.roleRef.name}')" == "cluster-admin" ]]
-[[ "$(kubectl get clusterrolebinding "${BINDING_NAME}" \
-  -o jsonpath='{.subjects[1].name}')" == "legacy-binding-user" ]]
+  -o jsonpath='{.subjects[0].kind}:{.subjects[0].name}:{.subjects[0].namespace}:{.subjects[1].kind}:{.subjects[1].name}:{.metadata.annotations.review}')" == \
+  "ServiceAccount:${service_account}:${NAMESPACE}:User:legacy-binding-user:preserved" ]]
 
 helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
@@ -242,7 +288,7 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --timeout 5m \
   ${E2E_HELM_SET_ARGS:-}
 
-! kubectl get clusterrolebinding "${BINDING_NAME}" >/dev/null 2>&1
+assert_binding_absent
 kubectl get serviceaccount "${service_account}" --namespace "${NAMESPACE}" >/dev/null
 kubectl get clusterrole cluster-admin >/dev/null
 kubectl get clusterrolebinding unrelated-headlamp-test >/dev/null
@@ -256,6 +302,6 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --timeout 5m \
   ${E2E_HELM_SET_ARGS:-}
 
-! kubectl get clusterrolebinding "${BINDING_NAME}" >/dev/null 2>&1
+assert_binding_absent
 
 echo "Headlamp RBAC chart E2E tests passed"
