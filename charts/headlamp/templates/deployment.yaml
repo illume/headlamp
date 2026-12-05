@@ -137,7 +137,8 @@
 {{- if $readOnlyRootFs }}
   {{- $renderedEnv = list }}
   {{- range $env }}
-    {{- if not (and (has .name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (hasKey . "value") (eq (toString .value) "") (not (hasKey . "valueFrom"))) }}
+    {{- $resolved := get $environment .name }}
+    {{- if not (and (has .name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (not (hasKey . "valueFrom")) $resolved.known (eq $resolved.value "")) }}
       {{- $renderedEnv = append $renderedEnv . }}
     {{- end }}
   {{- end }}
