@@ -325,7 +325,7 @@ NOTE: for `hostUsers=false` user namespaces must be supported. See: https://kube
 
 ### Read-only root filesystem
 
-The root filesystem is read-only by default. The chart supplies one narrowly scoped writable area, `/tmp`, using an `emptyDir`. It also directs XDG and Helm configuration, cache, and data writes beneath `/tmp`, which supports temporary files, enabled Helm repository operations, and backend user-plugin configuration without making other image paths writable.
+The root filesystem is read-only by default. The chart supplies one narrowly scoped writable area, `/tmp`, using an `emptyDir`. It directs XDG configuration and Helm configuration, cache, and data writes beneath `/tmp`, which supports temporary files, enabled Helm repository operations, and backend user-plugin configuration without making other image paths writable.
 
 - An `emptyDir` volume named `headlamp-tmp` is created and mounted at `/tmp` in the main container.
 - If `pluginsManager` is enabled and its effective security context (own or inherited) also sets `readOnlyRootFilesystem: true`, a separate `emptyDir` volume named `headlamp-plugins-tmp` is created and mounted at `/tmp` in the plugin manager container.

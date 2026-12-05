@@ -116,8 +116,29 @@
         (dict "name" "HELM_CONFIG_HOME" "value" "/tmp/.config/helm" "xdgName" "XDG_CONFIG_HOME")
         (dict "name" "HELM_CACHE_HOME" "value" "/tmp/.cache/helm" "xdgName" "XDG_CACHE_HOME")
         (dict "name" "HELM_DATA_HOME" "value" "/tmp/.local/share/helm" "xdgName" "XDG_DATA_HOME") }}
-    {{- if and (not (hasKey $environment $entry.name)) (or (empty $entry.xdgName) (not (hasKey $environment $entry.xdgName))) }}
+    {{- $useDefault := not (hasKey $environment $entry.name) }}
+    {{- if hasKey $environment $entry.name }}
+      {{- $configured := get $environment $entry.name }}
+      {{- $useDefault = and $configured.known (eq $configured.value "") }}
+    {{- end }}
+    {{- $useXDGDefault := true }}
+    {{- if $entry.xdgName }}
+      {{- if hasKey $environment $entry.xdgName }}
+        {{- $xdgConfigured := get $environment $entry.xdgName }}
+        {{- $useXDGDefault = and $xdgConfigured.known (eq $xdgConfigured.value "") }}
+      {{- end }}
+    {{- end }}
+    {{- if and $useDefault $useXDGDefault }}
       {{- $writableRootEnv = append $writableRootEnv (dict "name" $entry.name "value" $entry.value) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- $renderedEnv := $env }}
+{{- if $readOnlyRootFs }}
+  {{- $renderedEnv = list }}
+  {{- range $env }}
+    {{- if not (and (has .name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (hasKey . "value") (eq (toString .value) "") (not (hasKey . "valueFrom"))) }}
+      {{- $renderedEnv = append $renderedEnv . }}
     {{- end }}
   {{- end }}
 {{- end }}
@@ -297,18 +318,18 @@ spec:
             {{- end }}
           image: "{{ .Values.image.registry}}/{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{ if or $oidc .Values.env $staticPluginsDisabled $writableRootEnv }}
+          {{ if or $oidc $renderedEnv $staticPluginsDisabled $writableRootEnv }}
           {{- if $oidc.externalSecret.enabled }}
           # Check if externalSecret is enabled
           envFrom:
           - secretRef:
               name: {{ $oidc.externalSecret.name }}
-          {{- if or .Values.env $staticPluginsDisabled $writableRootEnv }}
+          {{- if or $renderedEnv $staticPluginsDisabled $writableRootEnv }}
           env:
             {{- with $writableRootEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-            {{- with .Values.env }}
+            {{- with $renderedEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
             {{- if $staticPluginsDisabled }}
@@ -442,8 +463,8 @@ spec:
               value: {{ $oidc.autoLogin | quote }}
             {{- end }}
             {{- end }}
-            {{- if .Values.env }}
-            {{- toYaml .Values.env | nindent 12 }}
+            {{- if $renderedEnv }}
+            {{- toYaml $renderedEnv | nindent 12 }}
             {{- end }}
             {{- if $staticPluginsDisabled }}
             - name: HEADLAMP_STATIC_PLUGINS_DIR

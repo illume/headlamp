@@ -479,10 +479,9 @@ pluginsManager:
   #     cpu: "1000m"
   #     memory: "4096Mi"
   # If omitted, the plugin manager inherits the global securityContext. When
-  # fields are specified here, they override the matching global fields while
-  # the remaining global fields continue to apply.
-  # By default the plugin manager inherits the global readOnlyRootFilesystem
-  # setting. When readOnlyRootFilesystem is active (set here or inherited), the
+  # specified, this context replaces the global context, except that an omitted
+  # readOnlyRootFilesystem field inherits the global value.
+  # When readOnlyRootFilesystem is active (set here or inherited), the
   # chart automatically adds a writable emptyDir volume named
   # "headlamp-plugins-tmp" mounted at /tmp in the plugin manager container.
   # Override behavior mirrors the main container: supply your own /tmp
