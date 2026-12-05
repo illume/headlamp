@@ -12,6 +12,22 @@ metadata:
     app.kubernetes.io/version: "0.46.0"
     app.kubernetes.io/managed-by: Helm
 ---
+# Source: headlamp/templates/backend-token-secret.yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: headlamp-backend-token
+  namespace: default
+  labels:
+    helm.sh/chart: headlamp-0.46.0
+    app.kubernetes.io/name: headlamp
+    app.kubernetes.io/instance: headlamp
+    app.kubernetes.io/version: "0.46.0"
+    app.kubernetes.io/managed-by: Helm
+type: Opaque
+data:
+  token: "aGVhZGxhbXAtdGVzdC10b2tlbg=="
+---
 # Source: headlamp/templates/secret.yaml
 apiVersion: v1
 kind: Secret
@@ -108,10 +124,17 @@ spec:
           imagePullPolicy: IfNotPresent
           
           env:
+            - name: HEADLAMP_BACKEND_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: headlamp-backend-token
+                  key: token
             - name: ME_USER_INFO_URL
               value: /oauth2/userinfocustom1
           args:
             - "-in-cluster"
+            - "-backend-token-proxy"
+            - "-backend-token-proxy-port=4467"
             - "-in-cluster-context-name=main"
             - "-plugins-dir=/headlamp/plugins"
             - "-session-ttl=86400"

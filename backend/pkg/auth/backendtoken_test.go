@@ -21,10 +21,14 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/gorilla/websocket"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/auth"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -283,4 +287,115 @@ func TestNewBackendTokenMiddleware(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewBackendTokenProxyOverwritesClientCredentials(t *testing.T) {
+	const token = "proxy-token"
+
+	receivedHeader := make(chan string, 1)
+	receivedProtocol := make(chan []string, 1)
+	receivedHost := make(chan string, 1)
+	receivedProto := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeader <- r.Header.Get(backendTokenHeader)
+
+		receivedProtocol <- r.Header.Values("Sec-WebSocket-Protocol")
+
+		receivedHost <- r.Host
+
+		receivedProto <- r.Header.Get("X-Forwarded-Proto")
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(upstream.Close)
+
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+
+	proxy := httptest.NewServer(auth.NewBackendTokenProxy(target, token))
+	t.Cleanup(proxy.Close)
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxy.URL+"/resource", nil)
+	require.NoError(t, err)
+	request.Header.Add(backendTokenHeader, "attacker-one")
+	request.Header.Add(backendTokenHeader, "attacker-two")
+	request.Header.Add("Sec-WebSocket-Protocol",
+		"v4.channel.k8s.io, "+backendTokenProtocolPrefix+"attacker")
+	request.Header.Set("X-Forwarded-Proto", "https")
+	request.Host = "headlamp.example.test"
+
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+
+	require.Equal(t, http.StatusNoContent, response.StatusCode)
+	require.Equal(t, token, <-receivedHeader)
+	require.Equal(t, []string{"v4.channel.k8s.io"}, <-receivedProtocol)
+	require.Equal(t, request.Host, <-receivedHost)
+	require.Equal(t, "https", <-receivedProto)
+}
+
+func TestNewBackendTokenProxyPreservesWebSocketUpgrade(t *testing.T) {
+	const (
+		token          = "proxy-token"
+		publicProtocol = "v4.channel.k8s.io"
+	)
+
+	receivedHeader := make(chan string, 1)
+	receivedProtocol := make(chan string, 1)
+	upgrader := websocket.Upgrader{Subprotocols: []string{publicProtocol}}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeader <- r.Header.Get(backendTokenHeader)
+
+		receivedProtocol <- r.Header.Get("Sec-WebSocket-Protocol")
+
+		connection, err := upgrader.Upgrade(w, r, nil)
+		require.NoError(t, err)
+		require.NoError(t, connection.Close())
+	}))
+	t.Cleanup(upstream.Close)
+
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+
+	proxy := httptest.NewServer(auth.NewBackendTokenProxy(target, token))
+	t.Cleanup(proxy.Close)
+
+	dialer := websocket.Dialer{
+		Subprotocols: []string{publicProtocol, backendTokenProtocolPrefix + "attacker"},
+	}
+	connection, response, err := dialer.Dial(strings.Replace(proxy.URL, "http", "ws", 1), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = connection.Close() })
+	t.Cleanup(func() { _ = response.Body.Close() })
+
+	require.Equal(t, http.StatusSwitchingProtocols, response.StatusCode)
+	assert.Equal(t, token, <-receivedHeader)
+	assert.Equal(t, publicProtocol, strings.TrimSpace(<-receivedProtocol))
+}
+
+func TestNewBackendTokenProxyDerivesForwardedProtoFromTLS(t *testing.T) {
+	receivedProto := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedProto <- r.Header.Get("X-Forwarded-Proto")
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(upstream.Close)
+
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+
+	proxy := httptest.NewTLSServer(auth.NewBackendTokenProxy(target, "proxy-token"))
+	t.Cleanup(proxy.Close)
+
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, proxy.URL, nil)
+	require.NoError(t, err)
+
+	response, err := proxy.Client().Do(request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+
+	require.Equal(t, http.StatusNoContent, response.StatusCode)
+	require.Equal(t, "https", <-receivedProto)
 }

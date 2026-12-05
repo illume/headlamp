@@ -2222,6 +2222,11 @@ func StartHeadlampServer(config *HeadlampConfig) {
 // runServer creates the HTTP server, sets up graceful shutdown, starts
 // listening (TLS or plain), and handles the server completion and errors.
 func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
+	if config.BackendTokenProxy {
+		runBackendTokenProxyServer(config, cancel, handler)
+		return
+	}
+
 	listenHost := strings.TrimPrefix(strings.TrimSuffix(config.ListenAddr, "]"), "[")
 	addr := net.JoinHostPort(listenHost, fmt.Sprintf("%d", config.Port))
 
@@ -2268,6 +2273,109 @@ func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.H
 		logger.Log(logger.LevelError, nil, err, "Failed to start server")
 		// HandleServerStartError can exit the process, which skips deferred cleanup.
 		config.removeStaticFilesCopy()
+		HandleServerStartError(&err)
+	}
+}
+
+//nolint:funlen // Starts and coordinates the protected loopback and public gateway listeners.
+func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
+	token := os.Getenv("HEADLAMP_BACKEND_TOKEN")
+	if token == "" {
+		err := errors.New("HEADLAMP_BACKEND_TOKEN is required when --backend-token-proxy is enabled")
+		logger.Log(logger.LevelError, nil, err, "Failed to start backend token proxy")
+		HandleServerStartError(&err)
+
+		return
+	}
+
+	internalAddr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", config.BackendTokenProxyPort))
+
+	internalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", internalAddr)
+	if err != nil {
+		logger.Log(logger.LevelError, nil, err, "Failed to start protected backend listener")
+		HandleServerStartError(&err)
+
+		return
+	}
+
+	defer func() { _ = internalListener.Close() }()
+
+	listenHost := strings.TrimPrefix(strings.TrimSuffix(config.ListenAddr, "]"), "[")
+	externalAddr := net.JoinHostPort(listenHost, fmt.Sprintf("%d", config.Port))
+
+	externalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", externalAddr)
+	if err != nil {
+		logger.Log(logger.LevelError, nil, err, "Failed to start backend token proxy listener")
+		HandleServerStartError(&err)
+
+		return
+	}
+
+	defer func() { _ = externalListener.Close() }()
+
+	target := &url.URL{Scheme: "http", Host: internalAddr}
+	internalServer := &http.Server{
+		Addr:              internalAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
+	publicServer := &http.Server{
+		Addr:              externalAddr,
+		Handler:           auth.NewBackendTokenProxy(target, token),
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
+
+	serverDone := make(chan struct{})
+	shutdownComplete := setupGracefulShutdownServers(
+		[]*http.Server{publicServer, internalServer},
+		cancel,
+		serverDone,
+	)
+
+	serverErrors := make(chan error, 2)
+	go func() {
+		serverErrors <- internalServer.Serve(internalListener)
+	}()
+
+	if _, err = fmt.Fprintln(os.Stdout, internalBackendReadyMessage); err != nil {
+		close(serverDone)
+		logger.Log(logger.LevelError, nil, err, "Failed to report server readiness")
+
+		return
+	}
+
+	go func() {
+		if config.TLSCertPath != "" && config.TLSKeyPath != "" {
+			serverErrors <- publicServer.ServeTLS(externalListener, config.TLSCertPath, config.TLSKeyPath)
+		} else {
+			serverErrors <- publicServer.Serve(externalListener)
+		}
+	}()
+
+	err = <-serverErrors
+	if err != nil && err != http.ErrServerClosed {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		for _, server := range []*http.Server{publicServer, internalServer} {
+			_ = server.Shutdown(shutdownCtx)
+		}
+
+		shutdownCancel()
+	}
+
+	otherErr := <-serverErrors
+
+	close(serverDone)
+	<-shutdownComplete
+
+	if err != nil && err != http.ErrServerClosed ||
+		otherErr != nil && otherErr != http.ErrServerClosed {
+		if err == nil || err == http.ErrServerClosed {
+			err = otherErr
+		}
+
+		logger.Log(logger.LevelError, nil, err, "Failed to run backend token proxy")
 		HandleServerStartError(&err)
 	}
 }
@@ -2343,10 +2451,21 @@ func (c *HeadlampConfig) removeStaticFilesCopy() {
 // the context to stop all watcher goroutines. The serverDone channel
 // is used to stop this goroutine if the server exits for a non-signal reason.
 func setupGracefulShutdown(server *http.Server, cancel context.CancelFunc, serverDone <-chan struct{}) {
+	setupGracefulShutdownServers([]*http.Server{server}, cancel, serverDone)
+}
+
+func setupGracefulShutdownServers(
+	servers []*http.Server,
+	cancel context.CancelFunc,
+	serverDone <-chan struct{},
+) <-chan struct{} {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
+	shutdownComplete := make(chan struct{})
+
 	go func() {
+		defer close(shutdownComplete)
 		defer signal.Stop(sigChan)
 
 		select {
@@ -2358,8 +2477,10 @@ func setupGracefulShutdown(server *http.Server, cancel context.CancelFunc, serve
 			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer shutdownCancel()
 
-			if err := server.Shutdown(shutdownCtx); err != nil {
-				logger.Log(logger.LevelError, nil, err, "Failed to gracefully shutdown server")
+			for _, server := range servers {
+				if err := server.Shutdown(shutdownCtx); err != nil {
+					logger.Log(logger.LevelError, nil, err, "Failed to gracefully shutdown server")
+				}
 			}
 		case <-serverDone:
 			// Server exited on its own, clean up watchers and stop the signal goroutine
@@ -2367,6 +2488,8 @@ func setupGracefulShutdown(server *http.Server, cancel context.CancelFunc, serve
 			return
 		}
 	}()
+
+	return shutdownComplete
 }
 
 // internalBackendReadyMessage tells the Electron parent that this child owns its listening port.

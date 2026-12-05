@@ -80,25 +80,28 @@ backend binaries, including packaged desktop resources.
 `HEADLAMP_BACKEND_TOKEN` enables a server-side trust boundary around protected
 backend routes. The desktop app generates a random token for each launch and
 sends it to its backend and renderer. Development commands such as
-`npm run backend:start` set a predictable token for local use. An in-cluster
-deployment can configure the same token when a trusted proxy injects it on
-forwarded requests.
+`npm run backend:start` set a predictable token for local use.
 
 When `HEADLAMP_BACKEND_TOKEN` is unset or empty, backend-token enforcement is
-disabled in every deployment mode. This opt-in behavior preserves existing
+disabled for custom deployments. This compatibility behavior preserves existing
 desktop, in-cluster, development, and test behavior. Do not expose a server with
 an empty token when this additional boundary is required: protected cluster,
 plugin, Helm, and proxy routes are then available without the extra credential
 check.
 
-When the variable is non-empty, clients must send the same value in the
-`X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use Headlamp's private
-backend-token subprotocol instead. The backend validates this credential before
-normal user authentication and Kubernetes authorization, then removes it before
-forwarding the request upstream. A bearer token or other user credential cannot
-substitute for a configured backend token. See
-[Security Requirements and Expectations](../installation/security.md#optional-in-cluster-backend-token)
-for deployment and trusted-proxy guidance.
+The Helm chart sets the variable by default. It runs the backend on a loopback
+listener behind Headlamp's in-process trusted gateway, which overwrites client
+headers and forwards the server-side credential for both HTTP and WebSocket
+requests.
+
+When the variable is non-empty, callers to the protected listener must send the
+same value in the `X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use
+Headlamp's private backend-token subprotocol instead. The backend validates
+this credential before normal user authentication and Kubernetes authorization,
+then removes it before forwarding the request upstream. A bearer token or other
+user credential cannot substitute for a configured backend token. See
+[Security Requirements and Expectations](../installation/security.md#default-in-cluster-backend-token-protection)
+for deployment and trusted-gateway guidance.
 
 ## Multiplexed WebSocket ownership
 

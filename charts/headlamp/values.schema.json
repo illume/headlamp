@@ -55,6 +55,34 @@
     }
   },
   "properties": {
+    "backendToken": {
+      "type": "object",
+      "description": "Stable server-side token used by the default in-cluster gateway",
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "description": "Existing Secret containing the shared token"
+        },
+        "secret": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name of a chart-managed backend-token Secret"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Secret key containing HEADLAMP_BACKEND_TOKEN"
+            },
+            "token": {
+              "type": "string",
+              "description": "Optional literal token; use an existing Secret in production"
+            }
+          }
+        }
+      }
+    },
     "replicaCount": {
       "type": "integer",
       "description": "Number of replicas to deploy",

@@ -33,6 +33,18 @@
 {{-   fail (printf "config.clusterInventory.%s is no longer supported; Cluster Inventory requires per-user OIDC" $key) }}
 {{- end }}
 {{- end }}
+{{- if .Values.config.inCluster }}
+{{- range .Values.env }}
+{{- if eq .name "HEADLAMP_BACKEND_TOKEN" }}
+{{- fail "Set backendToken.existingSecret instead of overriding HEADLAMP_BACKEND_TOKEN in env" }}
+{{- end }}
+{{- end }}
+{{- range .Values.config.extraArgs }}
+{{- if or (hasPrefix "-backend-token-proxy" .) (hasPrefix "--backend-token-proxy" .) }}
+{{- fail "config.extraArgs cannot override backend-token proxy settings" }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- $readOnlyRootFs := eq (include "headlamp.readOnlyRootFilesystem" .Values) "true" }}
 {{- $pluginManagerSecurityContext := dict }}
 {{- if .Values.pluginsManager.securityContext }}
@@ -44,6 +56,9 @@
 {{- $tmpCtx := include "headlamp.tmpVolumeContext" (dict "volumeMounts" .Values.volumeMounts "volumes" .Values.volumes "readOnly" $readOnlyRootFs "mountName" "headlamp-tmp") | fromYaml }}
 {{- $pluginsTmpCtx := include "headlamp.tmpVolumeContext" (dict "volumeMounts" .Values.pluginsManager.volumeMounts "volumes" .Values.volumes "readOnly" $readOnlyRootFsPlugins "mountName" "headlamp-plugins-tmp") | fromYaml }}
 {{- $oidcAutoLogin := "" }}
+{{- $backendTokenEnabled := .Values.config.inCluster }}
+{{- $backendTokenSecret := default (include "headlamp.backendTokenSecretName" .) .Values.backendToken.existingSecret }}
+{{- $backendTokenKey := required "backendToken.secret.key is required" .Values.backendToken.secret.key }}
 
 # This block of code is used to extract the values from the env.
 # This is done to check if the values are non-empty and if they are, they are used in the deployment.yaml.
@@ -287,8 +302,15 @@ spec:
           envFrom:
           - secretRef:
               name: {{ $oidc.externalSecret.name }}
-          {{- if or .Values.env $staticPluginsDisabled }}
+          {{- if or $backendTokenEnabled .Values.env $staticPluginsDisabled }}
           env:
+            {{- if $backendTokenEnabled }}
+            - name: HEADLAMP_BACKEND_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $backendTokenSecret }}
+                  key: {{ $backendTokenKey }}
+            {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -299,6 +321,13 @@ spec:
           {{- end }}
           {{- else }}
           env:
+            {{- if $backendTokenEnabled }}
+            - name: HEADLAMP_BACKEND_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $backendTokenSecret }}
+                  key: {{ $backendTokenKey }}
+            {{- end }}
             {{- if $oidc.secret.create }}
             {{- if $oidc.clientID }}
             - name: OIDC_CLIENT_ID
@@ -432,6 +461,8 @@ spec:
           args:
             {{- if .Values.config.inCluster }}
             - "-in-cluster"
+            - "-backend-token-proxy"
+            - "-backend-token-proxy-port=4467"
             {{- if .Values.config.inClusterContextName }}
             - "-in-cluster-context-name={{ .Values.config.inClusterContextName }}"
             {{- end }}

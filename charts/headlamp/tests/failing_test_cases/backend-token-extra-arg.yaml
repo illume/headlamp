@@ -1,0 +1,3 @@
+config:
+  extraArgs:
+    - "--backend-token-proxy=false"

@@ -22,6 +22,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -126,6 +128,52 @@ func NewBackendTokenMiddleware(useInCluster bool) func(http.Handler) http.Handle
 
 			next.ServeHTTP(w, r)
 		})
+	}
+}
+
+// NewBackendTokenProxy creates a trusted reverse proxy that overwrites
+// client-supplied backend-token credentials before forwarding. The target is
+// expected to be a loopback-only Headlamp listener.
+func NewBackendTokenProxy(target *url.URL, token string) http.Handler {
+	return &httputil.ReverseProxy{
+		Rewrite: func(proxyRequest *httputil.ProxyRequest) {
+			proxyRequest.SetURL(target)
+
+			proxyRequest.Out.Host = proxyRequest.In.Host
+
+			for _, header := range []string{
+				"Forwarded",
+				"X-Forwarded-For",
+				"X-Forwarded-Host",
+			} {
+				proxyRequest.Out.Header[header] = proxyRequest.In.Header.Values(header)
+			}
+
+			forwardedProto := proxyRequest.In.Header.Get("X-Forwarded-Proto")
+			if forwardedProto == "" {
+				forwardedProto = "http"
+				if proxyRequest.In.TLS != nil {
+					forwardedProto = "https"
+				}
+			}
+
+			proxyRequest.Out.Header.Set("X-Forwarded-Proto", forwardedProto)
+			proxyRequest.Out.Header.Del(backendTokenHeader)
+			stripBackendTokenProtocols(proxyRequest.Out.Header)
+			proxyRequest.Out.Header.Set(backendTokenHeader, token)
+		},
+	}
+}
+
+func stripBackendTokenProtocols(header http.Header) {
+	protocolHeader := strings.Join(header.Values("Sec-WebSocket-Protocol"), ",")
+	header.Del("Sec-WebSocket-Protocol")
+
+	for _, protocol := range strings.Split(protocolHeader, ",") {
+		protocol = strings.TrimSpace(protocol)
+		if protocol != "" && !strings.HasPrefix(protocol, backendTokenProtocolPrefix) {
+			header.Add("Sec-WebSocket-Protocol", protocol)
+		}
 	}
 }
 
