@@ -384,7 +384,9 @@ function ProjectAccess({ project }: { project: ProjectDefinition }) {
           columns={['type', 'name', 'age']}
           data={roles.items}
           errors={roles.errors}
+          watchErrors={roles.watchErrors}
           enableRowActions
+          noNamespaceFilter
         />
         <Typography variant="h6">{t('Role Bindings')}</Typography>
         <ResourceTable
@@ -392,7 +394,9 @@ function ProjectAccess({ project }: { project: ProjectDefinition }) {
           columns={['type', 'name', 'age']}
           data={roleBindings.items}
           errors={roleBindings.errors}
+          watchErrors={roleBindings.watchErrors}
           enableRowActions
+          noNamespaceFilter
         />
       </SelectedClustersContext.Provider>
     </Box>
@@ -519,6 +523,9 @@ export function ProjectDetailsContent({ project }: { project: ProjectDefinition 
   }, [project, items, isLoading]);
 
   useEffect(() => {
+    // Ignore results from tab evaluations superseded by a later effect.
+    let isCurrent = true;
+
     async function loadTabs() {
       const registeredTabsList = Object.values(registeredTabs);
       // Get a list of enabled Tabs
@@ -541,6 +548,10 @@ export function ProjectDetailsContent({ project }: { project: ProjectDefinition 
         )
       ).filter(Boolean) as ProjectDetailsTab[];
 
+      if (!isCurrent) {
+        return;
+      }
+
       const enabledTabsById = Object.fromEntries(enabledTabs.map(tab => [tab.id, tab]));
 
       // Merge default tabs with custom tabs
@@ -553,6 +564,10 @@ export function ProjectDetailsContent({ project }: { project: ProjectDefinition 
     }
 
     loadTabs();
+
+    return () => {
+      isCurrent = false;
+    };
   }, [registeredTabs, project]);
 
   // Set initial selected tab to the first available tab

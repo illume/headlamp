@@ -27,13 +27,22 @@ The main ones are:
 Headlamp shares many npm modules with plugins. It includes VSCode configuration
 files to find them.
 
-These are:
+The canonical list lives in
+[`frontend/src/plugin/index.ts`](https://github.com/kubernetes-sigs/headlamp/blob/main/frontend/src/plugin/index.ts),
+where `window.pluginLib` is assembled. At the time of writing, the shared
+third-party modules are:
 
 - react
-- @iconify-react
+- react-dom
+- @iconify/react
 - react-redux
-- @material-ui/core
-- @material-ui/styles
+- react-router-dom
+- @mui/material (also exposed as `MuiCore` for backwards compatibility)
+- @mui/lab
+- @mui/styles (only `makeStyles` is exposed, as an alias of `@mui/system`'s
+  `styled`; this is not API-compatible with the original JSS `makeStyles` hook)
+- @monaco-editor/react
+- monaco-editor
 - lodash
 - notistack
 - recharts
@@ -52,6 +61,29 @@ The plugin registry makes functionality available to plugins.
 
 The goal is to make more functionality available to plugins. Here is what we
 have so far:
+
+### Translations outside React
+
+Use `getPluginTranslation` from `@kinvolk/headlamp-plugin/lib` when commands,
+notifications or callbacks need translated text but cannot call the
+`useTranslation` hook. Pass the plugin's package name. The promise resolves after
+Headlamp's current language is loaded, and the returned translation function keeps
+following later language changes.
+
+```ts
+import { getPluginTranslation } from '@kinvolk/headlamp-plugin/lib';
+
+async function failedMessage(clusterName: string) {
+  const t = await getPluginTranslation('my-plugin');
+  return t('Could not connect to {{name}}', { name: clusterName });
+}
+```
+
+Call the function when the text is needed rather than while the plugin is loading;
+Headlamp registers plugin translations after plugins have run. Configure the
+plugin's supported locales as described in the [i18n guide](../i18n.md).
+
+- Example plugin: [How to translate Headlamp event notifications](https://github.com/kubernetes-sigs/headlamp/tree/main/plugins/examples/headlamp-events)
 
 ### App Bar Action
 
@@ -92,6 +124,21 @@ Change the Cluster Chooser button in the top right of the app bar with
 
 - Example plugin: [How To Register Cluster Chooser button](https://github.com/kubernetes-sigs/headlamp/tree/main/plugins/examples/cluster-chooser)
 - API reference: [registerClusterChooser](../../api/plugin/registry/functions/registerclusterchooser)
+
+### Cluster Delete Handlers
+
+A plugin that manages a cluster's lifecycle can take over Delete in the Home
+page's cluster action menu with
+[registerClusterProviderDeleteHandler](../../api/plugin/registry/functions/registerclusterproviderdeletehandler).
+For each cluster the handler's `owns` function accepts, Delete opens the
+plugin's dialog named by `dialog`, registered with `registerClusterProviderDialog`,
+instead of removing the cluster from the kubeconfig. The first registered
+handler that owns a cluster is used; Delete for other clusters behaves as it
+does without a handler. A handler is ignored unless `owns` is a function and
+the dialog name is neither empty nor `deleteDynamic`, the name of Headlamp's own
+confirmation.
+
+- API reference: [registerClusterProviderDeleteHandler](../../api/plugin/registry/functions/registerclusterproviderdeletehandler)
 
 ### Cluster Empty State
 
@@ -294,6 +341,29 @@ After you register your theme, it will be in the 'Theme' selection in General
 Settings.
 
 ![screenshot of the theme dropdown](./images/settings-theme-dropdown.png)
+
+To select a registered theme on first use, pass `{ default: true }` as the
+second argument:
+
+```ts
+registerAppTheme(
+  {
+    name: 'My Product Theme',
+    base: 'light',
+    primary: '#ff0000',
+    secondary: '#333333',
+  },
+  { default: true }
+);
+```
+
+Headlamp selects this theme only when the user has no saved theme preference.
+An explicit selection in General Settings or an administrator-forced theme
+always takes precedence. A plugin default takes precedence over backend light
+and dark defaults regardless of whether plugins or backend configuration finish
+loading first. See
+[AppThemeRegistrationOptions](../../api/interfaces/plugin_registry.AppThemeRegistrationOptions.md)
+for the registration options.
 
 The terminal/log surfaces (pod logs, exec, node shell) follow the active
 theme automatically. To override their colors, set the optional `terminal`

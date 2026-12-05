@@ -24,6 +24,13 @@ npm run app:build
 
 This command builds the frontend, sets up plugins, and compiles the Electron app into a distributable package.
 
+Makefile packaging targets also rebuild the frontend before preparing the app,
+even when `frontend/build` already exists.
+
+Backend compiler/linker settings are inherited by desktop packaging. For an
+unstripped backend, set `GOFLAGS='-ldflags='` when running the packaging command. See
+[backend compiler flags and debugging information](./backend.md#compiler-flags-and-debugging-information).
+
 To build without creating installers (faster for development):
 
 ```bash
@@ -71,6 +78,18 @@ npm run app:format
 ```
 
 ## Test
+
+On Linux or macOS, run build dependency regression tests from the repository
+root with `node --test tools/build-dependencies.test.js`. These tests require
+Bash, GNU Make, Node.js, Go, and a C compiler on `PATH`. The dash-specific
+interrupted-build cleanup regression is skipped when `/bin/dash` is unavailable
+and runs on Linux CI; native Windows is not
+supported by the full suite. The portable entrypoint and artifact-verification
+subset also runs on native Windows:
+
+```bash
+node --test --test-name-pattern="native build entrypoints" tools/build-dependencies.test.js
+```
 
 Run unit tests:
 
@@ -144,8 +163,29 @@ source revision used to assemble the package:
 | `HEADLAMP_SOURCE_COMMIT`  | Current Git revision or `unknown` | Source revision written to `REACT_APP_HEADLAMP_GIT_VERSION`. Set this when building from packaged source without its Git repository. |
 
 The manifest's `product.productName` and `product.version` fields configure the
-identity displayed by the frontend as well as the packaged desktop app. Missing
-or empty fields retain the values from `app/package.json`.
+identity displayed by the frontend as well as the packaged desktop app.
+`product.companyName` configures the packaged app's Windows company metadata,
+macOS copyright attribution, and Linux vendor. Set `platforms.linux.maintainer`
+separately to a package contact in `Name <email>` form. Missing or empty fields
+retain the values from `app/package.json`.
+
+`product.backendAppName` optionally sets the backend's `--app-name` independently
+of the Electron display name. It is used in Kubernetes user agents, backend
+`--version` output, and backend-served HTML/SPA page titles (including headless
+browser mode). It does not change the Electron app name or profile directories.
+Omitting it preserves the Electron app name. When present it must contain a
+non-space character and only printable ASCII; invalid values stop Electron
+packaging and runtime manifest loading.
+
+`product.trayIcon` optionally selects a system tray icon using a path relative
+to the packaged resources directory. Declare the same file in `resources` so
+Electron Builder copies it into the package.
+
+`product.errorReporting` optionally configures the generic error page's crash
+report action. Set `githubIssueUrl` to the full GitHub issue creation URL;
+existing query parameters such as `labels` or `template` are preserved when
+Headlamp adds the crash title and diagnostic body. Set `buttonLabel` to replace
+the translated **Open Issue on GitHub** label with product-owned text.
 
 For example:
 
@@ -154,7 +194,21 @@ For example:
   "product": {
     "name": "example-desktop",
     "productName": "Example Desktop",
-    "version": "1.2.3"
+    "companyName": "Example Company",
+    "version": "1.2.3",
+    "trayIcon": "assets/example-tray.png",
+    "errorReporting": {
+      "githubIssueUrl": "https://github.com/example/product/issues/new?labels=bug",
+      "buttonLabel": "Contact support"
+    }
+  },
+  "resources": {
+    "common": [{ "from": "./example-tray.png", "to": "assets/example-tray.png" }]
+  },
+  "platforms": {
+    "linux": {
+      "maintainer": "Example Company <support@example.com>"
+    }
   }
 }
 ```
@@ -187,12 +241,13 @@ docker buildx build \
 
 The manifest must remain available throughout the frontend and app packaging
 steps. An unreadable manifest, a non-object `product`, non-string
-`productName`/`version` fields, or values containing newlines stop the frontend
-build rather than silently using an inconsistent product identity. The frontend
-environment generator also rejects values containing both a single quote and a
-backtick when they additionally contain either a double quote or a literal
-backslash-`n`/backslash-`r` sequence, because no dotenv quote delimiter can
-represent them without changing the value.
+`productName`/`version` fields, invalid `errorReporting` fields, or values
+containing newlines stop the frontend build rather than silently using
+inconsistent product metadata. Electron packaging additionally rejects a
+non-string `companyName`. The frontend environment generator also rejects values
+containing both a single quote and a backtick when they additionally contain
+either a double quote or a literal backslash-`n`/backslash-`r` sequence, because
+no dotenv quote delimiter can represent them without changing the value.
 
 ### Build manifest resources
 
@@ -263,3 +318,13 @@ The typical development workflow for the desktop app:
 - Compiled `.js` files in `app/electron/` are git-ignored
 - The app uses the frontend's ESLint and Prettier configuration
 - For linting/formatting, the app scripts delegate to the frontend scripts
+- MCP child processes inherit the MCP SDK's platform-specific default environment
+  rather than the full desktop environment. Grant additional variables explicitly
+  in the MCP server's `env` configuration. Values must be strings; malformed
+  entries are reported and ignored. Windows variable names are normalized to
+  uppercase so explicit overrides replace the SDK defaults.
+- Active cluster-dependent MCP servers restart when selected cluster membership
+  or the first/current cluster changes. Reordering only secondary selected
+  clusters does not restart them. The caller's cluster order is preserved when
+  expanding `HEADLAMP_CURRENT_CLUSTER`, and cluster updates do not start dormant
+  servers.

@@ -1,15 +1,19 @@
 # syntax=docker/dockerfile:1
-# Final container image
-ARG IMAGE_BASE=alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+# Final container image. Override it with --build-arg IMAGE_BASE=<image>. The
+# default is on its own FROM line so that Dependabot can update it.
+ARG IMAGE_BASE=default-image-base
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS default-image-base
 FROM ${IMAGE_BASE} AS image-base
 
-FROM --platform=${BUILDPLATFORM} golang:1.26.7@sha256:45a5f7a810238aabcbad211d70b9ae082022d96f7c7259e94041ad1b933575ac AS backend-build
+FROM --platform=${BUILDPLATFORM} golang:1.26.11@sha256:4165ee6bf3b7811fd7b40373290405c83d0167dcb87ee5f29c427cdcef45ff8f AS backend-build
 WORKDIR /headlamp
 
 ARG TARGETOS
 ARG TARGETARCH
+ARG GOFLAGS
 ENV GOPATH=/go \
     GOPROXY=https://proxy.golang.org \
+    GOFLAGS=${GOFLAGS} \
     GO111MODULE=on\
     CGO_ENABLED=0\ 
     GOOS=${TARGETOS}\
@@ -24,9 +28,9 @@ COPY ./backend /headlamp/backend
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    cd ./backend && go build -o ./headlamp-server ./cmd/
+    cd ./backend && GOFLAGS="-trimpath ${GOFLAGS}" go build -o ./headlamp-server ./cmd/
 
-FROM --platform=${BUILDPLATFORM} node:22@sha256:0557ac14e0d45d02ed563067b82856ca5e7aa3437fa28d98d4350ea9c3d9494a AS frontend-build
+FROM --platform=${BUILDPLATFORM} node:22@sha256:7c400d78797d8cbe3f6bb21d2227b86af4cd24b0014cc9f62ff989cc16de988e AS frontend-build
 
 # Keep npm install separated so source changes don't trigger install
 COPY frontend/package*.json /headlamp/frontend/
@@ -74,6 +78,7 @@ RUN ./fetch-plugins.sh /plugins/
 
 FROM image-base AS final
 
+# Create the non-root user
 RUN if command -v apt-get > /dev/null; then \
     apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -81,7 +86,8 @@ RUN if command -v apt-get > /dev/null; then \
     && adduser --system --ingroup headlamp headlamp \
     && rm -rf /var/lib/apt/lists/*; \
     else \
-    addgroup -S headlamp && adduser -S headlamp -G headlamp; \
+    addgroup -S headlamp \
+    && adduser -S headlamp -G headlamp; \
     fi
 
 COPY --from=backend-build --link /headlamp/backend/headlamp-server /headlamp/headlamp-server

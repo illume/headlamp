@@ -1,3 +1,19 @@
+/*
+Copyright 2025 The Kubernetes Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
 package spa
 
 import (
@@ -70,6 +86,12 @@ func (h embeddedSpaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	content = h.rewriteIndexContent(content, isServingIndex)
 
+	// Require revalidation of the SPA entry point so browsers do not
+	// reuse stale HTML after authentication state changes.
+	if isServingIndex {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+
 	// Set the correct Content-Type header. When we fell back to serving the
 	// index file, use the index path's extension (always .html), not the
 	// originally-requested path (which could be .css, .js, etc.).
@@ -122,14 +144,31 @@ func (h embeddedSpaHandler) rewriteIndexContent(content []byte, isServingIndex b
 
 	content = ReplaceProductName(content, h.productName)
 
+	runtimeBaseURL := h.baseURL + "/"
+	if h.baseURL == "" || h.baseURL == "/" {
+		runtimeBaseURL = "/"
+	}
+
+	content = bytes.ReplaceAll(
+		content,
+		[]byte(`<base href="./">`),
+		[]byte(`<base href="`+runtimeBaseURL+`">`),
+	)
+
 	if h.baseURL == "" {
 		return content
 	}
 
-	// Replace the __baseUrl__ assignment to use the baseURL instead of './'.
-	oldPattern := "__baseUrl__ = './<%= BASE_URL %>'.replace('%BASE_' + 'URL%', '').replace('<' + '%= BASE_URL %>', '');"
+	// Replace the __baseUrl__ assignment emitted by either frontend builder.
+	oldPatterns := []string{
+		"__baseUrl__ = './<%= BASE_URL %>'.replace('%BASE_' + 'URL%', '').replace('<' + '%= BASE_URL %>', '');",
+		"__baseUrl__ = '%BASE_URL%./'.replace('%BASE_' + 'URL%', '').replace('<' + '%= BASE_URL %>', '');",
+	}
+
 	newPattern := "__baseUrl__ = '" + h.baseURL + "';"
-	content = bytes.ReplaceAll(content, []byte(oldPattern), []byte(newPattern))
+	for _, oldPattern := range oldPatterns {
+		content = bytes.ReplaceAll(content, []byte(oldPattern), []byte(newPattern))
+	}
 
 	// Replace any remaining './' patterns in the content.
 	content = bytes.ReplaceAll(content, []byte("'./'"), []byte(h.baseURL+"/"))
