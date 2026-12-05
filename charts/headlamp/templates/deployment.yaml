@@ -36,7 +36,10 @@
 {{- $readOnlyRootFs := eq (include "headlamp.readOnlyRootFilesystem" .Values) "true" }}
 {{- $pluginManagerSecurityContext := dict }}
 {{- if .Values.pluginsManager.securityContext }}
-{{- $pluginManagerSecurityContext = mergeOverwrite (deepCopy (.Values.securityContext | default dict)) .Values.pluginsManager.securityContext }}
+{{- $pluginManagerSecurityContext = deepCopy .Values.pluginsManager.securityContext }}
+{{- if and (hasKey (.Values.securityContext | default dict) "readOnlyRootFilesystem") (not (hasKey $pluginManagerSecurityContext "readOnlyRootFilesystem")) }}
+{{- $_ := set $pluginManagerSecurityContext "readOnlyRootFilesystem" .Values.securityContext.readOnlyRootFilesystem }}
+{{- end }}
 {{- else if .Values.securityContext }}
 {{- $pluginManagerSecurityContext = .Values.securityContext }}
 {{- end }}
@@ -109,12 +112,12 @@
 {{- $writableRootEnv := list }}
 {{- if $readOnlyRootFs }}
   {{- range $entry := list
-        (dict "name" "XDG_CONFIG_HOME" "value" "/tmp/.config")
-        (dict "name" "HELM_CONFIG_HOME" "value" "/tmp/.config/helm")
-        (dict "name" "HELM_CACHE_HOME" "value" "/tmp/.cache/helm")
-        (dict "name" "HELM_DATA_HOME" "value" "/tmp/.local/share/helm") }}
-    {{- if not (hasKey $environment $entry.name) }}
-      {{- $writableRootEnv = append $writableRootEnv $entry }}
+        (dict "name" "XDG_CONFIG_HOME" "value" "/tmp/.config" "xdgName" "")
+        (dict "name" "HELM_CONFIG_HOME" "value" "/tmp/.config/helm" "xdgName" "XDG_CONFIG_HOME")
+        (dict "name" "HELM_CACHE_HOME" "value" "/tmp/.cache/helm" "xdgName" "XDG_CACHE_HOME")
+        (dict "name" "HELM_DATA_HOME" "value" "/tmp/.local/share/helm" "xdgName" "XDG_DATA_HOME") }}
+    {{- if and (not (hasKey $environment $entry.name)) (or (empty $entry.xdgName) (not (hasKey $environment $entry.xdgName))) }}
+      {{- $writableRootEnv = append $writableRootEnv (dict "name" $entry.name "value" $entry.value) }}
     {{- end }}
   {{- end }}
 {{- end }}

@@ -115,9 +115,9 @@ spec:
       containers:
         - name: headlamp
           securityContext:
-            privileged: false
+            privileged: true
             readOnlyRootFilesystem: true
-            runAsGroup: 101
+            runAsGroup: 2020
             runAsNonRoot: true
             runAsUser: 100
           image: "ghcr.io/headlamp-k8s/headlamp:v0.46.0"
@@ -194,10 +194,7 @@ spec:
           resources:
             null
           securityContext:
-            privileged: false
             readOnlyRootFilesystem: true
-            runAsGroup: 101
-            runAsNonRoot: true
             runAsUser: 1001
       volumes:
         - name: plugins-dir

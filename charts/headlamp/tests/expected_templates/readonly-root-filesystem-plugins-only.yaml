@@ -184,11 +184,7 @@ spec:
           resources:
             null
           securityContext:
-            privileged: false
             readOnlyRootFilesystem: true
-            runAsGroup: 101
-            runAsNonRoot: true
-            runAsUser: 100
       volumes:
         - name: plugins-dir
           emptyDir: {}

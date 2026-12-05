@@ -1,5 +1,7 @@
 securityContext:
   readOnlyRootFilesystem: true
+  privileged: true
+  runAsGroup: 2020
 
 pluginsManager:
   enabled: true

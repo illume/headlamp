@@ -340,9 +340,11 @@ securityContext:
   readOnlyRootFilesystem: false
 ```
 
-The non-root UID/GID and the remaining security context defaults are unchanged. Entries in `env` for `XDG_CONFIG_HOME`, `HELM_CONFIG_HOME`, `HELM_CACHE_HOME`, or `HELM_DATA_HOME` take precedence over the chart-provided `/tmp` locations; provide matching writable mounts when overriding them. Values supplied only through `envFrom` do not override these explicit defaults.
+The non-root UID/GID and the remaining security context defaults are unchanged. Entries in `env` for `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `HELM_CONFIG_HOME`, `HELM_CACHE_HOME`, or `HELM_DATA_HOME` take precedence over the chart-provided `/tmp` locations; provide matching writable mounts when overriding them. Helm-specific defaults are omitted when their corresponding XDG path is set. Values supplied only through `envFrom` do not override these explicit defaults.
 
-The plugin manager inherits the global security context. Fields in `pluginsManager.securityContext` override matching global fields without removing the remaining inherited settings, including read-only root filesystem protection by default.
+The plugin manager inherits the global security context when `pluginsManager.securityContext` is omitted. When a plugin-manager security context is supplied, it replaces the global context, except that an omitted `readOnlyRootFilesystem` setting inherits the global value.
+
+The chart sets `XDG_CONFIG_HOME` to `/tmp/.config` by default, so Headlamp's default kubeconfig directory moves from `/home/headlamp/.config/Headlamp/kubeconfigs` to `/tmp/.config/Headlamp/kubeconfigs`. Existing kubeconfig mounts at the former path are no longer found automatically after upgrade. Update the mount path to the new directory, or keep the existing mount and configure an explicit kubeconfig path with `HEADLAMP_CONFIG_KUBECONFIG` (or `config.extraArgs: ["-kubeconfig=/path/to/config"]`). For persisted dynamic-cluster kubeconfigs, set `HEADLAMP_CONFIG_KUBECONFIG_DIR` to the mounted writable directory so the existing files remain available.
 
 **Overriding the automatic `/tmp` volume:**
 
