@@ -19,6 +19,7 @@ const fs = require('fs');
 const fsp = require('fs').promises;
 const os = require('os');
 const MultiPluginManager = require('../dist/src/multi-plugin-management').default;
+const { PluginManager } = require('../dist/src/plugin-management');
 
 describe('MultiPluginManagement', () => {
   let tempDir;
@@ -46,9 +47,23 @@ describe('MultiPluginManagement', () => {
       }
     };
     installer = new MultiPluginManager(tempDir, '', mockProgressCallback);
+    jest
+      .spyOn(PluginManager, 'install')
+      .mockImplementation(async (source, folder, version, progress) => {
+        if (
+          source.endsWith('/invalid-plugin') ||
+          !source.startsWith('https://artifacthub.io/')
+        ) {
+          progress({ type: 'error', message: 'Install failed' });
+          return;
+        }
+        await fsp.mkdir(path.join(folder, source.split('/').pop()), { recursive: true });
+        progress({ type: 'success', message: 'Plugin Installed' });
+      });
   });
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     // Clean up temporary directory
     await fsp.rm(tempDir, { recursive: true, force: true });
   });
@@ -212,8 +227,6 @@ plugins:
       await fsp.writeFile(configPath, config);
 
       const result = await installer.installFromConfig(configPath);
-      await new Promise(resolve => setTimeout(resolve, 1000)); // Add delay to ensure all logs are processed
-
       expect(result.successful).toEqual(1);
       expect(result.failed).toEqual(0);
       const expectedFolderName = PLUGIN_DATA[0].name;
