@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -66,8 +67,10 @@ func (c *HeadlampConfig) dynamicOwnerID(r *http.Request, clusterName string) (st
 		return "", err
 	}
 
-	reviewContext := authContext.Copy()
-	reviewContext.AuthInfo = &api.AuthInfo{Token: token}
+	reviewContext, err := authenticationReviewContext(authContext, token)
+	if err != nil {
+		return "", err
+	}
 
 	client, err := reviewContext.ClientSetWithToken(token)
 	if err != nil {
@@ -98,6 +101,27 @@ func (c *HeadlampConfig) dynamicOwnerID(r *http.Request, clusterName string) (st
 	}
 
 	return reviewedDynamicOwnerID(authContext, review.Status.UserInfo)
+}
+
+func authenticationReviewContext(
+	authContext *kubeconfig.Context,
+	token string,
+) (*kubeconfig.Context, error) {
+	apiProxy, err := authContext.APIProxy()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errDynamicOwnerUnavailable, err)
+	}
+
+	reviewContext := authContext.Copy()
+	reviewContext.AuthInfo = &api.AuthInfo{Token: token}
+	reviewContext.OidcConf = nil
+
+	if apiProxy != nil {
+		proxyCopy := *apiProxy
+		reviewContext.OidcConf = &kubeconfig.OidcConfig{APIProxy: &proxyCopy}
+	}
+
+	return reviewContext, nil
 }
 
 func reviewedDynamicOwnerID(
@@ -225,6 +249,7 @@ func (c *HeadlampConfig) mayForwardRequestCredentials(
 	return dynamicConnectionsMatch(dynamic, trusted)
 }
 
+//nolint:gocyclo,funlen // URL, proxy, TLS, and CA checks form one trust decision.
 func dynamicConnectionsMatch(dynamic, trusted *kubeconfig.Context) bool {
 	if dynamic == nil || trusted == nil || dynamic.Cluster == nil || trusted.Cluster == nil {
 		return false
@@ -248,11 +273,38 @@ func dynamicConnectionsMatch(dynamic, trusted *kubeconfig.Context) bool {
 		return false
 	}
 
+	trustedProxy, err := trusted.APIProxy()
+	if err != nil {
+		return false
+	}
+
 	hasExplicitTrust := dynamicProxy != nil ||
 		destination.InsecureSkipTLSVerify ||
 		destination.TLSServerName != "" ||
 		destination.CertificateAuthority != "" ||
 		len(destination.CertificateAuthorityData) > 0
+
+	if trustedProxy != nil && dynamicProxy == nil {
+		hasExplicitProxyTrust := destination.InsecureSkipTLSVerify ||
+			destination.TLSServerName != "" ||
+			destination.CertificateAuthority != "" ||
+			len(destination.CertificateAuthorityData) > 0
+		if hasExplicitProxyTrust &&
+			(destination.InsecureSkipTLSVerify != trustedProxy.SkipTLSVerify ||
+				destination.TLSServerName != "" ||
+				destination.CertificateAuthority != "" ||
+				!bytes.Equal(destination.CertificateAuthorityData, []byte(trustedProxy.CACert))) {
+			return false
+		}
+
+		dynamic.TrustedDynamicAPIProxy = trustedProxy.Copy()
+		destination.InsecureSkipTLSVerify = trustedProxy.SkipTLSVerify
+		destination.TLSServerName = ""
+		destination.CertificateAuthority = ""
+		destination.CertificateAuthorityData = []byte(trustedProxy.CACert)
+
+		return true
+	}
 
 	dynamicTLS, err := connectionTLSIdentity(dynamic, false)
 	if err != nil && hasExplicitTrust {

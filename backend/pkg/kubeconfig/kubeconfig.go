@@ -176,11 +176,17 @@ type Context struct {
 	ClusterInventory *inventorymetadata.Metadata `json:"clusterInventory,omitempty"`
 	// DynamicClusterAllowedNetworks is server configuration, never wire input.
 	DynamicClusterAllowedNetworks []netip.Prefix `json:"-"`
+	// TrustedDynamicAPIProxy carries a server-matched proxy identity without
+	// reintroducing the caller's auth provider.
+	TrustedDynamicAPIProxy *APIProxySettings `json:"-"`
 	// SharedDynamicCluster marks a caller-supplied context in a multi-user
 	// deployment. Desktop persisted dynamic contexts retain local compatibility.
 	SharedDynamicCluster bool `json:"-"`
 	// OwnerID scopes stateless dynamic state to a server-validated user.
 	OwnerID string `json:"-"`
+	// ConnectionID binds an owned stateless route to the complete supplied
+	// kubeconfig, preventing one owner's parallel capabilities from colliding.
+	ConnectionID string `json:"-"`
 	// ForwardRequestCredentials is set only when an authenticated owner's
 	// dynamic destination matches a stable trusted connection identity.
 	ForwardRequestCredentials bool `json:"-"`
@@ -237,8 +243,10 @@ func (c *Context) Copy() *Context {
 		ClusterInventory:      c.ClusterInventory.DeepCopy(),
 		DynamicClusterAllowedNetworks: append([]netip.Prefix(nil),
 			c.DynamicClusterAllowedNetworks...),
+		TrustedDynamicAPIProxy:    c.TrustedDynamicAPIProxy.Copy(),
 		SharedDynamicCluster:      c.SharedDynamicCluster,
 		OwnerID:                   c.OwnerID,
+		ConnectionID:              c.ConnectionID,
 		ForwardRequestCredentials: c.ForwardRequestCredentials,
 	}
 }
@@ -312,6 +320,17 @@ type APIProxySettings struct {
 	CACert string
 	// SkipTLSVerify disables verification of the proxy certificate. Testing only.
 	SkipTLSVerify bool
+}
+
+// Copy creates a deep copy of APIProxySettings.
+func (p *APIProxySettings) Copy() *APIProxySettings {
+	if p == nil {
+		return nil
+	}
+
+	copy := *p
+
+	return &copy
 }
 
 // Copy creates a deep copy of the OidcConfig.
@@ -753,6 +772,10 @@ func (c *Context) UpstreamURL() (*url.URL, error) {
 // settings from the --oidc-api-proxy flags, kubeconfig contexts from the
 // api-proxy keys of their oidc auth-provider config.
 func (c *Context) APIProxy() (*APIProxySettings, error) {
+	if c.TrustedDynamicAPIProxy != nil {
+		return c.TrustedDynamicAPIProxy, nil
+	}
+
 	if c.OidcConf != nil {
 		return c.OidcConf.APIProxy, nil
 	}

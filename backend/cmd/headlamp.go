@@ -1979,6 +1979,9 @@ func (c *HeadlampConfig) portForwardRequestHandler(w http.ResponseWriter, r *htt
 
 				return
 			}
+
+			key = applySharedStatelessConnection(
+				mux.Vars(r)["clusterName"], supplied, ownerID, kContext)
 		}
 
 		kContext.OwnerID = ownerID
@@ -2039,6 +2042,12 @@ func (c *HeadlampConfig) getContextWithWebSocketFallback(
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") &&
 		contextKey != clusterName &&
 		errors.Is(err, cache.ErrNotFound) {
+		if explicit, _ := r.Context().Value(
+			explicitWebSocketCapabilityKey{},
+		).(bool); explicit {
+			return contextKey, nil, err
+		}
+
 		kContext, fallbackErr := c.KubeConfigStore.GetContext(clusterName)
 		if fallbackErr == nil {
 			if c.UseInCluster && kContext.Source == kubeconfig.DynamicCluster && !kContext.Internal {
