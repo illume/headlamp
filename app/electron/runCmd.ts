@@ -26,7 +26,7 @@ import i18n from './i18next.config';
 import {
   defaultPluginsDir,
   defaultUserPluginsDir,
-  PREPARED_PLUGIN_SCRIPTS_PATH,
+  preparedPluginScriptsPath,
   preparePluginExecutable,
   preparePluginScript,
   removePreparedPluginExecutable,
@@ -1236,7 +1236,7 @@ export function runScript() {
   const baseDir = path.resolve(defaultPluginsDir());
   const userPluginsDir = path.resolve(defaultUserPluginsDir());
   const staticPluginsDir = path.resolve(path.join(process.resourcesPath, '.plugins'));
-  const preparedScriptsDir = path.resolve(PREPARED_PLUGIN_SCRIPTS_PATH);
+  const preparedScriptsDir = path.resolve(preparedPluginScriptsPath());
   const scriptPath = path.resolve(process.argv[1]);
 
   const isWithin = (root: string) => {
