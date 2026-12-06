@@ -132,7 +132,7 @@ func TestPortForwardStoredUploadsRespectCredentialProvenance(t *testing.T) {
 
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, upload)
-			require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+			prepareStoredUpload(t, config, response, data, test.inCluster && !test.caFile && !test.embedded)
 
 			for _, reload := range []bool{false, true} {
 				if reload {
@@ -180,6 +180,30 @@ func TestPortForwardStoredUploadsRespectCredentialProvenance(t *testing.T) {
 			}
 		})
 	}
+}
+
+func prepareStoredUpload(
+	t *testing.T, config *HeadlampConfig, response *httptest.ResponseRecorder, data []byte, rejected bool,
+) {
+	t.Helper()
+
+	if !rejected {
+		require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+		return
+	}
+
+	require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+
+	_, err := config.KubeConfigStore.GetContext("shared")
+	require.Error(t, err)
+
+	configPath := filepath.Join(config.KubeConfigDir, "config")
+	_, err = os.Stat(configPath)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	// Exercise isolation for an upload persisted before this restriction.
+	require.NoError(t, os.WriteFile(configPath, data, 0o600))
+	loadDynamicClusters(config, configPath, nil)
 }
 
 //nolint:funlen // Verifies local credential methods and backend-token rejection through the desktop routes.
