@@ -1632,7 +1632,13 @@ function lint(packageFolder, fix) {
       return 1;
     }
   }
-  const script = `eslint --cache -c package.json --max-warnings 0 --rule no-console:error --rule no-debugger:error --rule @typescript-eslint/no-explicit-any:error --rule prefer-arrow-callback:error --ext .js,.ts,.tsx src/${
+  const policyConfig = path.resolve(__dirname, '..', 'config', 'eslint-policy.js');
+  const policyScript = `eslint --cache -c ${policyConfig} --resolve-plugins-relative-to ${path.resolve(
+    __dirname,
+    '..'
+  )} --max-warnings 0 --ext .js,.jsx,.ts,.tsx src/${fix ? ' --fix' : ''}`;
+  if (runScriptOnPackages(packageFolder, 'policy lint', policyScript, {})) return 1;
+  const script = `eslint --cache -c package.json --max-warnings 0 --ext .js,.ts,.tsx src/${
     fix ? ' --fix' : ''
   }`;
   return runScriptOnPackages(packageFolder, 'lint', script, {});

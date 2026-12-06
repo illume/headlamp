@@ -35,7 +35,6 @@ const sourceRoots = [
 
 const exceptions = {
   'eslint-disable-policy': new Set(),
-  'typescript-any-type': new Set(),
   'debug-output': new Set(),
   'filename-path-convention': new Set(),
   'todo-fixme': new Set(),
@@ -114,40 +113,17 @@ function checkLines(file, lines) {
   const findings = [];
   const isTypeScript = /\.(?:ts|tsx)$/.test(file);
   const isSource = sourceRoots.some(root => file.startsWith(root)) && sourceExtensions.test(file);
-  const isTest = /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file);
 
   for (const { number, text } of lines) {
     const location = `${file}:${number}`;
     if (
       isSource &&
-      isTypeScript &&
-      !exception('typescript-any-type', file) &&
-      (/(?:^|[:<,(]\s*)any(?:\s*[,;)>=\[]|$)/.test(text) || /\bas\s+(?:any|unknown)\b/.test(text))
-    ) {
-      findings.push(`${location}: explicit any/unsafe type assertion; use a narrow type`);
-    }
-    if (
-      isSource &&
       !exception('debug-output', file) &&
-      !isTest &&
-      file !== 'plugins/headlamp-plugin/bin/headlamp-plugin.js' &&
-      (/\bconsole\.(?:debug|dir|info|log|trace|warn|error)\s*\(/.test(text) ||
-        /\bdebugger\s*;/.test(text) ||
-        /\b(?:fmt|log)\.Print(?:f|ln)?\s*\(/.test(text))
+      file.endsWith('.go') &&
+      /\b(?:fmt|log)\.Print(?:f|ln)?\s*\(/.test(text)
     ) {
-      findings.push(`${location}: remove debug output or use the approved logger for this package`);
+      findings.push(`${location}: remove Go debug output or use the approved logger`);
     }
-    if (
-      isSource &&
-      /\.(?:js|jsx|ts|tsx)$/.test(file) &&
-      /\b(?:map|filter|reduce|forEach|some|every|find|then|catch|setTimeout|setInterval)\s*\(\s*function\s*\(/.test(
-        text
-      ) &&
-      !/\bthis\b/.test(text)
-    )
-      findings.push(`${location}: prefer an arrow function for callbacks that do not use this`);
-    if (isSource && /\.[jt]s$/.test(file) && /<[A-Z][A-Za-z0-9.]*(?:\s|\/?>)/.test(text))
-      findings.push(`${location}: files containing JSX must use a .jsx or .tsx extension`);
     if (
       isSource &&
       !exception('todo-fixme', file) &&
@@ -227,6 +203,61 @@ function runSpelling(files) {
   return [output || 'Spell check failed'];
 }
 
+function runEslint(files, addedLinesByFile, newFiles, all) {
+  const relevant = files.filter(
+    file =>
+      sourceRoots.some(root => file.startsWith(root)) && /\.(?:js|jsx|ts|tsx)$/.test(file)
+  );
+  if (relevant.length === 0) return [];
+  const pluginRoot = path.join(process.cwd(), 'plugins/headlamp-plugin');
+  const eslint = path.join(
+    pluginRoot,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'eslint.cmd' : 'eslint'
+  );
+  const config = path.join(pluginRoot, 'config', 'eslint-policy.js');
+  const result = spawnSync(
+    eslint,
+    [
+      '--no-ignore',
+      '--config',
+      config,
+      '--resolve-plugins-relative-to',
+      pluginRoot,
+      '--format',
+      'json',
+      ...relevant,
+    ],
+    { cwd: process.cwd(), encoding: 'utf8' }
+  );
+  if (result.error)
+    return [`Unable to run ESLint policy checks: ${result.error.message}. Run npm ci in plugins/headlamp-plugin.`];
+  let reports;
+  try {
+    reports = JSON.parse(result.stdout || '[]');
+  } catch {
+    return [`ESLint policy checks failed:\n${result.stderr || result.stdout}`];
+  }
+  const findings = [];
+  for (const report of reports) {
+    const file = path.relative(process.cwd(), report.filePath).split(path.sep).join('/');
+    const changedLines = addedLinesByFile.get(file) || new Set();
+    for (const message of report.messages) {
+      if (
+        all ||
+        changedLines.has(message.line) ||
+        (newFiles.has(file) && message.ruleId?.startsWith('check-file/'))
+      ) {
+        findings.push(
+          `${file}:${message.line}:${message.column}: ${message.message} (${message.ruleId || 'parse'})`
+        );
+      }
+    }
+  }
+  return findings;
+}
+
 function check(options = {}) {
   const files = options.all
     ? trackedFiles()
@@ -242,6 +273,7 @@ function check(options = {}) {
     return result.status !== 0;
   };
   const findings = [];
+  const addedLinesByFile = new Map();
   for (const file of files) {
     const lines = options.lineProvider
       ? options.lineProvider(file)
@@ -251,10 +283,12 @@ function check(options = {}) {
           .split('\n')
           .map((text, index) => ({ number: index + 1, text }))
       : addedLines(file, options.base);
+    addedLinesByFile.set(file, new Set(lines.map(line => line.number)));
     findings.push(...checkLines(file, lines));
     if (newFiles.has(file) || options.checkFilenames)
       findings.push(...checkFilename(file, isNewDirectory));
   }
+  findings.push(...runEslint(files, addedLinesByFile, newFiles, options.all));
   if (!options.skipSpelling) findings.push(...runSpelling(files));
   return [...new Set(findings)];
 }
@@ -274,4 +308,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { check, checkFilename, checkLines, parseArgs };
+module.exports = { check, checkFilename, checkLines, parseArgs, runEslint };

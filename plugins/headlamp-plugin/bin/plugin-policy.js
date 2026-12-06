@@ -129,15 +129,8 @@ function validateSourcePolicy(folder) {
         const relative = path.relative(folder, filename);
         for (const [index, line] of fs.readFileSync(filename, 'utf8').split('\n').entries()) {
           const location = `${relative}:${index + 1}`;
-          if (/\bconsole\.(?:debug|dir|info|log|trace|warn|error)\s*\(/.test(line))
-            errors.push(`${location}: remove console output or use Headlamp logging`);
-          if (/\bdebugger\s*;/.test(line)) errors.push(`${location}: remove debugger`);
-          if (/\bas\s+(?:any|unknown)\b|(?:^|[:<,(]\s*)any(?:\s*[,;)>=\[]|$)/.test(line))
-            errors.push(`${location}: replace explicit any and unsafe casts with a narrow type`);
-          if (/(?:eslint-disable(?!-next-line|-line)|@ts-ignore)/.test(line))
-            errors.push(`${location}: broad lint and TypeScript suppressions are not allowed`);
           if (
-            /eslint-disable-(?:next-line|line)|@ts-expect-error/.test(line) &&
+            /eslint-disable-(?:next-line|line)|@ts-(?:expect-error|ignore)/.test(line) &&
             (!/--\s+[^]*Issue:/.test(line) ||
               !/https:\/\/github\.com\/(?:kubernetes-sigs|illume)\/headlamp\/issues\/\d+/.test(
                 line

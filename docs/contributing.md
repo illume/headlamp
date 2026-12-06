@@ -84,6 +84,10 @@ The policies are:
 - New JSX components use PascalCase files, hooks use `useThing.tsx`, tests use
   `<subject>.test.ts(x)`, and newly created directories use lower kebab-case.
 - TODO and FIXME comments must link to a Headlamp GitHub issue.
+- ESLint enforces `no-console`, `no-debugger`, explicit `any`, type assertions,
+  arrow callbacks, JSX extensions, and test-file names. The shared plugin policy
+  is used by `headlamp-plugin` consumers as well as the repository changed-line
+  check.
 - Lint and TypeScript suppressions must target one line, state a reason, and
   end with `Issue: https://github.com/kubernetes-sigs/headlamp/issues/<number>`.
   Broad `eslint-disable` and `@ts-ignore` directives are not accepted.

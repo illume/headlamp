@@ -52,6 +52,9 @@ jobs:
       - name: Install policy dependencies
         run: npm ci
 
+      - name: Install shared ESLint policy dependencies
+        run: npm ci --prefix plugins/headlamp-plugin
+
       - name: Test policy checks
         run: npm run ci:policies:test
 

@@ -16,10 +16,12 @@ validates locales, safe `extraDist` mappings, and unique absolute routes. If a
 package contains `artifacthub` metadata, its title, repository, author, URL and
 version must be consistent with the package.
 
-`headlamp-plugin lint` also applies the shared no-debug-output, no-explicit-any,
-arrow-callback, and narrow-suppression policies. This keeps the checks inherited
-by plugins in other repositories that use this package, rather than requiring
-duplicated rules in each plugin.
+`headlamp-plugin lint` applies the shared ESLint policy for debug output,
+explicit `any`, type assertions, arrow callbacks, JSX extensions, test-file
+names, and lint suppressions. New plugins extend the same policy through
+`@kinvolk/headlamp-plugin/config/eslint-policy`; the CLI also runs it for
+existing plugins, so repositories using `headlamp-plugin` inherit the checks
+without duplicating rules.
 
 ## Commands
 

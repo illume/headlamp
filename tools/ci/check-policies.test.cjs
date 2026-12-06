@@ -15,8 +15,9 @@
  */
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { test } = require('node:test');
-const { checkFilename, checkLines } = require('./check-policies.cjs');
+const { checkFilename, checkLines, runEslint } = require('./check-policies.cjs');
 
 test('policy checks accept typed code, linked tasks, narrow suppressions and exclusions', () => {
   assert.deepEqual(
@@ -39,23 +40,17 @@ test('policy checks accept typed code, linked tasks, narrow suppressions and exc
   );
 });
 
-test('policy checks reject unsafe types, debug output, unlinked tasks and broad suppressions', () => {
+test('policy checks reject Go debug output, unlinked tasks and invalid suppressions', () => {
   const findings = checkLines('frontend/src/components/example/Widget.tsx', [
-    { number: 1, text: 'const value = input as any;' },
-    { number: 2, text: 'console.log(value);' },
-    { number: 3, text: '// FIXME: revisit later' },
-    { number: 4, text: '/* eslint-disable no-console */' },
-    { number: 5, text: 'values.map(function (value) { return value; });' },
+    { number: 1, text: '// FIXME: revisit later' },
+    { number: 2, text: '/* eslint-disable no-console */' },
   ]);
-  assert.equal(findings.length, 5);
-});
-
-test('extension policy flags JSX in a TypeScript-only file', () => {
+  assert.equal(findings.length, 2);
   assert.match(
-    checkLines('frontend/src/components/Widget.ts', [
-      { number: 1, text: 'const result = <Widget />;' },
+    checkLines('backend/pkg/example/example.go', [
+      { number: 1, text: 'fmt.Println("debug")' },
     ])[0],
-    /\.tsx extension/
+    /Go debug output/
   );
 });
 
@@ -68,4 +63,19 @@ test('filename policy checks components, tests, extensions and directories', () 
     /<subject>\.test/
   );
   assert.deepEqual(checkFilename('tools/ci/check-policies.cjs'), []);
+});
+
+test('ESLint policy enforces JS and TypeScript rules on newly added lines only', t => {
+  const file = 'plugins/headlamp-plugin/src/policy-fixture.tsx';
+  fs.mkdirSync('plugins/headlamp-plugin/src', { recursive: true });
+  fs.writeFileSync(file, 'export const unsafe: any = 1;\n');
+  t.after(() => fs.rmSync(file, { force: true }));
+  const result = runEslint(
+    [file],
+    new Map([[file, new Set([1])]]),
+    new Set(),
+    false
+  );
+  assert.ok(result.some(finding => finding.includes('@typescript-eslint/no-explicit-any')));
+  assert.deepEqual(runEslint([], new Map(), new Set(), false), []);
 });

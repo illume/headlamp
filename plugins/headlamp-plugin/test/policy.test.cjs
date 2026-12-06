@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { ESLint } = require('eslint');
 const { validatePluginManifest, validateSourcePolicy } = require('../bin/plugin-policy');
 
 function fixture(t, manifest = {}) {
@@ -77,7 +78,7 @@ test('plugin manifest validation requires compatible SDK metadata and a useful R
   assert.ok(errors.some(error => error.includes('README.md')));
 });
 
-test('plugin source policy accepts justified narrow suppressions and rejects debug code and broad rules', t => {
+test('plugin suppression policy accepts justified narrow suppressions and requires issue links', t => {
   const folder = fixture(t);
   const source = path.join(folder, 'src/index.tsx');
   fs.writeFileSync(
@@ -85,8 +86,31 @@ test('plugin source policy accepts justified narrow suppressions and rejects deb
     '// eslint-disable-next-line no-unused-vars -- Issue: https://github.com/kubernetes-sigs/headlamp/issues/181\nexport {};\n'
   );
   assert.deepEqual(validateSourcePolicy(folder), []);
-  fs.writeFileSync(source, 'console.log("debug");\n/* eslint-disable */\n// @ts-ignore\n');
-  assert.equal(validateSourcePolicy(folder).length, 3);
-  fs.writeFileSync(source, 'const value = source as unknown as Result;\n');
-  assert.match(validateSourcePolicy(folder)[0], /unsafe casts/);
+  fs.writeFileSync(source, '/* eslint-disable no-console */\n// @ts-ignore\n');
+  assert.equal(validateSourcePolicy(folder).length, 1);
+});
+
+test('shared ESLint policy rejects debug output, any, casts, callbacks and spec filenames', async () => {
+  const eslint = new ESLint({
+    useEslintrc: false,
+    overrideConfigFile: path.join(__dirname, '../config/eslint-policy.js'),
+    resolvePluginsRelativeTo: path.join(__dirname, '..'),
+  });
+  const invalid = await eslint.lintText(
+    'const value: any = input as unknown; values.map(function (item) { console.log(item); return item; }); debugger;',
+    { filePath: path.join(__dirname, '../src/Thing.spec.tsx') }
+  );
+  const rules = invalid[0].messages.map(message => message.ruleId);
+  assert.ok(rules.includes('no-console'));
+  assert.ok(rules.includes('no-debugger'));
+  assert.ok(rules.includes('@typescript-eslint/no-explicit-any'));
+  assert.ok(rules.includes('@typescript-eslint/consistent-type-assertions'));
+  assert.ok(rules.includes('prefer-arrow-callback'));
+  assert.ok(rules.includes('check-file/filename-blocklist'));
+
+  const valid = await eslint.lintText(
+    'export const values = [1, 2].map(item => item);',
+    { filePath: path.join(__dirname, '../src/Thing.tsx') }
+  );
+  assert.deepEqual(valid[0].messages, []);
 });

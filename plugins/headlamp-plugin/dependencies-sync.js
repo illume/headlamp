@@ -48,6 +48,8 @@ const dependenciesFrontDoesNotHave = new Set([
   '@headlamp-k8s/pluginctl',
   'path-browserify',
   'process',
+  'eslint-plugin-check-file',
+  'eslint-plugin-eslint-comments',
 ]);
 
 // Dependencies from frontend/package.json that aren't wanted by headlamp-plugin.
