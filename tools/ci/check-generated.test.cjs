@@ -27,10 +27,7 @@ test('generated-file checks select only the affected workspace generators', () =
     selectGenerators(['app/electron/main.ts']).map(item => item.name),
     ['app translations']
   );
-  assert.deepEqual(
-    selectGenerators(['frontend/src/styles.css', 'docs/contributing.md']),
-    []
-  );
+  assert.deepEqual(selectGenerators(['frontend/src/styles.css', 'docs/contributing.md']), []);
 });
 
 test('generated-file checks run both workspaces for shared changes', () => {

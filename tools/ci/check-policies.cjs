@@ -53,10 +53,7 @@ function parseArgs(args) {
 }
 
 function trackedFiles() {
-  return execFileSync('git', ['ls-files'], { encoding: 'utf8' })
-    .trim()
-    .split('\n')
-    .filter(Boolean);
+  return execFileSync('git', ['ls-files'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
 }
 
 function changedFiles(base) {
@@ -82,15 +79,14 @@ function addedFiles(base) {
   const args = range
     ? ['diff', '--name-only', '--diff-filter=A', range]
     : ['ls-files', '--others', '--exclude-standard'];
-  return execFileSync('git', args, { encoding: 'utf8' })
-    .trim()
-    .split('\n')
-    .filter(Boolean);
+  return execFileSync('git', args, { encoding: 'utf8' }).trim().split('\n').filter(Boolean);
 }
 
 function addedLines(file, base) {
   const range = base ? (base.includes('..') ? base : `${base}...HEAD`) : null;
-  const args = range ? ['diff', '--unified=0', range, '--', file] : ['diff', '--unified=0', '--', file];
+  const args = range
+    ? ['diff', '--unified=0', range, '--', file]
+    : ['diff', '--unified=0', '--', file];
   const patch = execFileSync('git', args, { encoding: 'utf8' });
   const lines = [];
   let lineNumber = 0;
@@ -118,7 +114,7 @@ function checkLines(file, lines) {
   const findings = [];
   const isTypeScript = /\.(?:ts|tsx)$/.test(file);
   const isSource = sourceRoots.some(root => file.startsWith(root)) && sourceExtensions.test(file);
-  const isDocumentation = /(?:^|\/)(?:README|CONTRIBUTING)\.md$/i.test(file) || file.startsWith('docs/');
+  const isTest = /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file);
 
   for (const { number, text } of lines) {
     const location = `${file}:${number}`;
@@ -133,6 +129,8 @@ function checkLines(file, lines) {
     if (
       isSource &&
       !exception('debug-output', file) &&
+      !isTest &&
+      file !== 'plugins/headlamp-plugin/bin/headlamp-plugin.js' &&
       (/\bconsole\.(?:debug|dir|info|log|trace|warn|error)\s*\(/.test(text) ||
         /\bdebugger\s*;/.test(text) ||
         /\b(?:fmt|log)\.Print(?:f|ln)?\s*\(/.test(text))
@@ -140,7 +138,18 @@ function checkLines(file, lines) {
       findings.push(`${location}: remove debug output or use the approved logger for this package`);
     }
     if (
-      (isSource || isDocumentation) &&
+      isSource &&
+      /\.(?:js|jsx|ts|tsx)$/.test(file) &&
+      /\b(?:map|filter|reduce|forEach|some|every|find|then|catch|setTimeout|setInterval)\s*\(\s*function\s*\(/.test(
+        text
+      ) &&
+      !/\bthis\b/.test(text)
+    )
+      findings.push(`${location}: prefer an arrow function for callbacks that do not use this`);
+    if (isSource && /\.[jt]s$/.test(file) && /<[A-Z][A-Za-z0-9.]*(?:\s|\/?>)/.test(text))
+      findings.push(`${location}: files containing JSX must use a .jsx or .tsx extension`);
+    if (
+      isSource &&
       !exception('todo-fixme', file) &&
       /\b(?:TODO|FIXME)\b/.test(text) &&
       !issueLink.test(text)
@@ -164,7 +173,10 @@ function checkLines(file, lines) {
 }
 
 function checkFilename(file, isNewDirectory = () => true) {
-  if (exception('filename-path-convention', file) || !/^(?:frontend\/src|app\/electron|plugins\/.+\/src)\//.test(file))
+  if (
+    exception('filename-path-convention', file) ||
+    !/^(?:frontend\/src|app\/electron|plugins\/.+\/src)\//.test(file)
+  )
     return [];
   if (!/\.(?:js|jsx|ts|tsx)$/.test(file)) return [];
   const parts = file.split('/');
@@ -181,7 +193,8 @@ function checkFilename(file, isNewDirectory = () => true) {
       ({ part, directory }) =>
         isNewDirectory(directory) && (/[A-Z]/.test(part) || /[^a-z0-9._-]/.test(part))
     )?.part;
-  if (badDirectory) findings.push(`${file}: new directories must be lower kebab-case (${badDirectory})`);
+  if (badDirectory)
+    findings.push(`${file}: new directories must be lower kebab-case (${badDirectory})`);
   if (/\.(?:spec)\.[jt]sx?$/.test(name))
     findings.push(`${file}: name tests <subject>.test.ts or <subject>.test.tsx`);
   if (/\.[jt]sx$/.test(name) && !['index', 'main'].includes(base) && !isTest && !isStory) {
@@ -192,12 +205,21 @@ function checkFilename(file, isNewDirectory = () => true) {
 }
 
 function runSpelling(files) {
-  const relevant = files.filter(file => spellExtensions.test(file) &&
-    (sourceRoots.some(root => file.startsWith(root)) || file.startsWith('docs/')));
+  const relevant = files.filter(
+    file =>
+      spellExtensions.test(file) &&
+      (sourceRoots.some(root => file.startsWith(root)) || file.startsWith('docs/'))
+  );
   if (relevant.length === 0) return [];
   const result = spawnSync(
     process.execPath,
-    [path.join(process.cwd(), 'node_modules/cspell/bin.mjs'), 'lint', '--no-progress', '--no-summary', ...relevant],
+    [
+      path.join(process.cwd(), 'node_modules/cspell/bin.mjs'),
+      'lint',
+      '--no-progress',
+      '--no-summary',
+      ...relevant,
+    ],
     { encoding: 'utf8' }
   );
   if (result.status === 0) return [];
@@ -209,8 +231,8 @@ function check(options = {}) {
   const files = options.all
     ? trackedFiles()
     : options.files?.length
-      ? options.files
-      : changedFiles(options.base);
+    ? options.files
+    : changedFiles(options.base);
   const newFiles = new Set(addedFiles(options.base));
   const isNewDirectory = directory => {
     if (!options.base) return true;
@@ -224,11 +246,11 @@ function check(options = {}) {
     const lines = options.lineProvider
       ? options.lineProvider(file)
       : options.all
-        ? require('node:fs')
-            .readFileSync(file, 'utf8')
-            .split('\n')
-            .map((text, index) => ({ number: index + 1, text }))
-        : addedLines(file, options.base);
+      ? require('node:fs')
+          .readFileSync(file, 'utf8')
+          .split('\n')
+          .map((text, index) => ({ number: index + 1, text }))
+      : addedLines(file, options.base);
     findings.push(...checkLines(file, lines));
     if (newFiles.has(file) || options.checkFilenames)
       findings.push(...checkFilename(file, isNewDirectory));

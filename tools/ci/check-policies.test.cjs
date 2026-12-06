@@ -33,7 +33,10 @@ test('policy checks accept typed code, linked tasks, narrow suppressions and exc
     ]),
     []
   );
-  assert.deepEqual(checkLines('docs/policy.md', [{ number: 1, text: 'TODO list #123' }]).length, 1);
+  assert.equal(
+    checkLines('backend/example.go', [{ number: 1, text: '// TODO list #123' }]).length,
+    1
+  );
 });
 
 test('policy checks reject unsafe types, debug output, unlinked tasks and broad suppressions', () => {
@@ -42,17 +45,24 @@ test('policy checks reject unsafe types, debug output, unlinked tasks and broad 
     { number: 2, text: 'console.log(value);' },
     { number: 3, text: '// FIXME: revisit later' },
     { number: 4, text: '/* eslint-disable no-console */' },
+    { number: 5, text: 'values.map(function (value) { return value; });' },
   ]);
-  assert.equal(findings.length, 4);
+  assert.equal(findings.length, 5);
+});
+
+test('extension policy flags JSX in a TypeScript-only file', () => {
+  assert.match(
+    checkLines('frontend/src/components/Widget.ts', [
+      { number: 1, text: 'const result = <Widget />;' },
+    ])[0],
+    /\.tsx extension/
+  );
 });
 
 test('filename policy checks components, tests, extensions and directories', () => {
   assert.deepEqual(checkFilename('plugins/example/src/widgets/ClusterWidget.tsx'), []);
   assert.deepEqual(checkFilename('plugins/example/src/widgets/useCluster.tsx'), []);
-  assert.equal(
-    checkFilename('plugins/example/src/BadDirectory/clusterWidget.tsx').length,
-    2
-  );
+  assert.equal(checkFilename('plugins/example/src/BadDirectory/clusterWidget.tsx').length, 2);
   assert.match(
     checkFilename('plugins/example/src/widgets/ClusterWidget.spec.tsx')[0],
     /<subject>\.test/

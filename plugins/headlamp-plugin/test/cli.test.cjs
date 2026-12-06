@@ -53,7 +53,10 @@ function plugin(folder = '.', extra = {}) {
     version: '1.0.0',
     description: 'A test plugin',
     scripts: {},
-    devDependencies: { '@headlamp-k8s/eslint-config': 'old', '@kinvolk/headlamp-plugin': 'old' },
+    devDependencies: {
+      '@headlamp-k8s/eslint-config': '0.6.0',
+      '@kinvolk/headlamp-plugin': '^0.15.0',
+    },
     ...extra,
   });
   fs.writeFileSync(path.join(folder, 'README.md'), '# A test plugin\n');

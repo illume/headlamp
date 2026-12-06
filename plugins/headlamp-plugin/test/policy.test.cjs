@@ -67,6 +67,16 @@ test('plugin manifest validation reports malformed metadata, paths, routes and A
   assert.ok(errors.some(error => error.includes('artifacthub.url')));
 });
 
+test('plugin manifest validation requires compatible SDK metadata and a useful README', t => {
+  const folder = fixture(t, {
+    devDependencies: { '@kinvolk/headlamp-plugin': 'latest' },
+  });
+  fs.writeFileSync(path.join(folder, 'README.md'), 'No title\n');
+  const errors = validatePluginManifest(folder);
+  assert.ok(errors.some(error => error.includes('valid version range')));
+  assert.ok(errors.some(error => error.includes('README.md')));
+});
+
 test('plugin source policy accepts justified narrow suppressions and rejects debug code and broad rules', t => {
   const folder = fixture(t);
   const source = path.join(folder, 'src/index.tsx');

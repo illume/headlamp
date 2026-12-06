@@ -49,10 +49,7 @@ function selectGenerators(files) {
 }
 
 function run(base, runner = spawnSync) {
-  const files = changedFiles(base)
-    .trim()
-    .split('\n')
-    .filter(Boolean);
+  const files = changedFiles(base).trim().split('\n').filter(Boolean);
   const selected = selectGenerators(files);
   const before = execFileSync('git', ['diff', '--name-only'], { encoding: 'utf8' }).trim();
   for (const generator of selected) {
@@ -76,7 +73,11 @@ function run(base, runner = spawnSync) {
 if (require.main === module) {
   try {
     const selected = run(parseArgs(process.argv.slice(2)));
-    console.log(selected.length ? `Generated files are current: ${selected.join(', ')}` : 'No generators apply.');
+    console.log(
+      selected.length
+        ? `Generated files are current: ${selected.join(', ')}`
+        : 'No generators apply.'
+    );
   } catch (error) {
     console.error(`Generated-file check failed: ${error.message}`);
     process.exitCode = 1;

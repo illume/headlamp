@@ -17,14 +17,19 @@
     "Headlamp",
     "Kinvolk",
     "Kubernetes",
+    "LOCALAPPDATA",
     "Minikube",
     "Rspack",
     "Storybook",
     "TypeScript",
     "Vitest",
     "Vite",
+    "codemod",
     "kubeconfig",
     "kubeconfigs",
-    "headlamp"
+    "headlamp",
+    "noinstall",
+    "pluginctl",
+    "triaging"
   ]
 }

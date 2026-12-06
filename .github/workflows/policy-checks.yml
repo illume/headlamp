@@ -3,22 +3,34 @@ name: Repository policy checks
 on:
   pull_request:
     paths:
-      - "frontend/**"
-      - "backend/**"
-      - "app/**"
-      - "plugins/**"
-      - "docs/**"
-      - "tools/ci/**"
-      - "eslint-config/**"
-      - "cspell.json"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/policy-checks.yml"
+      - 'frontend/**'
+      - 'backend/**'
+      - 'app/**'
+      - 'plugins/**'
+      - 'docs/**'
+      - 'tools/ci/**'
+      - 'eslint-config/**'
+      - 'cspell.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/policy-checks.yml'
   push:
     branches:
       - main
       - rc-*
       - testing-rc-*
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'app/**'
+      - 'plugins/**'
+      - 'docs/**'
+      - 'tools/ci/**'
+      - 'eslint-config/**'
+      - 'cspell.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/policy-checks.yml'
 
 permissions:
   contents: read
@@ -39,6 +51,9 @@ jobs:
 
       - name: Install policy dependencies
         run: npm ci
+
+      - name: Test policy checks
+        run: npm run ci:policies:test
 
       - name: Check changed source and documentation
         env:

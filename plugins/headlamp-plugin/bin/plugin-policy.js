@@ -31,48 +31,50 @@ function validatePluginManifest(folder) {
   const errors = [];
   if (!manifest.name || !validateName(manifest.name).validForNewPackages)
     errors.push('package.json: "name" must be a valid npm package name');
-  if (!semver.valid(manifest.version))
-    errors.push('package.json: "version" must be valid semver');
+  if (!semver.valid(manifest.version)) errors.push('package.json: "version" must be valid semver');
   if (typeof manifest.description !== 'string' || !manifest.description.trim())
     errors.push('package.json: "description" is required and must not be empty');
-  if (
-    !manifest.dependencies?.['@kinvolk/headlamp-plugin'] &&
-    !manifest.devDependencies?.['@kinvolk/headlamp-plugin']
-  )
+  const sdkVersion =
+    manifest.dependencies?.['@kinvolk/headlamp-plugin'] ||
+    manifest.devDependencies?.['@kinvolk/headlamp-plugin'];
+  if (!sdkVersion)
     errors.push('package.json: declare a compatible @kinvolk/headlamp-plugin dependency');
+  else if (!semver.validRange(sdkVersion) && !/^(?:file|link|workspace):/.test(sdkVersion))
+    errors.push(
+      'package.json: "@kinvolk/headlamp-plugin" must declare a valid version range or local link'
+    );
 
   const readme = path.join(folder, 'README.md');
-  if (!fs.existsSync(readme) || !fs.readFileSync(readme, 'utf8').trim())
-    errors.push('README.md: required for plugin name, installation and usage metadata');
+  if (!fs.existsSync(readme) || !/^#\s+\S/m.test(fs.readFileSync(readme, 'utf8')))
+    errors.push('README.md: require a title and plugin installation and usage metadata');
 
   if (manifest.engines?.headlamp && !semver.validRange(manifest.engines.headlamp))
     errors.push('package.json: "engines.headlamp" must be a valid semver range');
 
   if (manifest.headlamp !== undefined && (!manifest.headlamp || Array.isArray(manifest.headlamp)))
     errors.push('package.json: "headlamp" must be an object');
-  const headlamp = manifest.headlamp && typeof manifest.headlamp === 'object' ? manifest.headlamp : {};
+  const headlamp =
+    manifest.headlamp && typeof manifest.headlamp === 'object' ? manifest.headlamp : {};
   if (
     headlamp.i18n !== undefined &&
     (!Array.isArray(headlamp.i18n) ||
-      headlamp.i18n.some(locale => typeof locale !== 'string' || !/^[a-z]{2}(?:-[A-Z]{2})?$/.test(locale)))
+      headlamp.i18n.some(
+        locale => typeof locale !== 'string' || !/^[a-z]{2}(?:-[A-Z]{2})?$/.test(locale)
+      ))
   )
     errors.push('package.json: "headlamp.i18n" must contain BCP-47 locale names');
   if (headlamp.extraDist !== undefined) {
-    const paths =
-      Array.isArray(headlamp.extraDist)
-        ? headlamp.extraDist
-        : headlamp.extraDist && typeof headlamp.extraDist === 'object'
-          ? Object.entries(headlamp.extraDist).flat()
-          : [];
+    const paths = Array.isArray(headlamp.extraDist)
+      ? headlamp.extraDist
+      : headlamp.extraDist && typeof headlamp.extraDist === 'object'
+      ? Object.entries(headlamp.extraDist).flat()
+      : [];
     if (
       (!Array.isArray(headlamp.extraDist) &&
-        (!headlamp.extraDist ||
-          typeof headlamp.extraDist !== 'object')) ||
+        (!headlamp.extraDist || typeof headlamp.extraDist !== 'object')) ||
       paths.some(
         item =>
-          typeof item !== 'string' ||
-          path.isAbsolute(item) ||
-          item.split(/[\\/]/).includes('..')
+          typeof item !== 'string' || path.isAbsolute(item) || item.split(/[\\/]/).includes('..')
       )
     )
       errors.push('package.json: "headlamp.extraDist" must contain safe relative paths');
@@ -98,7 +100,9 @@ function validatePluginManifest(folder) {
     else {
       for (const field of ['title', 'url', 'repoName', 'author', 'version']) {
         if (typeof metadata[field] !== 'string' || !metadata[field].trim())
-          errors.push(`package.json: "artifacthub.${field}" is required when ArtifactHub metadata is present`);
+          errors.push(
+            `package.json: "artifacthub.${field}" is required when ArtifactHub metadata is present`
+          );
       }
       if (
         typeof metadata.url === 'string' &&
@@ -135,7 +139,9 @@ function validateSourcePolicy(folder) {
           if (
             /eslint-disable-(?:next-line|line)|@ts-expect-error/.test(line) &&
             (!/--\s+[^]*Issue:/.test(line) ||
-              !/https:\/\/github\.com\/(?:kubernetes-sigs|illume)\/headlamp\/issues\/\d+/.test(line))
+              !/https:\/\/github\.com\/(?:kubernetes-sigs|illume)\/headlamp\/issues\/\d+/.test(
+                line
+              ))
           )
             errors.push(`${location}: suppression must include "Issue: <Headlamp issue URL>"`);
         }

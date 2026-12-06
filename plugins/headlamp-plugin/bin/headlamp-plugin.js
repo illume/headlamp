@@ -422,7 +422,12 @@ function extract(pluginPackagesPath, outputPlugins, logSteps = true) {
       );
     });
 
-    folders.forEach(folder => {
+    for (const folder of folders) {
+      const manifestErrors = validatePluginManifest(path.join(pluginPackagesPath, folder.name));
+      if (manifestErrors.length) {
+        console.error(`Invalid plugin manifest in "${folder.name}":\n${manifestErrors.join('\n')}`);
+        return false;
+      }
       const distPath = path.join(pluginPackagesPath, folder.name, 'dist');
       const plugName = path.join(outputPlugins, folder.name);
 
@@ -444,7 +449,7 @@ function extract(pluginPackagesPath, outputPlugins, logSteps = true) {
       const outputPackageJson = path.join(plugName, 'package.json');
       console.log(`Copying "${inputPackageJson}" to "${outputPackageJson}".`);
       fs.copyFileSync(inputPackageJson, outputPackageJson);
-    });
+    }
     return folders.length !== 0;
   }
 
@@ -1615,11 +1620,11 @@ function lint(packageFolder, fix) {
   const packages = fs.existsSync(path.join(packageFolder, 'package.json'))
     ? [packageFolder]
     : fs.existsSync(packageFolder)
-      ? fs
-          .readdirSync(packageFolder, { withFileTypes: true })
-          .filter(entry => fs.existsSync(path.join(packageFolder, entry.name, 'package.json')))
-          .map(entry => path.join(packageFolder, entry.name))
-      : [];
+    ? fs
+        .readdirSync(packageFolder, { withFileTypes: true })
+        .filter(entry => fs.existsSync(path.join(packageFolder, entry.name, 'package.json')))
+        .map(entry => path.join(packageFolder, entry.name))
+    : [];
   for (const packageDirectory of packages) {
     const errors = validateSourcePolicy(packageDirectory);
     if (errors.length) {

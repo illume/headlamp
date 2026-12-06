@@ -221,13 +221,6 @@
           "message": "Wrap password inputs in <PasswordForm> (components/common/PasswordForm) so browser password managers do not attach to unrelated inputs."
         }
       ],
-      "prefer-arrow-callback": [
-        "warn",
-        {
-          "allowNamedFunctions": true,
-          "allowUnboundThis": true
-        }
-      ],
       "license-header": "error"
     }
   },
