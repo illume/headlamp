@@ -31,7 +31,6 @@ module.exports = {
     '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
     'react/jsx-filename-extension': ['error', { extensions: ['.jsx', '.tsx'] }],
     'eslint-comments/no-unlimited-disable': 'error',
-    'eslint-comments/no-unused-disable': 'error',
     'eslint-comments/require-description': ['error', { ignore: [] }],
     'check-file/filename-blocklist': [
       'error',

@@ -86,8 +86,11 @@ test('plugin suppression policy accepts justified narrow suppressions and requir
     '// eslint-disable-next-line no-unused-vars -- Issue: https://github.com/kubernetes-sigs/headlamp/issues/181\nexport {};\n'
   );
   assert.deepEqual(validateSourcePolicy(folder), []);
-  fs.writeFileSync(source, '/* eslint-disable no-console */\n// @ts-ignore\n');
-  assert.equal(validateSourcePolicy(folder).length, 1);
+  fs.writeFileSync(
+    source,
+    '/* eslint-disable no-console */\n// @ts-ignore -- Issue: https://github.com/kubernetes-sigs/headlamp/issues/181\n'
+  );
+  assert.match(validateSourcePolicy(folder)[0], /@ts-ignore is not allowed/);
 });
 
 test('shared ESLint policy rejects debug output, any, casts, callbacks and spec filenames', async () => {

@@ -129,8 +129,10 @@ function validateSourcePolicy(folder) {
         const relative = path.relative(folder, filename);
         for (const [index, line] of fs.readFileSync(filename, 'utf8').split('\n').entries()) {
           const location = `${relative}:${index + 1}`;
+          if (/@ts-ignore\b/.test(line))
+            errors.push(`${location}: @ts-ignore is not allowed; use a justified @ts-expect-error`);
           if (
-            /eslint-disable-(?:next-line|line)|@ts-(?:expect-error|ignore)/.test(line) &&
+            /eslint-disable-(?:next-line|line)|@ts-expect-error/.test(line) &&
             (!/--\s+[^]*Issue:/.test(line) ||
               !/https:\/\/github\.com\/(?:kubernetes-sigs|illume)\/headlamp\/issues\/\d+/.test(
                 line

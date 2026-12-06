@@ -203,7 +203,7 @@ function runSpelling(files) {
   return [output || 'Spell check failed'];
 }
 
-function runEslint(files, addedLinesByFile, newFiles, all) {
+function runEslint(files, addedLinesByFile, newFiles, all, runner = spawnSync) {
   const relevant = files.filter(
     file => sourceRoots.some(root => file.startsWith(root)) && /\.(?:js|jsx|ts|tsx)$/.test(file)
   );
@@ -216,7 +216,7 @@ function runEslint(files, addedLinesByFile, newFiles, all) {
     process.platform === 'win32' ? 'eslint.cmd' : 'eslint'
   );
   const config = path.join(pluginRoot, 'config', 'eslint-policy.js');
-  const result = spawnSync(
+  const result = runner(
     eslint,
     [
       '--no-ignore',
@@ -235,6 +235,8 @@ function runEslint(files, addedLinesByFile, newFiles, all) {
     return [
       `Unable to run ESLint policy checks: ${result.error.message}. Run npm ci in plugins/headlamp-plugin.`,
     ];
+  if (result.status !== 0 && result.status !== 1)
+    return [`ESLint policy checks failed to run:\n${result.stderr || result.stdout}`];
   let reports;
   try {
     reports = JSON.parse(result.stdout || '[]');

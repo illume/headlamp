@@ -62,6 +62,8 @@ These steps ensure your code is functional, well-typed, and formatted consistent
 
 Run the deterministic repository checks for changed files with:
 
+- Install the shared policy tooling once with
+  `npm ci && npm ci --prefix plugins/headlamp-plugin`.
 - `npm run ci:policies` - Check source copy, names, suppressions, debug output,
   linked work markers, types, and spelling.
 - `npm run ci:policies:test` - Run focused tests for the policy rules.

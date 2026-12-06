@@ -70,4 +70,12 @@ test('ESLint policy enforces JS and TypeScript rules on newly added lines only',
   const result = runEslint([file], new Map([[file, new Set([1])]]), new Set(), false);
   assert.ok(result.some(finding => finding.includes('@typescript-eslint/no-explicit-any')));
   assert.deepEqual(runEslint([], new Map(), new Set(), false), []);
+  assert.match(
+    runEslint([file], new Map(), new Set(), false, () => ({
+      status: 2,
+      stdout: '',
+      stderr: 'invalid ESLint config',
+    }))[0],
+    /invalid ESLint config/
+  );
 });
