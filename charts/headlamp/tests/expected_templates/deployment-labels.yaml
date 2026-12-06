@@ -62,6 +62,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     bar: baz
     foo: 'bar'
+  annotations:
+    headlamp.dev/cluster-role-binding-managed: "false"
 spec:
   replicas: 1
   selector:
