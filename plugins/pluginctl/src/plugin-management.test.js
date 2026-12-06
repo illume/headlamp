@@ -260,36 +260,34 @@ describe('shared pluginctl behavior', () => {
 
   test('lists plugins from the default user-plugins directory', () => {
     const root = tmp.dirSync({ unsafeCleanup: true });
-    const environment = [
-      'HOME',
-      'XDG_DATA_HOME',
-      'XDG_CONFIG_HOME',
-      'APPDATA',
-      'LOCALAPPDATA',
-    ];
-    const originalEnvironment = Object.fromEntries(
-      environment.map(name => [name, process.env[name]])
-    );
     try {
-      for (const name of environment) process.env[name] = root.name;
-      const pluginDir = path.join(pluginManagement.defaultUserPluginsDir(), 'example-plugin');
-      fs.mkdirSync(pluginDir, { recursive: true });
-      fs.writeFileSync(path.join(pluginDir, 'main.js'), '// plugin');
-      fs.writeFileSync(
-        path.join(pluginDir, 'package.json'),
-        JSON.stringify({
-          name: 'example-plugin',
-          artifacthub: {},
-          isManagedByHeadlampPlugin: true,
-        })
-      );
+      jest.doMock('env-paths', () => () => ({
+        data: root.name,
+        config: root.name,
+      }));
+      jest.isolateModules(() => {
+        const isolatedPluginManagement = require('../dist/src/plugin-management');
+        const pluginDir = path.join(
+          isolatedPluginManagement.defaultUserPluginsDir(),
+          'example-plugin'
+        );
+        fs.mkdirSync(pluginDir, { recursive: true });
+        fs.writeFileSync(path.join(pluginDir, 'main.js'), '// plugin');
+        fs.writeFileSync(
+          path.join(pluginDir, 'package.json'),
+          JSON.stringify({
+            name: 'example-plugin',
+            artifacthub: {},
+            isManagedByHeadlampPlugin: true,
+          })
+        );
 
-      expect(PluginManager.list().map(plugin => plugin.folderName)).toEqual(['example-plugin']);
+        expect(
+          isolatedPluginManagement.PluginManager.list().map(plugin => plugin.folderName)
+        ).toEqual(['example-plugin']);
+      });
     } finally {
-      for (const name of environment) {
-        if (originalEnvironment[name] === undefined) delete process.env[name];
-        else process.env[name] = originalEnvironment[name];
-      }
+      jest.dontMock('env-paths');
       root.removeCallback();
     }
   });
