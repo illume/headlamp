@@ -23,7 +23,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeBase64 } from '../helpers/base64';
 import { ApiError } from '../lib/k8s/api/v2/ApiError';
 import { clusterFetch } from '../lib/k8s/api/v2/fetch';
-import { IDENTITY_RESET_EVENT, resetAccessibleNamespaces } from '../lib/queryClient';
+import { resetAccessibleNamespaces } from '../lib/queryClient';
 import configReducer, { setConfig } from '../redux/configSlice';
 import adminSettingsReducer, { setAdminSettings, setClusterSettings } from './adminSettingsSlice';
 import {
@@ -216,7 +216,8 @@ describe('fetchAllClusterSettings', () => {
       customStore.dispatch(setConfig({ clusters: { prod: {} as any } }));
       customStore.dispatch(setClusterSettings({ prod: { private: true } }));
       const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-      client.setQueryData(['cluster-defined-settings', sources, ['prod']], {
+      const initialRevision = customStore.getState().adminSettings.clusterSettingsRevision;
+      client.setQueryData(['cluster-defined-settings', sources, ['prod'], initialRevision], {
         settings: { prod: { private: true } },
         completeClusters: ['prod'],
       });
@@ -236,12 +237,13 @@ describe('fetchAllClusterSettings', () => {
         })
       );
 
+      const fetchCountBeforeReset = vi.mocked(clusterFetch).mock.calls.length;
       resetAccessibleNamespaces('prod');
 
       await waitFor(() => expect(customStore.getState().adminSettings.clusterSettings).toEqual({}));
-      expect(
-        client.getQueryState(['cluster-defined-settings', sources, ['prod']])?.fetchStatus
-      ).toBe('fetching');
+      await waitFor(() =>
+        expect(vi.mocked(clusterFetch).mock.calls.length).toBeGreaterThan(fetchCountBeforeReset)
+      );
 
       resolveNext({
         json: async () => ({
@@ -269,10 +271,8 @@ describe('fetchAllClusterSettings', () => {
       renderHook(() => useClusterDefinedSettings(), { wrapper });
 
       act(() => {
-        window.dispatchEvent(
-          new CustomEvent(IDENTITY_RESET_EVENT, { detail: { cluster: 'prod' } })
-        );
-        window.dispatchEvent(new CustomEvent(IDENTITY_RESET_EVENT, { detail: { cluster: 'dev' } }));
+        resetAccessibleNamespaces('prod');
+        resetAccessibleNamespaces('dev');
       });
 
       expect(customStore.getState().adminSettings.clusterSettings).toEqual({});
@@ -361,7 +361,12 @@ describe('fetchAllClusterSettings', () => {
 
       await act(async () => {
         await client.refetchQueries({
-          queryKey: ['cluster-defined-settings', sources, ['prod']],
+          queryKey: [
+            'cluster-defined-settings',
+            sources,
+            ['prod'],
+            customStore.getState().adminSettings.clusterSettingsRevision,
+          ],
           exact: true,
         });
       });
