@@ -258,11 +258,21 @@ describe('shared pluginctl behavior', () => {
     root.removeCallback();
   });
 
-  test('lists plugins from the specified user-plugins directory', () => {
+  test('lists plugins from the default user-plugins directory', () => {
     const root = tmp.dirSync({ unsafeCleanup: true });
+    const environment = [
+      'HOME',
+      'XDG_DATA_HOME',
+      'XDG_CONFIG_HOME',
+      'APPDATA',
+      'LOCALAPPDATA',
+    ];
+    const originalEnvironment = Object.fromEntries(
+      environment.map(name => [name, process.env[name]])
+    );
     try {
-      const pluginsDir = path.join(root.name, 'user-plugins');
-      const pluginDir = path.join(pluginsDir, 'example-plugin');
+      for (const name of environment) process.env[name] = root.name;
+      const pluginDir = path.join(pluginManagement.defaultUserPluginsDir(), 'example-plugin');
       fs.mkdirSync(pluginDir, { recursive: true });
       fs.writeFileSync(path.join(pluginDir, 'main.js'), '// plugin');
       fs.writeFileSync(
@@ -274,10 +284,12 @@ describe('shared pluginctl behavior', () => {
         })
       );
 
-      expect(PluginManager.list(pluginsDir).map(plugin => plugin.folderName)).toEqual([
-        'example-plugin',
-      ]);
+      expect(PluginManager.list().map(plugin => plugin.folderName)).toEqual(['example-plugin']);
     } finally {
+      for (const name of environment) {
+        if (originalEnvironment[name] === undefined) delete process.env[name];
+        else process.env[name] = originalEnvironment[name];
+      }
       root.removeCallback();
     }
   });
