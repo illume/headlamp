@@ -226,6 +226,33 @@
 {{-   fail "Cluster discovery requires the OIDC client ID and issuer URL; set config.oidc (or OIDC / HEADLAMP_CONFIG_OIDC env vars / externalSecret)" }}
 {{- end }}
 
+{{- $clusterRoleBindingCreate := .Values.clusterRoleBinding.create -}}
+{{- $clusterRoleBindingManaged := false -}}
+{{- if kindIs "bool" $clusterRoleBindingCreate -}}
+  {{- $clusterRoleBindingManaged = $clusterRoleBindingCreate -}}
+{{- else if .Release.IsUpgrade -}}
+  {{- $previouslyManaged := true -}}
+  {{- $deployment := lookup "apps/v1" "Deployment" (include "headlamp.namespace" .) (include "headlamp.fullname" .) -}}
+  {{- if not (empty $deployment) -}}
+    {{- $deploymentAnnotations := default (dict) $deployment.metadata.annotations -}}
+    {{- if hasKey $deploymentAnnotations "headlamp.dev/cluster-role-binding-managed" -}}
+      {{- $previouslyManaged = eq (get $deploymentAnnotations "headlamp.dev/cluster-role-binding-managed") "true" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $previouslyManaged -}}
+    {{- $clusterRoleBindingName := printf "%s-admin" (include "headlamp.fullname" .) -}}
+    {{- $clusterRoleBinding := lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $clusterRoleBindingName -}}
+    {{- if not (empty $clusterRoleBinding) -}}
+      {{- $clusterRoleBindingAnnotations := default (dict) $clusterRoleBinding.metadata.annotations -}}
+      {{- $clusterRoleBindingManaged = and
+            (eq (get $clusterRoleBindingAnnotations "meta.helm.sh/release-name") .Release.Name)
+            (eq (get $clusterRoleBindingAnnotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $deploymentAnnotations := deepCopy (default (dict) .Values.deploymentAnnotations) -}}
+{{- $_ := set $deploymentAnnotations "headlamp.dev/cluster-role-binding-managed" (ternary "true" "false" $clusterRoleBindingManaged) }}
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -236,7 +263,7 @@ metadata:
     {{- with .Values.deploymentLabels }}
       {{- tpl (toYaml .) $ | nindent 4 }}
     {{- end }}
-  {{- with .Values.deploymentAnnotations }}
+  {{- with $deploymentAnnotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}

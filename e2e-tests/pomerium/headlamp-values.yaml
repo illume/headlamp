@@ -7,6 +7,7 @@ config:
     - -proxy-auth-email-header=X-Pomerium-Claim-Email
 
 clusterRoleBinding:
+  create: true
   clusterRoleName: view
 
 ingress:
