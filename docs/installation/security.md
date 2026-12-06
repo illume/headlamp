@@ -29,6 +29,85 @@ Headlamp has two primary deployment models with different trust boundaries:
   cluster, plugin, Helm, or proxy routes could be reached by other local users
   or processes. See [Backend token protection](../development/backend.md#backend-token-protection).
 
+## Optional in-cluster backend token protection
+
+The Helm chart does not enable backend-token proxy mode. Operators can enable
+the mode in a custom deployment after arranging a trusted same-pod proxy.
+Headlamp then runs its protected backend on loopback and the public gateway on
+the configured `-port`. The gateway overwrites client-supplied backend-token
+headers and forwards HTTP and WebSocket requests.
+
+The gateway injects the generated token only for connections whose source is
+loopback. Configure the authenticating proxy or sidecar to connect to Headlamp
+through `127.0.0.1`; direct Service traffic receives no internal credential and
+is rejected by the protected listener. Normal user authentication and
+Kubernetes RBAC remain separate controls. Restrict network access to the public
+listener and do not expose the protected loopback port.
+
+The browser and public frontend assets never receive this secret. The in-process
+gateway removes all client-supplied `X-HEADLAMP_BACKEND-TOKEN` values and
+private backend-token WebSocket protocols before injecting its own credentials.
+Keep the Service and pod network restricted to traffic admitted by the
+authenticating proxy; this token protection is not a replacement for those
+controls.
+
+Headlamp generates the in-cluster token from 32 cryptographically random bytes
+at process startup. The token exists only in memory inside the Headlamp process:
+it is never written to a Kubernetes Secret, environment, frontend asset,
+bootstrap response, log, or authentication error. Each replica generates its
+own value because its trusted gateway and protected listener are co-located;
+the Service can route a request to any replica, and that replica injects the
+matching value into its own loopback listener.
+
+Headlamp rotates the process-local value automatically every 24 hours. It
+retains the previous value for a one-minute grace period so a request already
+forwarded by the gateway cannot fail during rotation, then rejects the previous
+value. A process restart also produces an entirely new token. No chart or
+operator task is required.
+
+In in-cluster mode, cluster-management operations require a separately
+authenticated Kubernetes user and an allowed `SelfSubjectAccessReview` for the
+`update` verb on the synthetic `headlamp.k8s.io/cluster-management` resource.
+Grant this permission only to identities that are trusted to change shared
+Headlamp cluster configuration. Browser calls use cluster-scoped aliases so the
+existing HttpOnly user cookie is selected without making it site-wide.
+The gateway-injected backend token only proves that traffic crossed the trusted
+gateway; it is not user identity. Keep the Service/Ingress restricted to
+intended clients and preserve normal per-user Kubernetes authentication.
+User-submitted dynamic kubeconfigs cannot configure exec or auth-provider
+credential plugins, or references to backend-local token, client certificate,
+or private key files.
+
+This restriction applies to both persistent uploads and stateless kubeconfigs.
+Upgrading breaks user-submitted kubeconfigs that rely on these local credential
+sources; replace them with supported embedded credentials or per-user
+bearer/OIDC authentication. Protect embedded credentials as secrets.
+Operator-provided server-side kubeconfigs are not subject to this upload
+restriction.
+
+Protection covers backend API routes, including configuration, cluster API and
+service proxying, Helm, port-forwarding, WebSockets, cluster management, and
+authentication-management endpoints, plus plugin deletion. Root/static assets,
+plugin listing and assets, metrics, and OIDC login/callback routes remain
+available without this header. The chart's default health probe uses the public
+root route, so it does not need the backend token.
+
+Custom in-cluster deployments that do not enable `-backend-token-proxy` retain
+the existing behavior when `HEADLAMP_BACKEND_TOKEN` is unset, subject to the
+kubeconfig restriction above. Desktop keeps its existing per-launch token flow.
+
+### Operation without the Helm chart
+
+The backend does not require Helm, a Secret, or any operator-managed token for
+the opt-in gateway. A custom Deployment can enable `-backend-token-proxy` and
+Headlamp generates and rotates the private credential itself while keeping the
+protected listener on loopback.
+
+An explicitly configured `HEADLAMP_BACKEND_TOKEN` is retained for desktop and
+custom compatibility; it is not rotated by Headlamp. In direct token mode, an
+external proxy must strip client-supplied values and inject the configured
+token.
+
 ## Authentication and RBAC
 
 - **Per-user credentials:** Headlamp relies on Kubernetes
