@@ -219,6 +219,53 @@ func TestClusterManagementRejectsOperatorOwnedContext(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, response.Code)
 }
 
+func TestClusterManagementRenameCannotSpoofStatelessContext(t *testing.T) {
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "in-cluster-gateway-token")
+
+	originalAuthenticator := authenticateClusterManagementUser
+	t.Cleanup(func() { authenticateClusterManagementUser = originalAuthenticator })
+
+	authenticateClusterManagementUser = func(_ *HeadlampConfig, _ *http.Request, _ string) error {
+		return nil
+	}
+
+	store := kubeconfig.NewContextStore()
+	require.NoError(t, store.AddContext(&kubeconfig.Context{
+		Name: "operator", Source: kubeconfig.KubeConfig,
+		Cluster:               &api.Cluster{Server: "https://operator.invalid"},
+		KubeConfigPath:        "operator-kubeconfig",
+		KubeConfigContextName: "operator",
+		ClusterID:             "operator-kubeconfig+operator",
+	}))
+
+	cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+		HeadlampCFG: &headlampconfig.HeadlampCFG{
+			UseInCluster: true, BackendTokenProxy: true, EnableDynamicClusters: true,
+			AllowKubeconfigChanges: false, KubeConfigStore: store,
+		},
+		Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
+	}}
+
+	router := mux.NewRouter()
+	router.Handle("/cluster/{name}", cfg.clusterManagementHandler(
+		http.HandlerFunc(cfg.renameCluster),
+	)).Methods(http.MethodPut)
+
+	request, err := makeJSONReq(http.MethodPut, "/cluster/operator", RenameClusterRequest{
+		NewClusterName: "renamed",
+		Source:         kubeConfigSource,
+	})
+	require.NoError(t, err)
+	request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", "in-cluster-gateway-token")
+	request.Header.Set("Authorization", "Bearer "+"valid-user-token")
+	request.Header.Set("X-HEADLAMP-USER-ID", "attacker")
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.Equal(t, http.StatusForbidden, response.Code)
+	require.Equal(t, "cluster is managed by Headlamp configuration\n", response.Body.String())
+}
+
 func TestClusterManagementCookieUsesClusterScopedRoute(t *testing.T) {
 	t.Setenv("HEADLAMP_BACKEND_TOKEN", "in-cluster-gateway-token")
 

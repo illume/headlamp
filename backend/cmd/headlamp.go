@@ -3761,6 +3761,13 @@ func (c *HeadlampConfig) renameCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if c.UseInCluster && c.operatorOwnedClusterContext(clusterName) {
+		err := errors.New("cluster is managed by Headlamp configuration")
+		c.handleError(w, ctx, span, err, err.Error(), http.StatusForbidden)
+
+		return
+	}
+
 	if err := c.handleClusterRename(w, r, clusterName, reqBody, ctx, span); err != nil {
 		return // Error already handled inside handleClusterRename
 	}

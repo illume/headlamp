@@ -207,12 +207,17 @@ func (c *HeadlampConfig) operatorOwnedClusterManagementRequest(r *http.Request) 
 	}
 
 	pathTemplate, _ := mux.CurrentRoute(r).GetPathTemplate()
-	if r.Method == http.MethodPut &&
-		!strings.HasSuffix(pathTemplate, "/tags") &&
-		r.Header.Get("X-HEADLAMP-USER-ID") != "" {
+	if r.Method == http.MethodPut && !strings.HasSuffix(pathTemplate, "/tags") {
+		// Stateless renames are authorized separately after the request body
+		// proves that the per-browser context, rather than the named shared
+		// context, is the mutation target.
 		return false
 	}
 
+	return c.operatorOwnedClusterContext(name)
+}
+
+func (c *HeadlampConfig) operatorOwnedClusterContext(name string) bool {
 	context, err := c.KubeConfigStore.GetContext(name)
 	if err != nil {
 		return false

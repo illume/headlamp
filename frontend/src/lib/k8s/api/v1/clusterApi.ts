@@ -31,6 +31,22 @@ import type { ClusterRequest } from './clusterRequests';
 import { clusterRequest, post, request } from './clusterRequests';
 import { JSON_HEADERS } from './constants';
 
+function managementCluster(explicitCluster?: string): string {
+  if (explicitCluster) {
+    return explicitCluster;
+  }
+
+  const selectedCluster = getCluster();
+  if (selectedCluster) {
+    return selectedCluster;
+  }
+
+  const config = store.getState().config;
+  return (
+    Object.keys(config.clusters ?? {})[0] ?? Object.keys(config.statelessClusters ?? {})[0] ?? ''
+  );
+}
+
 /**
  * Test authentication for the given cluster.
  * Will throw an error if the user is not authenticated.
@@ -162,6 +178,7 @@ export async function setCluster(clusterReq: ClusterRequest) {
     '/cluster',
     {
       method: 'POST',
+      cluster: managementCluster(),
       body: JSON.stringify(clusterReq),
       headers: {
         ...headers,
@@ -220,7 +237,11 @@ export async function deleteCluster(
   const headers = addBackstageAuthHeaders(JSON_HEADERS);
   return request(
     deleteURL,
-    { method: 'DELETE', headers: { ...headers, ...getHeadlampAPIHeaders() } },
+    {
+      method: 'DELETE',
+      cluster: managementCluster(cluster),
+      headers: { ...headers, ...getHeadlampAPIHeaders() },
+    },
     false,
     true
   );
@@ -300,6 +321,7 @@ export async function renameCluster(
     renameURL,
     {
       method: 'PUT',
+      cluster: managementCluster(cluster),
       headers: {
         ...headers,
         ...getHeadlampAPIHeaders(),
@@ -326,6 +348,7 @@ export async function updateClusterTags(
       `/cluster/${encodeURIComponent(cluster)}/tags`,
       {
         method: 'PUT',
+        cluster: managementCluster(cluster),
         headers: { ...addBackstageAuthHeaders(JSON_HEADERS), ...getHeadlampAPIHeaders() },
         body: JSON.stringify({ tags, clusterID, server, authType }),
       },
