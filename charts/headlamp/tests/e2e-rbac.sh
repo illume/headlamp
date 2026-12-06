@@ -35,6 +35,7 @@ assert_binding_absent() {
 assert_cannot_get_secrets() {
   local result
   if result="$(kubectl auth can-i get secrets \
+    --namespace="${NAMESPACE}" \
     --as="system:serviceaccount:${NAMESPACE}:${service_account}")"; then
     :
   fi
@@ -211,6 +212,7 @@ helm upgrade "${RELEASE}" "${CHART_DIR}" \
   "headlamp-scoped-reader:${service_account}:${NAMESPACE}" ]]
 
 kubectl auth can-i get pods \
+  --namespace="${NAMESPACE}" \
   --as="system:serviceaccount:${NAMESPACE}:${service_account}" \
   --quiet
 assert_cannot_get_secrets
