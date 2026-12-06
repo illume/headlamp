@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,7 +57,8 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 
 	t.Cleanup(func() { newUserClient = originalNewUserClient })
 
-	newUserClient = func(_ *kubeconfig.Context, token string, _ float64) (kubernetes.Interface, error) {
+	newUserClient = func(context *kubeconfig.Context, token string, _ float64) (kubernetes.Interface, error) {
+		require.Equal(t, "https://trusted.invalid", context.Cluster.Server)
 		client := fake.NewClientset()
 		reactor := func(action k8stesting.Action) (bool, runtime.Object, error) {
 			review := action.(k8stesting.CreateAction).GetObject().(*authenticationv1.SelfSubjectReview)
@@ -81,7 +83,12 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 			EnableDynamicClusters: true, KubeConfigStore: store,
 		},
 		Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
+	}, clusterManagementContext: &kubeconfig.Context{
+		Name: "main", Source: kubeconfig.InCluster, Cluster: &api.Cluster{Server: "https://trusted.invalid"},
 	}}
+	require.NoError(t, store.AddContext(&kubeconfig.Context{
+		Name: "main", Source: kubeconfig.DynamicCluster, Cluster: &api.Cluster{Server: "https://untrusted.invalid"},
+	}))
 	handler := cfg.clusterManagementHandler(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 
@@ -117,6 +124,79 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			require.Equal(t, test.want, response.Code)
+		})
+	}
+
+	require.NoError(t, store.RemoveContext("main"))
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/cluster", nil)
+	request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", "in-cluster-gateway-token")
+	request.Header.Set("Authorization", "Bearer "+"valid-user-token")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	require.Equal(t, http.StatusNoContent, response.Code)
+}
+
+//nolint:funlen // Exercises every forbidden credential type against persisted and in-memory state.
+func TestInClusterUploadRejectsUnreferencedCredentialOverride(t *testing.T) {
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "")
+
+	for _, tc := range []struct {
+		name string
+		info *api.AuthInfo
+	}{
+		{"exec", &api.AuthInfo{Exec: &api.ExecConfig{Command: "plugin"}}},
+		{"auth-provider", &api.AuthInfo{AuthProvider: &api.AuthProviderConfig{Name: "oidc"}}},
+		{"token-file", &api.AuthInfo{TokenFile: "/token"}},
+		{"client-certificate", &api.AuthInfo{ClientCertificate: "/cert"}},
+		{"client-key", &api.AuthInfo{ClientKey: "/key"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			existing := api.Config{
+				Clusters:  map[string]*api.Cluster{"existing": {Server: "https://existing.invalid"}},
+				AuthInfos: map[string]*api.AuthInfo{"existing-user": {Token: "original"}},
+				Contexts:  map[string]*api.Context{"existing": {Cluster: "existing", AuthInfo: "existing-user"}},
+			}
+			path := filepath.Join(dir, "config")
+			require.NoError(t, clientcmd.WriteToFile(existing, path))
+			before, err := os.ReadFile(path)
+			require.NoError(t, err)
+
+			upload := api.Config{
+				Clusters: map[string]*api.Cluster{"new": {Server: "https://new.invalid"}},
+				AuthInfos: map[string]*api.AuthInfo{
+					"new-user": {Token: "inline"}, "existing-user": tc.info,
+				},
+				Contexts: map[string]*api.Context{"new": {Cluster: "new", AuthInfo: "new-user"}},
+			}
+			data, err := clientcmd.Write(upload)
+			require.NoError(t, err)
+			encoded := base64.StdEncoding.EncodeToString(data)
+			cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+				HeadlampCFG: &headlampconfig.HeadlampCFG{
+					UseInCluster: true, EnableDynamicClusters: true,
+					KubeConfigStore: kubeconfig.NewContextStore(), KubeConfigDir: dir,
+				},
+				Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
+			}}
+			require.NoError(t, cfg.KubeConfigStore.AddContext(&kubeconfig.Context{
+				Name: "existing", Cluster: existing.Clusters["existing"],
+			}))
+
+			body, err := json.Marshal(ClusterReq{KubeConfig: &encoded})
+			require.NoError(t, err)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/cluster", strings.NewReader(string(body)))
+			response := httptest.NewRecorder()
+			cfg.addCluster(response, request)
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			after, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+			stored, err := cfg.KubeConfigStore.GetContext("existing")
+			require.NoError(t, err)
+			require.Equal(t, "https://existing.invalid", stored.Cluster.Server)
+			_, err = cfg.KubeConfigStore.GetContext("new")
+			require.Error(t, err)
 		})
 	}
 }

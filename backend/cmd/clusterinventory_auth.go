@@ -33,20 +33,7 @@ import (
 var errUserAuthRequired = errors.New("user authentication is required for this OIDC connection")
 
 var authenticateClusterManagementUser = func(c *HeadlampConfig, r *http.Request, token string) error {
-	contexts, err := c.KubeConfigStore.GetContexts()
-	if err != nil {
-		return err
-	}
-
-	var inClusterContext *kubeconfig.Context
-
-	for i := range contexts {
-		if contexts[i].Source == kubeconfig.InCluster {
-			inClusterContext = contexts[i]
-			break
-		}
-	}
-
+	inClusterContext := c.clusterManagementContext
 	if inClusterContext == nil {
 		return errors.New("in-cluster authentication context is unavailable")
 	}

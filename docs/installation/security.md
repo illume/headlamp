@@ -77,6 +77,13 @@ Kubernetes authentication. User-submitted dynamic kubeconfigs cannot configure
 exec or auth-provider credential plugins, or references to backend-local token,
 client certificate, or private key files.
 
+This restriction applies to both persistent uploads and stateless kubeconfigs,
+even when the backend token is unset and the gateway is disabled. Upgrading
+breaks user-submitted kubeconfigs that rely on these local credential sources;
+replace them with supported embedded credentials or per-user bearer/OIDC
+authentication. Protect embedded credentials as secrets. Operator-provided
+server-side kubeconfigs are not subject to this upload restriction.
+
 Protection covers backend API routes, including configuration, cluster API and
 service proxying, Helm, port-forwarding, WebSockets, cluster management, and
 authentication-management endpoints, plus plugin deletion. Root/static assets,
@@ -85,9 +92,10 @@ available without this header. The chart's default health probe uses the public
 root route, so it does not need the backend token.
 
 Custom in-cluster deployments that do not enable the chart gateway retain the
-existing compatibility behavior when `HEADLAMP_BACKEND_TOKEN` is unset. The
-chart-managed in-cluster deployment is protected by default. Desktop keeps its
-existing per-launch token flow.
+existing backend-token check behavior when `HEADLAMP_BACKEND_TOKEN` is unset,
+subject to the kubeconfig restriction above. The chart-managed in-cluster
+deployment is protected by default. Desktop keeps its existing per-launch token
+flow.
 
 ### Operation without the Helm chart
 

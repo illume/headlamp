@@ -89,10 +89,11 @@ const (
 
 type HeadlampConfig struct {
 	*headlampconfig.HeadlampConfig
-	proxyURLMu        sync.Mutex
-	statelessCacheMu  sync.Mutex
-	compiledProxyURLs []glob.Glob
-	oidcStateReader   io.Reader
+	proxyURLMu               sync.Mutex
+	statelessCacheMu         sync.Mutex
+	compiledProxyURLs        []glob.Glob
+	oidcStateReader          io.Reader
+	clusterManagementContext *kubeconfig.Context
 	// activeDrains holds the cache keys of the drains that are running, so that a node is drained
 	// by one goroutine at a time.
 	activeDrains sync.Map
@@ -891,6 +892,7 @@ func setupInClusterContext(config *HeadlampConfig) {
 		return
 	}
 
+	config.clusterManagementContext = inClusterContext.Copy()
 	if err := config.KubeConfigStore.AddContext(inClusterContext); err != nil {
 		logger.Log(logger.LevelError, nil, err, "Failed to add in-cluster context")
 	}
@@ -3295,8 +3297,18 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 
 	setupErrors := c.handleLoadErrors(err, contextLoadErrors)
 	if c.UseInCluster {
-		for i := range contexts {
-			if err := rejectInClusterLocalCredentials(&contexts[i]); err != nil {
+		data, err := base64.StdEncoding.DecodeString(*clusterReq.KubeConfig)
+		if err != nil {
+			return nil, append(setupErrors, err)
+		}
+
+		config, err := clientcmd.Load(data)
+		if err != nil {
+			return nil, append(setupErrors, err)
+		}
+
+		for name, info := range config.AuthInfos {
+			if err := rejectInClusterLocalCredentials(&kubeconfig.Context{Name: name, AuthInfo: info}); err != nil {
 				return nil, append(setupErrors, err)
 			}
 		}
