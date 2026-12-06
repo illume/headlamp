@@ -67,6 +67,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	k8stypes "k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/clientcmd"
@@ -1333,6 +1334,13 @@ func TestInClusterBackendTokenTrustedProxyBoundary(t *testing.T) {
 	const backendToken = "in-cluster-proxy-token"
 	t.Setenv("HEADLAMP_BACKEND_TOKEN", backendToken)
 
+	originalUserValidator := validateInClusterUser
+	t.Cleanup(func() { validateInClusterUser = originalUserValidator })
+	validateInClusterUser = func(_ *HeadlampConfig, _ *http.Request, token string) (kubernetes.Interface, string, error) {
+		require.Equal(t, "valid-user-token", token)
+		return nil, "alice", nil
+	}
+
 	var upstreamHits atomic.Int32
 
 	forwardedBackendToken := make(chan string, 1)
@@ -1395,9 +1403,21 @@ func TestInClusterBackendTokenTrustedProxyBoundary(t *testing.T) {
 	trustedProxy := httptest.NewServer(reverseProxy)
 	t.Cleanup(trustedProxy.Close)
 
+	unauthenticated, err := http.NewRequestWithContext(
+		t.Context(), http.MethodGet, trustedProxy.URL+"/externalproxy", nil)
+	require.NoError(t, err)
+	unauthenticated.Header.Set("proxy-to", upstream.URL)
+
+	unauthenticatedResponse, err := http.DefaultClient.Do(unauthenticated)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = unauthenticatedResponse.Body.Close() })
+	require.Equal(t, http.StatusUnauthorized, unauthenticatedResponse.StatusCode)
+	require.Zero(t, upstreamHits.Load(), "the gateway token must not replace user authentication")
+
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, trustedProxy.URL+"/externalproxy", nil)
 	require.NoError(t, err)
 	request.Header.Set("proxy-to", upstream.URL)
+	request.Header.Set("Authorization", "Bearer "+"valid-user-token")
 
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)

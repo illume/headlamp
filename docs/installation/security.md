@@ -31,10 +31,10 @@ Headlamp has two primary deployment models with different trust boundaries:
 
 ## Default in-cluster backend token protection
 
-The Helm chart enables `HEADLAMP_BACKEND_TOKEN` by default and runs Headlamp
-behind an in-process trusted gateway. The protected backend listens only on
-loopback, while the gateway overwrites client-supplied backend-token headers,
-injects the configured value, and forwards HTTP and WebSocket requests. This is
+The in-cluster backend starts behind an in-process trusted gateway by default,
+including when installed by the Helm chart. The protected backend listens only
+on loopback, while the gateway overwrites client-supplied backend-token headers,
+injects the generated value, and forwards HTTP and WebSocket requests. This is
 defence in depth: after this
 check, Headlamp still authenticates the user and sends the user's credentials
 to Kubernetes, where RBAC authorizes the request. An `Authorization` bearer
@@ -69,20 +69,25 @@ forwarded by the gateway cannot fail during rotation, then rejects the previous
 value. A process restart also produces an entirely new token. No chart or
 operator task is required.
 
-In in-cluster mode, cluster-management operations still require a separately
-authenticated Kubernetes user. The gateway-injected backend token only proves
-that traffic crossed the trusted gateway; it is not user identity. Keep the
-Service/Ingress restricted to intended clients and preserve normal per-user
-Kubernetes authentication. User-submitted dynamic kubeconfigs cannot configure
-exec or auth-provider credential plugins, or references to backend-local token,
-client certificate, or private key files.
+In in-cluster mode, cluster-management operations require a separately
+authenticated Kubernetes user and an allowed `SelfSubjectAccessReview` for the
+`update` verb on the synthetic `headlamp.k8s.io/cluster-management` resource.
+Grant this permission only to identities that are trusted to change shared
+Headlamp cluster configuration. Browser calls use cluster-scoped aliases so the
+existing HttpOnly user cookie is selected without making it site-wide.
+The gateway-injected backend token only proves that traffic crossed the trusted
+gateway; it is not user identity. Keep the Service/Ingress restricted to
+intended clients and preserve normal per-user Kubernetes authentication.
+User-submitted dynamic kubeconfigs cannot configure exec or auth-provider
+credential plugins, or references to backend-local token, client certificate,
+or private key files.
 
-This restriction applies to both persistent uploads and stateless kubeconfigs,
-even when the backend token is unset and the gateway is disabled. Upgrading
-breaks user-submitted kubeconfigs that rely on these local credential sources;
-replace them with supported embedded credentials or per-user bearer/OIDC
-authentication. Protect embedded credentials as secrets. Operator-provided
-server-side kubeconfigs are not subject to this upload restriction.
+This restriction applies to both persistent uploads and stateless kubeconfigs.
+Upgrading breaks user-submitted kubeconfigs that rely on these local credential
+sources; replace them with supported embedded credentials or per-user
+bearer/OIDC authentication. Protect embedded credentials as secrets.
+Operator-provided server-side kubeconfigs are not subject to this upload
+restriction.
 
 Protection covers backend API routes, including configuration, cluster API and
 service proxying, Helm, port-forwarding, WebSockets, cluster management, and
@@ -91,19 +96,16 @@ plugin listing and assets, metrics, and OIDC login/callback routes remain
 available without this header. The chart's default health probe uses the public
 root route, so it does not need the backend token.
 
-Custom in-cluster deployments that do not enable the chart gateway retain the
-existing backend-token check behavior when `HEADLAMP_BACKEND_TOKEN` is unset,
-subject to the kubeconfig restriction above. The chart-managed in-cluster
-deployment is protected by default. Desktop keeps its existing per-launch token
-flow.
+All in-cluster deployments use the same gateway and credential checks.
+Desktop keeps its existing per-launch token flow.
 
 ### Operation without the Helm chart
 
 The backend does not require Helm, a Secret, or any operator-managed token.
-Any in-cluster deployment can enable `-backend-token-proxy`; Headlamp generates
-and rotates the private credential itself and keeps the protected listener on
-loopback. The chart enables that flag by default for convenience, but custom
-Deployments can use the same backend behavior directly.
+In-cluster mode automatically generates and rotates the private credential
+itself and keeps the protected listener on loopback. `-backend-token-proxy`
+remains accepted for explicit configuration, but does not need to be added to
+charts or custom Deployments.
 
 An explicitly configured `HEADLAMP_BACKEND_TOKEN` is retained for desktop and
 custom compatibility; it is not rotated by Headlamp. Leave it unset to use the

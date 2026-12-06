@@ -103,33 +103,44 @@ func RotateGeneratedBackendToken() (string, error) {
 // token for a short grace period so an in-flight proxy request cannot fail.
 func StartGeneratedBackendTokenRotation(ctx context.Context) {
 	ticker := time.NewTicker(backendTokenRotationInterval)
+	go runGeneratedBackendTokenRotation(ctx, ticker.C, ticker.Stop, backendTokenGracePeriod)
+}
 
-	go func() {
-		defer ticker.Stop()
+func runGeneratedBackendTokenRotation(
+	ctx context.Context,
+	rotations <-chan time.Time,
+	stopTicker func(),
+	gracePeriod time.Duration,
+) {
+	defer stopTicker()
+	defer clearPreviousBackendToken()
 
-		for {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-rotations:
+			if _, err := RotateGeneratedBackendToken(); err != nil {
+				continue
+			}
+
+			timer := time.NewTimer(gracePeriod)
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return
-			case <-ticker.C:
-				if _, err := RotateGeneratedBackendToken(); err != nil {
-					continue
-				}
-
-				timer := time.NewTimer(backendTokenGracePeriod)
-				select {
-				case <-ctx.Done():
-					timer.Stop()
-					return
-				case <-timer.C:
-				}
-
-				generatedBackendTokenState.Lock()
-				generatedBackendTokenState.previous = ""
-				generatedBackendTokenState.Unlock()
+			case <-timer.C:
 			}
+
+			clearPreviousBackendToken()
 		}
-	}()
+	}
+}
+
+func clearPreviousBackendToken() {
+	generatedBackendTokenState.Lock()
+	generatedBackendTokenState.previous = ""
+	generatedBackendTokenState.Unlock()
 }
 
 func backendTokenCandidates() []string {

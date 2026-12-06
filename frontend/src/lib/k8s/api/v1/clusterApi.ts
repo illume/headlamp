@@ -169,7 +169,7 @@ export async function setCluster(clusterReq: ClusterRequest) {
       },
     },
     false,
-    false
+    true
   );
 }
 
@@ -222,7 +222,7 @@ export async function deleteCluster(
     deleteURL,
     { method: 'DELETE', headers: { ...headers, ...getHeadlampAPIHeaders() } },
     false,
-    false
+    true
   );
 }
 
@@ -308,7 +308,7 @@ export async function renameCluster(
       body: JSON.stringify({ newClusterName, source, stateless }),
     },
     false,
-    false
+    true
   );
 }
 
@@ -330,7 +330,7 @@ export async function updateClusterTags(
         body: JSON.stringify({ tags, clusterID, server, authType }),
       },
       false,
-      false
+      true
     );
   const currentClusters = store.getState().config.clusters;
   if (getClusterConfigIdentity(currentClusters) !== submittedIdentities) {

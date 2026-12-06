@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/gorilla/mux"
+	"github.com/kubernetes-sigs/headlamp/backend/pkg/auth"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/cache"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/headlampconfig"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/kubeconfig"
@@ -35,6 +36,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	authenticationv1 "k8s.io/api/authentication/v1"
+	authenticationv1beta1 "k8s.io/api/authentication/v1beta1"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -61,18 +64,36 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 
 		client := fake.NewClientset()
 		reactor := func(action k8stesting.Action) (bool, runtime.Object, error) {
-			review := action.(k8stesting.CreateAction).GetObject().(*authenticationv1.SelfSubjectReview)
-			if token == "valid-user-token" {
-				review.Status.UserInfo.Username = "alice"
+			switch review := action.(k8stesting.CreateAction).GetObject().(type) {
+			case *authenticationv1.SelfSubjectReview:
+				if token == "legacy-user-token" {
+					return true, nil, fmt.Errorf("authentication.k8s.io/v1 unavailable")
+				}
+
+				if token == "valid-user-token" || token == "unauthorized-user-token" {
+					review.Status.UserInfo.Username = "alice"
+				}
+				if token == "anonymous-token" {
+					review.Status.UserInfo.Username = "system:anonymous"
+				}
+
+				return true, review, nil
+			case *authenticationv1beta1.SelfSubjectReview:
+				review.Status.UserInfo.Username = "legacy-user"
+
+				return true, review, nil
+			case *authorizationv1.SelfSubjectAccessReview:
+				review.Status.Allowed = token == "valid-user-token" || token == "legacy-user-token"
+
+				return true, review, nil
+			default:
+				t.Fatalf("unexpected review object %T", review)
 			}
 
-			if token == "anonymous-token" {
-				review.Status.UserInfo.Username = "system:anonymous"
-			}
-
-			return true, review, nil
+			return true, nil, nil
 		}
 		client.PrependReactor("create", "selfsubjectreviews", reactor)
+		client.PrependReactor("create", "selfsubjectaccessreviews", reactor)
 
 		return client, nil
 	}
@@ -110,8 +131,16 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 			userToken: "anonymous-token", want: http.StatusUnauthorized,
 		},
 		{
+			name: "authenticated user without RBAC is rejected", backendToken: "in-cluster-gateway-token",
+			userToken: "unauthorized-user-token", want: http.StatusForbidden,
+		},
+		{
 			name: "valid user continues", backendToken: "in-cluster-gateway-token",
 			userToken: "valid-user-token", want: http.StatusNoContent,
+		},
+		{
+			name: "legacy authentication API continues", backendToken: "in-cluster-gateway-token",
+			userToken: "legacy-user-token", want: http.StatusNoContent,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -136,6 +165,51 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, http.StatusNoContent, response.Code)
+}
+
+func TestClusterManagementCookieUsesClusterScopedRoute(t *testing.T) {
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "in-cluster-gateway-token")
+
+	originalAuthenticator := authenticateClusterManagementUser
+	t.Cleanup(func() { authenticateClusterManagementUser = originalAuthenticator })
+
+	authenticateClusterManagementUser = func(_ *HeadlampConfig, request *http.Request, _ string) error {
+		require.Equal(t, "valid-user-token", requestBearerToken(request))
+		return nil
+	}
+
+	store := kubeconfig.NewContextStore()
+	require.NoError(t, store.AddContext(&kubeconfig.Context{
+		Name: "main", Source: kubeconfig.InCluster,
+		Cluster:  &api.Cluster{Server: "https://trusted.invalid"},
+		AuthInfo: &api.AuthInfo{},
+	}))
+	cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+		HeadlampCFG: &headlampconfig.HeadlampCFG{
+			UseInCluster: true, BackendTokenProxy: true, EnableDynamicClusters: true,
+			KubeConfigStore: store, KubeConfigDir: t.TempDir(),
+		},
+		Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
+	}}
+
+	router := mux.NewRouter()
+	cfg.addClusterSetupRoute(router)
+
+	loginResponse := httptest.NewRecorder()
+	loginRequest := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/clusters/main/set-token", nil)
+	require.NoError(t, auth.SetTokenCookie(loginResponse, loginRequest, "main", "valid-user-token", "", 60))
+
+	request, err := makeJSONReq(http.MethodPost, "/clusters/main/cluster", ClusterReq{})
+	require.NoError(t, err)
+	request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", "in-cluster-gateway-token")
+	for _, cookie := range loginResponse.Result().Cookies() {
+		request.AddCookie(cookie)
+	}
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.NotEqual(t, http.StatusUnauthorized, response.Code)
+	require.NotEqual(t, http.StatusForbidden, response.Code)
 }
 
 //nolint:funlen // Exercises every forbidden credential type against persisted and in-memory state.

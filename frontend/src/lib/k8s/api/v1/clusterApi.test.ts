@@ -189,7 +189,7 @@ describe('setCluster', () => {
           headers: expect.objectContaining({ 'X-HEADLAMP_BACKEND-TOKEN': 'backend-token' }),
         }),
         false,
-        false
+        true
       );
     });
   });
@@ -215,7 +215,7 @@ describe('setCluster', () => {
         }),
       }),
       false,
-      false
+      true
     );
   });
 });

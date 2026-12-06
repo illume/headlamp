@@ -108,8 +108,6 @@ spec:
                   name: discovery-settings
           args:
             - "-in-cluster"
-            - "-backend-token-proxy"
-            - "-backend-token-proxy-port=4467"
             - "-in-cluster-context-name=main"
             - "-plugins-dir=/headlamp/plugins"
             - "-session-ttl=86400"

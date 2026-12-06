@@ -1383,7 +1383,9 @@ func createHeadlampHandler(ctx context.Context, config *HeadlampConfig) http.Han
 			return
 		}
 	})
-	r.Handle("/externalproxy", config.authenticatedHandler(externalProxyHandler))
+	r.Handle("/externalproxy", config.inClusterUserHandler(externalProxyHandler))
+	r.Handle("/clusters/{clusterName}/externalproxy",
+		config.authenticatedHandler(config.inClusterUserHandler(externalProxyHandler)))
 
 	// Configuration
 	r.Handle("/config", config.authenticatedHandler(
@@ -2224,7 +2226,7 @@ func StartHeadlampServer(config *HeadlampConfig) {
 // runServer creates the HTTP server, sets up graceful shutdown, starts
 // listening (TLS or plain), and handles the server completion and errors.
 func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
-	if config.BackendTokenProxy {
+	if config.UseInCluster || config.BackendTokenProxy {
 		runBackendTokenProxyServer(config, cancel, handler)
 		return
 	}
@@ -2298,7 +2300,14 @@ func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFun
 		auth.StartGeneratedBackendTokenRotation(rotationContext)
 	}
 
-	internalAddr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", config.BackendTokenProxyPort))
+	internalPort := config.BackendTokenProxyPort
+	if internalPort == config.Port {
+		// The old chart example commonly uses 4467 for the public listener.
+		// Let the OS allocate the private listener in that legacy configuration.
+		internalPort = 0
+	}
+
+	internalAddr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", internalPort))
 
 	internalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", internalAddr)
 	if err != nil {
@@ -2325,6 +2334,7 @@ func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFun
 
 	defer func() { _ = externalListener.Close() }()
 
+	internalAddr = internalListener.Addr().String()
 	target := &url.URL{Scheme: "http", Host: internalAddr}
 	internalServer := &http.Server{
 		Addr:              internalAddr,
@@ -3897,6 +3907,22 @@ func (c *HeadlampConfig) addClusterSetupRoute(r *mux.Router) {
 
 	r.Handle("/cluster/{name}/tags",
 		c.clusterManagementHandler(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
+
+	// Browser credentials are HttpOnly cookies scoped below /clusters/{clusterName}.
+	// The clustered aliases let the normal authentication middleware select that
+	// cookie before shared cluster-management authorization is evaluated.
+	clusterManagement := func(next http.Handler) http.Handler {
+		return c.authenticatedHandler(c.clusterManagementHandler(next))
+	}
+
+	r.Handle("/clusters/{clusterName}/cluster",
+		clusterManagement(http.HandlerFunc(c.addCluster))).Methods("POST")
+	r.Handle("/clusters/{clusterName}/cluster/{name}",
+		clusterManagement(http.HandlerFunc(c.deleteCluster))).Methods("DELETE")
+	r.Handle("/clusters/{clusterName}/cluster/{name}",
+		clusterManagement(http.HandlerFunc(c.renameCluster))).Methods("PUT")
+	r.Handle("/clusters/{clusterName}/cluster/{name}/tags",
+		clusterManagement(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
 }
 
 func (c *HeadlampConfig) drainContextKey(r *http.Request, cluster string) (string, error) {

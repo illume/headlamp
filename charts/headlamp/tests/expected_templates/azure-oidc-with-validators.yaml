@@ -111,8 +111,6 @@ spec:
               value: "https://login.microsoftonline.com/tenant-id/v2.0"
           args:
             - "-in-cluster"
-            - "-backend-token-proxy"
-            - "-backend-token-proxy-port=4467"
             - "-in-cluster-context-name=main"
             - "-plugins-dir=/headlamp/plugins"
             - "-session-ttl=86400"
