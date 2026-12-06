@@ -44,7 +44,7 @@ try {
     require.resolve('jest/bin/jest'),
     '--runInBand',
     '--coverage',
-    '--collectCoverageFrom={index.js,bin/**/*.js,src/**/*.js}',
+    '--collectCoverageFrom={dist/index.js,bin/**/*.js,dist/src/**/*.js}',
     '--collectCoverageFrom=!src/**/*.test.js',
     '--collectCoverageFrom=!src/**/*.e2e.js',
     '--coverageReporters=json',

@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-const pluginManagement = require('./plugin-management.js');
+const pluginManagement = require('../dist/src/plugin-management');
 const tmp = require('tmp');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const PluginManager = pluginManagement.PluginManager;
@@ -187,14 +188,139 @@ describe('normalizeChecksum', () => {
 
   test('rejects values that are not a SHA-256 hex digest', () => {
     expect(() => pluginManagement.normalizeChecksum('sha256:dummy')).toThrow(
-      'Invalid plugin/archive-checksum'
+      'Invalid checksum'
     );
     expect(() => pluginManagement.normalizeChecksum(`sha256:${hex}00`)).toThrow(
-      'Invalid plugin/archive-checksum'
+      'Invalid checksum'
     );
     expect(() => pluginManagement.normalizeChecksum('md5:d41d8cd98f00b204e9800998ecf8427e')).toThrow(
-      'Invalid plugin/archive-checksum'
+      'Invalid checksum'
     );
+  });
+});
+
+describe('shared pluginctl behavior', () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  test('fetches a requested Artifact Hub plugin version', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          name: 'example-plugin',
+          version: '2.0.0',
+          available_versions: [{ version: '2.0.0' }, { version: '1.0.0' }],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          package_id: 'package-id',
+          name: 'example-plugin',
+          display_name: 'Example plugin',
+          version: '1.0.0',
+          repository: {
+            repository_id: 'repository-id',
+            name: 'example-repository',
+            user_alias: 'publisher',
+          },
+          data: {
+            'headlamp/plugin/archive-url':
+              'https://github.com/example/plugin/releases/download/v1/plugin.tar.gz',
+            'headlamp/plugin/archive-checksum': '0'.repeat(64),
+            'headlamp/plugin/version-compat': '>=0.22',
+            'headlamp/plugin/distro-compat': 'desktop',
+          },
+        }),
+      });
+
+    const plugin = await PluginManager.fetchPluginInfo(
+      'https://artifacthub.io/packages/headlamp/example-repository/example-plugin',
+      { pluginVersion: '1.0.0' }
+    );
+
+    expect(global.fetch).toHaveBeenLastCalledWith(
+      'https://artifacthub.io/api/v1/packages/headlamp/example-repository/example-plugin/1.0.0',
+      { redirect: 'follow', follow: 10, signal: null }
+    );
+    expect(plugin).toMatchObject({ version: '1.0.0', packageId: 'package-id' });
+  });
+
+  test('lists no plugins when the configured directory is absent', () => {
+    const root = tmp.dirSync({ unsafeCleanup: true });
+    const folder = path.join(root.name, 'missing-plugins-directory');
+    expect(PluginManager.list(folder)).toEqual([]);
+    root.removeCallback();
+  });
+
+  test('lists plugins from the default user-plugins directory', () => {
+    const root = tmp.dirSync({ unsafeCleanup: true });
+    try {
+      jest.doMock('env-paths', () => () => ({
+        data: root.name,
+        config: root.name,
+      }));
+      jest.isolateModules(() => {
+        const isolatedPluginManagement = require('../dist/src/plugin-management');
+        const pluginDir = path.join(
+          isolatedPluginManagement.defaultUserPluginsDir(),
+          'example-plugin'
+        );
+        fs.mkdirSync(pluginDir, { recursive: true });
+        fs.writeFileSync(path.join(pluginDir, 'main.js'), '// plugin');
+        fs.writeFileSync(
+          path.join(pluginDir, 'package.json'),
+          JSON.stringify({
+            name: 'example-plugin',
+            artifacthub: {},
+            isManagedByHeadlampPlugin: true,
+          })
+        );
+
+        expect(
+          isolatedPluginManagement.PluginManager.list().map(plugin => plugin.folderName)
+        ).toEqual(['example-plugin']);
+      });
+    } finally {
+      jest.dontMock('env-paths');
+      root.removeCallback();
+    }
+  });
+
+  test('updates desktop-owned state path exports when configured', () => {
+    const originalPath = pluginManagement.preparedPluginScriptsPath();
+    const root = tmp.dirSync({ unsafeCleanup: true });
+    try {
+      pluginManagement.setPluginDataPath(root.name);
+      expect(pluginManagement.PREPARED_PLUGIN_SCRIPTS_PATH).toBe(
+        path.join(root.name, 'prepared-plugin-scripts')
+      );
+      expect(pluginManagement.PREPARED_PLUGIN_EXECUTABLES_PATH).toBe(
+        path.join(root.name, 'prepared-plugin-executables')
+      );
+      expect(pluginManagement.PLUGIN_INSTALLATION_RECEIPTS_PATH).toBe(
+        path.join(root.name, 'plugin-installation-receipts.json')
+      );
+    } finally {
+      pluginManagement.setPluginDataPath(path.dirname(originalPath));
+      root.removeCallback();
+    }
+  });
+
+  test('uses the desktop entrypoint without loading bulk management', () => {
+    const multiPluginManagement = require.resolve('../dist/src/multi-plugin-management');
+    const desktopEntrypoint = require.resolve('@headlamp-k8s/pluginctl/plugin-management');
+    delete require.cache[multiPluginManagement];
+    delete require.cache[desktopEntrypoint];
+
+    require('@headlamp-k8s/pluginctl/plugin-management');
+
+    expect(require.cache[multiPluginManagement]).toBeUndefined();
   });
 });
 
@@ -282,6 +408,222 @@ describe('install with an uppercase archive-checksum', () => {
     } finally {
       fs.rmSync(destDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('installation receipts', () => {
+  const crypto = require('crypto');
+  const tar = require('tar');
+  const pluginURL = 'https://artifacthub.io/packages/headlamp/example/plugin';
+  const apiURL = 'https://artifacthub.io/api/v1/packages/headlamp/example/plugin';
+  const packageId = '11111111-1111-4111-8111-111111111111';
+  const repositoryId = '22222222-2222-4222-8222-222222222222';
+  const identity = {
+    repository: 'example',
+    package: 'plugin',
+    packageId,
+    repositoryId,
+  };
+  const originalFetch = global.fetch;
+  let root;
+  let originalDataPath;
+  let receiptFile;
+  let destination;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'pluginctl-receipts-'));
+    originalDataPath = path.dirname(pluginManagement.PLUGIN_INSTALLATION_RECEIPTS_PATH);
+    destination = path.join(root, 'user-plugins');
+    receiptFile = path.join(root, 'app-state', 'plugin-installation-receipts.json');
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    pluginManagement.setInstallationIntegrityEnabled(false);
+    pluginManagement.setPluginDataPath(originalDataPath);
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  async function mockPlugin(version) {
+    const folderName = `archive-${version}`;
+    const folder = path.join(root, folderName);
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'main.js'), `// plugin ${version}`);
+    fs.writeFileSync(
+      path.join(folder, 'package.json'),
+      JSON.stringify({ name: 'plugin', version })
+    );
+    const archivePath = path.join(root, `${folderName}.tar.gz`);
+    await tar.c({ gzip: true, cwd: root, file: archivePath }, [folderName]);
+    const archive = fs.readFileSync(archivePath);
+    const archiveURL = `https://github.com/example/plugin/releases/download/v${version}/plugin.tar.gz`;
+    const checksum = crypto.createHash('sha256').update(archive).digest('hex');
+    global.fetch = jest.fn(async url => {
+      if (url === apiURL) {
+        return new Response(
+          JSON.stringify({
+            package_id: packageId,
+            name: 'plugin',
+            version,
+            repository: { repository_id: repositoryId, name: 'example', user_alias: 'publisher' },
+            data: {
+              'headlamp/plugin/archive-url': archiveURL,
+              'headlamp/plugin/archive-checksum': checksum,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === archiveURL) return new Response(archive, { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+  }
+
+  test('keeps installation receipts disabled by default', async () => {
+    await mockPlugin('1.0.0');
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+
+    await PluginManager.install(pluginURL, destination);
+
+    expect(fs.existsSync(path.join(destination, 'plugin'))).toBe(true);
+    expect(fs.existsSync(receiptFile)).toBe(false);
+  });
+
+  test('records an enabled receipt in the configured app state directory', async () => {
+    await mockPlugin('1.0.0');
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+
+    await PluginManager.install(pluginURL, destination);
+
+    expect(fs.existsSync(receiptFile)).toBe(true);
+    await expect(
+      pluginManagement.verifyPluginInstallationIntegrity(
+        path.join(destination, 'plugin'),
+        identity,
+        receiptFile
+      )
+    ).resolves.toBe(true);
+  });
+
+  test('removes a newly installed bundle when writing its receipt fails', async () => {
+    await mockPlugin('1.0.0');
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+    const renameSync = fs.renameSync;
+    jest.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
+      if (target === receiptFile) throw new Error('receipt write failed');
+      return renameSync(source, target);
+    });
+
+    await expect(PluginManager.install(pluginURL, destination)).rejects.toThrow(
+      'receipt write failed'
+    );
+    expect(fs.existsSync(path.join(destination, 'plugin'))).toBe(false);
+  });
+
+  test('restores the previous bundle and receipt when an update receipt write fails', async () => {
+    const pluginDir = path.join(destination, 'plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), '// old plugin');
+    fs.writeFileSync(
+      path.join(pluginDir, 'package.json'),
+      JSON.stringify({
+        name: 'plugin',
+        version: '1.0.0',
+        isManagedByHeadlampPlugin: true,
+        artifacthub: {
+          name: 'plugin',
+          title: 'Plugin',
+          url: pluginURL,
+          version: '1.0.0',
+          repoName: 'example',
+          author: 'publisher',
+        },
+      })
+    );
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+    await pluginManagement.recordPluginInstallationIntegrity(pluginDir, identity, receiptFile);
+    await mockPlugin('2.0.0');
+    const renameSync = fs.renameSync;
+    jest.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
+      if (target === receiptFile) throw new Error('receipt write failed');
+      return renameSync(source, target);
+    });
+
+    await expect(PluginManager.update('plugin', destination)).rejects.toThrow(
+      'receipt write failed'
+    );
+
+    expect(fs.readFileSync(path.join(pluginDir, 'main.js'), 'utf8')).toBe('// old plugin');
+    expect(JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'))).version).toBe(
+      '1.0.0'
+    );
+    await expect(
+      pluginManagement.verifyPluginInstallationIntegrity(pluginDir, identity, receiptFile)
+    ).resolves.toBe(true);
+  });
+
+  test('restores an existing bundle when a reinstall receipt write fails', async () => {
+    const pluginDir = path.join(destination, 'plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), '// old plugin');
+    fs.writeFileSync(
+      path.join(pluginDir, 'package.json'),
+      JSON.stringify({ name: 'plugin', version: '1.0.0' })
+    );
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+    await pluginManagement.recordPluginInstallationIntegrity(pluginDir, identity, receiptFile);
+    await mockPlugin('2.0.0');
+    const renameSync = fs.renameSync;
+    jest.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
+      if (target === receiptFile) throw new Error('receipt write failed');
+      return renameSync(source, target);
+    });
+
+    await expect(PluginManager.install(pluginURL, destination)).rejects.toThrow(
+      'receipt write failed'
+    );
+
+    expect(fs.readFileSync(path.join(pluginDir, 'main.js'), 'utf8')).toBe('// old plugin');
+    expect(JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'))).version).toBe(
+      '1.0.0'
+    );
+    await expect(
+      pluginManagement.verifyPluginInstallationIntegrity(pluginDir, identity, receiptFile)
+    ).resolves.toBe(true);
+  });
+
+  test('keeps the installed bundle and receipt when backup cleanup fails', async () => {
+    const pluginDir = path.join(destination, 'plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), '// old plugin');
+    fs.writeFileSync(
+      path.join(pluginDir, 'package.json'),
+      JSON.stringify({ name: 'plugin', version: '1.0.0' })
+    );
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+    await pluginManagement.recordPluginInstallationIntegrity(pluginDir, identity, receiptFile);
+    await mockPlugin('2.0.0');
+    const rmSync = fs.rmSync;
+    jest.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (String(target).includes('.plugin.') && String(target).endsWith('.backup')) {
+        throw new Error('backup cleanup failed');
+      }
+      return rmSync(target, options);
+    });
+
+    await PluginManager.install(pluginURL, destination);
+
+    expect(fs.readFileSync(path.join(pluginDir, 'main.js'), 'utf8')).toBe('// plugin 2.0.0');
+    expect(fs.readdirSync(destination)).toEqual(['plugin']);
+    await expect(
+      pluginManagement.verifyPluginInstallationIntegrity(pluginDir, identity, receiptFile)
+    ).resolves.toBe(true);
   });
 });
 
@@ -398,7 +740,7 @@ describe('archive structure', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  async function archive(files) {
+  async function archive(files, packageMode) {
     const folder = path.join(root, 'package');
     fs.mkdirSync(folder);
     for (const [name, contents] of Object.entries(files)) {
@@ -406,6 +748,9 @@ describe('archive structure', () => {
         fs.symlinkSync(contents.target, path.join(folder, name));
       } else if (contents === null) fs.mkdirSync(path.join(folder, name));
       else fs.writeFileSync(path.join(folder, name), contents);
+    }
+    if (packageMode !== undefined) {
+      fs.chmodSync(path.join(folder, 'package.json'), packageMode);
     }
     const archivePath = path.join(root, 'plugin.tar.gz');
     await tar.c({ gzip: true, cwd: root, file: archivePath }, ['package']);
@@ -473,6 +818,178 @@ describe('archive structure', () => {
     });
     expect(progress).toHaveBeenCalledWith({ type: 'success', message: 'Plugin Installed' });
   });
+
+  test('preserves package.json permissions when adding managed metadata', async () => {
+    await archive({ 'main.js': '// plugin', 'package.json': JSON.stringify(metadata) }, 0o640);
+    await PluginManager.install(
+      'https://artifacthub.io/packages/headlamp/example/plugin',
+      destination
+    );
+
+    expect(fs.statSync(path.join(destination, 'plugin/package.json')).mode & 0o777).toBe(0o640);
+  });
+});
+
+describe('extra-file installation', () => {
+  const crypto = require('crypto');
+  const tar = require('tar');
+  const arch = `${os.platform()}/${process.arch}`;
+  const pluginURL = 'https://artifacthub.io/packages/headlamp/example/plugin';
+  const mainArchiveURL = 'https://github.com/example/plugin/releases/download/v1/plugin.tar.gz';
+  const extraArchiveURL = 'http://localhost:3000/minikube.tar.gz';
+  const originalFetch = global.fetch;
+  let root;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'pluginctl-extra-files-'));
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  async function createArchive(folderName, files, stripRoot = true) {
+    const folder = path.join(root, folderName);
+    fs.mkdirSync(folder, { recursive: true });
+    for (const [name, contents] of Object.entries(files)) {
+      const filePath = path.join(folder, name);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, contents);
+    }
+    const archivePath = path.join(root, `${folderName}.tar.gz`);
+    await tar.c(
+      { gzip: true, cwd: stripRoot ? root : folder, file: archivePath },
+      [stripRoot ? folderName : 'out']
+    );
+    const bytes = fs.readFileSync(archivePath);
+    return {
+      bytes,
+      checksum: crypto.createHash('sha256').update(bytes).digest('hex'),
+    };
+  }
+
+  function metadata(extraChecksum) {
+    return {
+      name: 'plugin',
+      version: '1.0.0',
+      repository: { name: 'example' },
+      data: {
+        'headlamp/plugin/archive-url': mainArchiveURL,
+        'headlamp/plugin/extra-files/minikube/url': extraArchiveURL,
+        'headlamp/plugin/extra-files/minikube/checksum': extraChecksum,
+        'headlamp/plugin/extra-files/minikube/arch': arch,
+        'headlamp/plugin/extra-files/minikube/output/minikube/output': 'minikube',
+        'headlamp/plugin/extra-files/minikube/output/minikube/input':
+          `out/minikube-${process.arch}`,
+      },
+    };
+  }
+
+  test('fails installation when an extra-file download fails despite a progress callback', async () => {
+    const mainArchive = await createArchive('main', {
+      'main.js': '// plugin',
+      'package.json': JSON.stringify({ name: 'plugin', version: '1.0.0' }),
+      [`bin/out/minikube-${process.arch}`]: 'unverified executable',
+    });
+    global.fetch = jest.fn(async url => {
+      if (url === 'https://artifacthub.io/api/v1/packages/headlamp/example/plugin') {
+        return new Response(
+          JSON.stringify({
+            ...metadata('0'.repeat(64)),
+            data: {
+              ...metadata('0'.repeat(64)).data,
+              'headlamp/plugin/archive-checksum': mainArchive.checksum,
+            },
+          }),
+          { status: 200 }
+        );
+      }
+      if (url === mainArchiveURL) return new Response(mainArchive.bytes, { status: 200 });
+      if (url === extraArchiveURL) return new Response(null, { status: 404 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const destination = path.join(root, 'installed');
+    const progress = jest.fn();
+    await PluginManager.install(pluginURL, destination, '', progress);
+
+    expect(progress).toHaveBeenCalledWith({
+      type: 'error',
+      message: expect.stringContaining(`Failed to download extra file ${extraArchiveURL}`),
+    });
+    expect(progress).not.toHaveBeenCalledWith({
+      type: 'success',
+      message: 'Plugin Installed',
+    });
+    expect(fs.existsSync(path.join(destination, 'plugin'))).toBe(false);
+    expect(fs.readdirSync(root).filter(name => name.startsWith('headlamp-plugin-temp-'))).toEqual(
+      []
+    );
+  });
+
+  test('removes nested extra-file input directories after extraction', async () => {
+    const mainArchive = await createArchive('main', {
+      'main.js': '// plugin',
+      'package.json': JSON.stringify({ name: 'plugin', version: '1.0.0' }),
+    });
+    const extraArchive = await createArchive('extra', {
+      [`out/minikube-${process.arch}`]: 'verified executable',
+    }, false);
+    global.fetch = jest.fn(async url => {
+      if (url === 'https://artifacthub.io/api/v1/packages/headlamp/example/plugin') {
+        const pluginMetadata = metadata(extraArchive.checksum);
+        pluginMetadata.data['headlamp/plugin/archive-checksum'] = mainArchive.checksum;
+        return new Response(JSON.stringify(pluginMetadata), { status: 200 });
+      }
+      if (url === mainArchiveURL) return new Response(mainArchive.bytes, { status: 200 });
+      if (url === extraArchiveURL) return new Response(extraArchive.bytes, { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const destination = path.join(root, 'installed');
+    await PluginManager.install(pluginURL, destination);
+
+    expect(fs.readFileSync(path.join(destination, 'plugin/bin/minikube'), 'utf8')).toBe(
+      'verified executable'
+    );
+    expect(fs.existsSync(path.join(destination, 'plugin/bin/out'))).toBe(false);
+  });
+
+  test('rejects symlinks in extra-file archives before moving mapped files', async () => {
+    const mainArchive = await createArchive('main', {
+      'main.js': '// plugin',
+      'package.json': JSON.stringify({ name: 'plugin', version: '1.0.0' }),
+    });
+    const extraFolder = path.join(root, 'extra-symlink');
+    fs.mkdirSync(extraFolder);
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(
+      path.join(outside, `minikube-${process.arch}`),
+      'outside executable'
+    );
+    fs.symlinkSync(outside, path.join(extraFolder, 'out'), 'dir');
+    const extraArchivePath = path.join(root, 'extra-symlink.tar.gz');
+    await tar.c({ gzip: true, cwd: extraFolder, file: extraArchivePath }, ['out']);
+    const extraArchive = fs.readFileSync(extraArchivePath);
+    const extraChecksum = crypto.createHash('sha256').update(extraArchive).digest('hex');
+    global.fetch = jest.fn(async url => {
+      if (url === 'https://artifacthub.io/api/v1/packages/headlamp/example/plugin') {
+        const pluginMetadata = metadata(extraChecksum);
+        pluginMetadata.data['headlamp/plugin/archive-checksum'] = mainArchive.checksum;
+        return new Response(JSON.stringify(pluginMetadata), { status: 200 });
+      }
+      if (url === mainArchiveURL) return new Response(mainArchive.bytes, { status: 200 });
+      if (url === extraArchiveURL) return new Response(extraArchive, { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    await expect(
+      PluginManager.install(pluginURL, path.join(root, 'installed'))
+    ).rejects.toThrow('Unsupported plugin archive entry: SymbolicLink');
+  });
 });
 
 describe('extraction pipeline', () => {
@@ -487,7 +1004,7 @@ describe('extraction pipeline', () => {
           const tar = require('tar');
           const zlib = require('zlib');
           const crypto = require('crypto');
-          const { PluginManager } = require('./src/plugin-management');
+          const { PluginManager } = require('./dist/src/plugin-management');
           (async () => {
             const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pluginctl-pipeline-'));
             try {

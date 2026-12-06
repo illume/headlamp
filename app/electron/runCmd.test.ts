@@ -60,7 +60,7 @@ import { loadSettings, saveSettings } from './settings';
 vi.mock('./plugin-management', () => ({
   defaultPluginsDir: defaultPluginsDirMock,
   defaultUserPluginsDir: defaultUserPluginsDirMock,
-  get PREPARED_PLUGIN_SCRIPTS_PATH() {
+  preparedPluginScriptsPath() {
     return pluginManagementPaths.prepared;
   },
   preparePluginExecutable: preparePluginExecutableMock,

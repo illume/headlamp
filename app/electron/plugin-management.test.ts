@@ -372,6 +372,22 @@ describe('plugin management loading', () => {
       vi.doUnmock('semver');
     }
   });
+
+  it('uses temporary state when Electron app is unavailable', async () => {
+    vi.resetModules();
+    vi.doMock('electron', () => ({ app: undefined }));
+
+    try {
+      const pluginManagement = await import('./plugin-management');
+
+      expect(pluginManagement.PLUGIN_INSTALLATION_RECEIPTS_PATH).toBe(
+        path.join(os.tmpdir(), 'headlamp-test-data', 'plugin-installation-receipts.json')
+      );
+    } finally {
+      vi.doUnmock('electron');
+      vi.resetModules();
+    }
+  });
 });
 
 describe('Artifact Hub package identity', () => {
