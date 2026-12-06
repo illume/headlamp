@@ -742,7 +742,14 @@ func TestRenameRejectsContextsWithoutPersistentOrigin(t *testing.T) {
 			req = mux.SetURLVars(req, map[string]string{"name": "memory"})
 			response := httptest.NewRecorder()
 			cfg.renameCluster(response, req)
-			require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+			wantStatus := http.StatusBadRequest
+			if !stateless &&
+				(source == kubeconfig.ClusterInventory ||
+					source == kubeconfig.DiscoveredCluster ||
+					source == kubeconfig.KubeConfig) {
+				wantStatus = http.StatusForbidden
+			}
+			require.Equal(t, wantStatus, response.Code, response.Body.String())
 
 			_, err := cfg.KubeConfigStore.GetContext("memory")
 			require.NoError(t, err, "a rejected rename must not remove the generated connection")
