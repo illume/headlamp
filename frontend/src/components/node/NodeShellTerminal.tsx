@@ -28,6 +28,7 @@ import Node from '../../lib/k8s/node';
 import { KubePod } from '../../lib/k8s/pod';
 import { Channel, useTerminalStream, XTerminalConnected } from '../../lib/k8s/useTerminalStream';
 import store from '../../redux/stores/store';
+import { hasConfiguredClusterSettingsSources } from '../../settings/fetchClusterSettings';
 import { resolveNodeShellSettings } from '../../settings/nodeShellSettings';
 
 interface NodeShellTerminalProps {
@@ -103,6 +104,30 @@ function uniqueString() {
   return res;
 }
 
+function waitForClusterSettingsReadiness(cluster: string): Promise<void> {
+  const isReady = () => {
+    const { clusterSettingsReady, defaults, sources } = store.getState().adminSettings;
+    return (
+      defaults !== null &&
+      (!hasConfiguredClusterSettingsSources(sources, cluster) ||
+        clusterSettingsReady[cluster] === true)
+    );
+  };
+
+  if (isReady()) {
+    return Promise.resolve();
+  }
+
+  return new Promise(resolve => {
+    const unsubscribe = store.subscribe(() => {
+      if (isReady()) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  });
+}
+
 /**
  * Creates the node debugger pod and opens an attach stream to it.
  *
@@ -123,6 +148,7 @@ async function shell(
   onError: (message?: string) => void,
   disabledMessage: string
 ) {
+  await waitForClusterSettingsReadiness(cluster);
   const clusterSettings = loadClusterSettings(cluster);
   const { config, adminSettings } = store.getState();
   const { linuxImage, namespace, isEnabled } = resolveNodeShellSettings(

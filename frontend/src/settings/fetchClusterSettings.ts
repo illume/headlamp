@@ -21,13 +21,12 @@ import { ApiError } from '../lib/k8s/api/v2/ApiError';
 import { clusterFetch } from '../lib/k8s/api/v2/fetch';
 import {
   getClusterIdentityGeneration,
-  IDENTITY_RESET_EVENT,
   registerIdentityQueryClient,
   registerIdentitySettingsStore,
 } from '../lib/queryClient';
 import { useTypedSelector } from '../redux/hooks';
 import type { SettingsSource } from './adminSettingsSlice';
-import { clearClusterSettings, setClusterSettings } from './adminSettingsSlice';
+import { markClusterSettingsReady, setClusterSettings } from './adminSettingsSlice';
 
 const SETTINGS_DATA_KEY = 'settings.json';
 const REFETCH_INTERVAL = 60_000; // 1 minute
@@ -148,6 +147,13 @@ async function fetchClusterSources(
   return { data: merged, failed: false };
 }
 
+export function hasConfiguredClusterSettingsSources(
+  sources: Record<string, SettingsSource[]>,
+  clusterName: string
+): boolean {
+  return (sources['*']?.length ?? 0) + (sources[clusterName]?.length ?? 0) > 0;
+}
+
 /**
  * Resolves which clusters to fetch, expanding the "*" wildcard against known clusters.
  */
@@ -218,6 +224,12 @@ export function useClusterDefinedSettings() {
   const sources = useTypedSelector(state => state.adminSettings.sources);
   const clusters = useTypedSelector(state => state.config.clusters);
   const currentClusterSettings = useTypedSelector(state => state.adminSettings.clusterSettings);
+  const currentClusterSettingsReady = useTypedSelector(
+    state => state.adminSettings.clusterSettingsReady
+  );
+  const clusterSettingsRevision = useTypedSelector(
+    state => state.adminSettings.clusterSettingsRevision
+  );
 
   const knownClusterNames = useMemo(() => (clusters ? Object.keys(clusters) : []), [clusters]);
 
@@ -226,22 +238,13 @@ export function useClusterDefinedSettings() {
   useEffect(() => registerIdentitySettingsStore(settingsStore), [settingsStore]);
 
   const { data: snapshot } = useQuery({
-    queryKey: ['cluster-defined-settings', sources, knownClusterNames],
+    queryKey: ['cluster-defined-settings', sources, knownClusterNames, clusterSettingsRevision],
     queryFn: () => fetchAllClusterSettings(sources, knownClusterNames),
     enabled: hasSources && knownClusterNames.length > 0,
     refetchInterval: REFETCH_INTERVAL,
     structuralSharing: false,
   });
   const data = snapshot?.settings;
-
-  useEffect(() => {
-    const reset = (event: Event) => {
-      const cluster = (event as CustomEvent<{ cluster?: string }>).detail?.cluster;
-      dispatch(clearClusterSettings(cluster));
-    };
-    window.addEventListener(IDENTITY_RESET_EVENT, reset);
-    return () => window.removeEventListener(IDENTITY_RESET_EVENT, reset);
-  }, [dispatch]);
 
   useEffect(() => {
     const configuredClusters = new Set(
@@ -271,14 +274,28 @@ export function useClusterDefinedSettings() {
         }
       }
       if (
-        Object.entries(nextSettings).every(
-          ([cluster, settings]) => currentClusterSettings[cluster] === settings
-        ) &&
-        Object.keys(nextSettings).length === Object.keys(currentClusterSettings).length
+        !(
+          Object.entries(nextSettings).every(
+            ([cluster, settings]) => currentClusterSettings[cluster] === settings
+          ) && Object.keys(nextSettings).length === Object.keys(currentClusterSettings).length
+        )
       ) {
-        return;
+        dispatch(setClusterSettings(nextSettings));
       }
-      dispatch(setClusterSettings(nextSettings));
+      const newlyReadyClusters = [...completeClusters].filter(
+        cluster => configuredClusters.has(cluster) && !currentClusterSettingsReady[cluster]
+      );
+      if (newlyReadyClusters.length > 0) {
+        dispatch(markClusterSettingsReady(newlyReadyClusters));
+      }
     }
-  }, [currentClusterSettings, data, dispatch, knownClusterNames, snapshot, sources]);
+  }, [
+    currentClusterSettings,
+    currentClusterSettingsReady,
+    data,
+    dispatch,
+    knownClusterNames,
+    snapshot,
+    sources,
+  ]);
 }

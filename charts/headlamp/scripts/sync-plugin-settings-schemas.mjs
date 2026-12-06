@@ -101,6 +101,23 @@ export function updateValuesSchema(valuesSchema, packages) {
     valuesSchema.properties.pluginsManager.properties.config.properties.plugins.items;
   const schemas = {};
   const conditions = [];
+  const explicitSettings = valuesSchema.properties.config.properties.settings;
+  explicitSettings.properties ??= {};
+  explicitSettings.properties.defaults ??= { type: 'object' };
+  explicitSettings.properties.defaults.properties ??= {};
+  explicitSettings.properties.defaults.properties.plugins ??= { type: 'object' };
+  explicitSettings.properties.defaults.properties.plugins.properties ??= {};
+
+  const explicitPluginSettings =
+    explicitSettings.properties.defaults.properties.plugins.properties;
+  for (const [name, settings] of Object.entries(explicitPluginSettings)) {
+    if (
+      typeof settings?.$ref === 'string' &&
+      settings.$ref.startsWith('#/definitions/knownPluginSettings/')
+    ) {
+      delete explicitPluginSettings[name];
+    }
+  }
 
   for (const packageJson of [...packages].sort((a, b) => a.name.localeCompare(b.name))) {
     const pluginName = packageJson.pluginManagerName ?? packageJson.name;
@@ -113,6 +130,7 @@ export function updateValuesSchema(valuesSchema, packages) {
           {
             properties: { name: { const: pluginName } },
             required: ['name'],
+            not: { required: ['settingsName'] },
           },
           {
             properties: { settingsName: { const: packageJson.name } },
@@ -129,13 +147,7 @@ export function updateValuesSchema(valuesSchema, packages) {
       },
     });
 
-    const explicitSettings = valuesSchema.properties.config.properties.settings;
-    explicitSettings.properties ??= {};
-    explicitSettings.properties.defaults ??= { type: 'object' };
-    explicitSettings.properties.defaults.properties ??= {};
-    explicitSettings.properties.defaults.properties.plugins ??= { type: 'object' };
-    explicitSettings.properties.defaults.properties.plugins.properties ??= {};
-    explicitSettings.properties.defaults.properties.plugins.properties[packageJson.name] = {
+    explicitPluginSettings[packageJson.name] = {
       $ref: `#/definitions/knownPluginSettings/${schemaName}`,
     };
   }
@@ -192,7 +204,11 @@ function replacePropertyValue(source, property, value, fromIndex = 0) {
   return `${source.slice(0, valueStart)}${replacement}${source.slice(valueEnd)}`;
 }
 
-export async function sync({ sourcesPath = defaultSourcesPath, schemaPath = defaultSchemaPath }) {
+export async function sync({
+  sourcesPath = defaultSourcesPath,
+  schemaPath = defaultSchemaPath,
+  check = false,
+}) {
   const sourceList = await readJson(sourcesPath);
   const packages = [];
 
@@ -210,10 +226,10 @@ export async function sync({ sourcesPath = defaultSourcesPath, schemaPath = defa
   }
 
   const schemaFilename = path.isAbsolute(schemaPath) ? schemaPath : path.join(repoRoot, schemaPath);
-  let schemaSource = await readFile(schemaFilename, 'utf8');
-  const valuesSchema = updateValuesSchema(JSON.parse(schemaSource), packages);
-  schemaSource = replacePropertyValue(
-    schemaSource,
+  const originalSchemaSource = await readFile(schemaFilename, 'utf8');
+  const valuesSchema = updateValuesSchema(JSON.parse(originalSchemaSource), packages);
+  let schemaSource = replacePropertyValue(
+    originalSchemaSource,
     'knownPluginSettings',
     valuesSchema.definitions.knownPluginSettings
   );
@@ -229,6 +245,15 @@ export async function sync({ sourcesPath = defaultSourcesPath, schemaPath = defa
     valuesSchema.properties.config.properties.settings,
     schemaSource.indexOf('"config"')
   );
+  if (check) {
+    if (schemaSource !== originalSchemaSource) {
+      throw new Error(
+        `${schemaFilename} is out of date; run npm run plugins:sync-settings-schemas`
+      );
+    }
+    console.log(`Settings schemas for ${packages.length} plugins are up to date`);
+    return;
+  }
   await writeFile(schemaFilename, schemaSource);
   console.log(`Synced settings schemas for ${packages.length} plugins`);
 }
@@ -239,6 +264,7 @@ if (import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   sync({
     sourcesPath: sourcesIndex === -1 ? undefined : path.resolve(process.argv[sourcesIndex + 1]),
     schemaPath: schemaIndex === -1 ? undefined : path.resolve(process.argv[schemaIndex + 1]),
+    check: process.argv.includes('--check'),
   }).catch(error => {
     console.error(error.message);
     process.exitCode = 1;

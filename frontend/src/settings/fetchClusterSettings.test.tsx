@@ -74,6 +74,7 @@ describe('cluster settings sources', () => {
     await waitFor(() =>
       expect(store.getState().adminSettings.clusterSettings).toEqual({ prod: { timezone: 'UTC' } })
     );
+    expect(store.getState().adminSettings.clusterSettingsReady).toEqual({ prod: true });
     expect(clusterFetch).toHaveBeenCalledExactlyOnceWith(
       '/api/v1/namespaces/headlamp-tools/configmaps/headlamp-settings',
       { cluster: 'prod', method: 'GET' }
@@ -158,6 +159,28 @@ describe('cluster settings sources', () => {
 
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(store.getState().adminSettings.clusterSettings).toEqual({});
+  });
+
+  it('marks an authoritative empty source result ready without creating settings', async () => {
+    vi.mocked(clusterFetch).mockResolvedValue(new Response(JSON.stringify({ data: {} })));
+    const { store, queryClient } = renderSettings();
+
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(store.getState().adminSettings.clusterSettings).toEqual({});
+    expect(store.getState().adminSettings.clusterSettingsReady).toEqual({ prod: true });
+  });
+
+  it('does not become ready after the initial configured source fetch fails', async () => {
+    vi.mocked(clusterFetch).mockResolvedValue(
+      new Response(JSON.stringify({ data: { 'settings.json': '!!!invalid!!!' } }))
+    );
+    const { store, queryClient } = renderSettings({
+      prod: [{ name: 'policy', type: 'Secret' }],
+    });
+
+    await waitFor(() => expect(clusterFetch).toHaveBeenCalled());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(store.getState().adminSettings.clusterSettingsReady).toEqual({});
   });
 
   it('does not apply partial settings after an RBAC denial', async () => {

@@ -23,7 +23,11 @@ import { stream } from '../../lib/k8s/api/v1/streamingApi';
 import Node from '../../lib/k8s/node';
 import { useTerminalStream } from '../../lib/k8s/useTerminalStream';
 import store from '../../redux/stores/store';
-import { setAdminSettings } from '../../settings/adminSettingsSlice';
+import {
+  markClusterSettingsReady,
+  setAdminSettings,
+  setClusterSettings,
+} from '../../settings/adminSettingsSlice';
 import { parseAdminSettings } from '../../settings/parseAdminSettings';
 import { TestContext } from '../../test';
 import { AuthVisible } from '../common/Resource';
@@ -114,6 +118,28 @@ describe('node shell policy consumers', () => {
     ]);
   });
 
+  it('does not show the launch action before admin settings load', () => {
+    act(() =>
+      store.dispatch(
+        setAdminSettings({
+          defaults: null,
+          display: {},
+          clusterDefinedSettings: {},
+          clusterDefined: {},
+          sources: {},
+        })
+      )
+    );
+
+    render(
+      <TestContext>
+        <NodeShellAction item={item} />
+      </TestContext>
+    );
+
+    expect(screen.queryByRole('button', { name: 'Debug Node' })).not.toBeInTheDocument();
+  });
+
   it('removes the launch action when policy disables the shell', () => {
     render(
       <TestContext>
@@ -161,6 +187,67 @@ describe('node shell policy consumers', () => {
       expect.stringContaining('/namespaces/managed-shells/pods/'),
       expect.any(Function),
       expect.objectContaining({ cluster })
+    );
+  });
+
+  it('waits for configured cluster policy before making the launch action available or a pod', async () => {
+    act(() =>
+      store.dispatch(
+        setAdminSettings(
+          parseAdminSettings({
+            clusterDefinedSettings: [cluster],
+            defaults: {
+              clusters: {
+                '*': {
+                  nodeShellTerminal: {
+                    linuxImage: { $value: 'managed-image', $display: 'hidden' },
+                  },
+                },
+              },
+            },
+          })
+        )
+      )
+    );
+
+    const { rerender } = render(
+      <TestContext>
+        <NodeShellAction item={item} />
+        <NodeShellTerminal item={item} />
+      </TestContext>
+    );
+    const options = vi.mocked(useTerminalStream).mock.lastCall![0];
+    const launch = options.connectStream(vi.fn(), vi.fn());
+
+    expect(screen.queryByRole('button', { name: 'Debug Node' })).not.toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+
+    act(() => {
+      store.dispatch(
+        setClusterSettings({
+          [cluster]: {
+            nodeShellTerminal: { linuxImage: 'cluster-policy-image' },
+          },
+        })
+      );
+      store.dispatch(markClusterSettingsReady([cluster]));
+    });
+    rerender(
+      <TestContext>
+        <NodeShellAction item={item} />
+        <NodeShellTerminal item={item} />
+      </TestContext>
+    );
+    await act(() => launch);
+
+    expect(screen.getByRole('button', { name: 'Debug Node' })).toBeInTheDocument();
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({
+          containers: [expect.objectContaining({ image: 'cluster-policy-image' })],
+        }),
+      }),
+      cluster
     );
   });
 

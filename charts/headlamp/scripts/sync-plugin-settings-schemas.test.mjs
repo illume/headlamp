@@ -5,6 +5,27 @@ import {
   updateValuesSchema,
 } from './sync-plugin-settings-schemas.mjs';
 
+function matches(schema, value) {
+  if (schema.anyOf && !schema.anyOf.some(candidate => matches(candidate, value))) {
+    return false;
+  }
+  if (
+    schema.required &&
+    schema.required.some(property => !Object.hasOwn(value, property))
+  ) {
+    return false;
+  }
+  if (schema.not && matches(schema.not, value)) {
+    return false;
+  }
+  for (const [property, rule] of Object.entries(schema.properties ?? {})) {
+    if (rule.const !== undefined && value[property] !== rule.const) {
+      return false;
+    }
+  }
+  return true;
+}
+
 test('adds deterministic conditional schemas for known plugins', () => {
   const chartSchema = {
     properties: {
@@ -53,6 +74,11 @@ test('adds deterministic conditional schemas for known plugins', () => {
     result.properties.pluginsManager.properties.config.properties.plugins.items.allOf[0].if.anyOf[0]
       .properties.name.const,
     'example-plugin'
+  );
+  assert.deepEqual(
+    result.properties.pluginsManager.properties.config.properties.plugins.items.allOf[0].if.anyOf[0]
+      .not,
+    { required: ['settingsName'] }
   );
   assert.deepEqual(
     result.properties.pluginsManager.properties.config.properties.plugins.items.allOf[0].then
@@ -160,6 +186,127 @@ test('matches known schemas by settingsName and validates explicit plugin defaul
     ].$ref,
     itemSchema.then.properties.settings.$ref
   );
+});
+
+test('does not match an installation name when a plugin has a different settingsName', () => {
+  const chartSchema = {
+    properties: {
+      pluginsManager: {
+        properties: {
+          config: {
+            properties: {
+              plugins: { items: { allOf: [] } },
+            },
+          },
+        },
+      },
+      config: { properties: { settings: {} } },
+    },
+  };
+  const result = updateValuesSchema(chartSchema, [
+    {
+      name: 'change-logo',
+      headlamp: {
+        settingsSchema: {
+          type: 'object',
+          properties: { url: { type: 'string' } },
+        },
+      },
+    },
+    {
+      name: '@kinvolk/headlamp-pod-counter',
+      pluginManagerName: 'headlamp-pod-counter',
+      headlamp: {
+        settingsSchema: {
+          type: 'object',
+          properties: { errorMessage: { type: 'string' } },
+        },
+      },
+    },
+  ]);
+  const rules =
+    result.properties.pluginsManager.properties.config.properties.plugins.items.allOf;
+  const matchingRules = rules.filter(rule =>
+    matches(rule.if, {
+      name: 'change-logo',
+      settingsName: '@kinvolk/headlamp-pod-counter',
+    })
+  );
+
+  assert.equal(matchingRules.length, 1);
+  assert.equal(
+    matchingRules[0].then.properties.settings.$ref,
+    result.properties.config.properties.settings.properties.defaults.properties.plugins.properties[
+      '@kinvolk/headlamp-pod-counter'
+    ].$ref
+  );
+});
+
+test('removes generated defaults for plugin settings sources that disappear', () => {
+  const chartSchema = {
+    definitions: {
+      knownPluginSettings: {
+        plugin_stale: {
+          type: 'object',
+          properties: { obsolete: { type: 'string' } },
+        },
+      },
+    },
+    properties: {
+      pluginsManager: {
+        properties: {
+          config: {
+            properties: {
+              plugins: { items: { allOf: [] } },
+            },
+          },
+        },
+      },
+      config: {
+        properties: {
+          settings: {
+            properties: {
+              defaults: {
+                properties: {
+                  plugins: {
+                    properties: {
+                      stale: {
+                        $ref: '#/definitions/knownPluginSettings/plugin_stale',
+                      },
+                      manuallyConfigured: {
+                        $ref: '#/definitions/manualSettings',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const result = updateValuesSchema(chartSchema, [
+    {
+      name: 'current',
+      headlamp: {
+        settingsSchema: {
+          type: 'object',
+          properties: { enabled: { type: 'boolean' } },
+        },
+      },
+    },
+  ]);
+  const pluginDefaults =
+    result.properties.config.properties.settings.properties.defaults.properties.plugins
+      .properties;
+
+  assert.equal(pluginDefaults.stale, undefined);
+  assert.deepEqual(pluginDefaults.manuallyConfigured, {
+    $ref: '#/definitions/manualSettings',
+  });
+  assert.ok(pluginDefaults.current);
+  assert.equal(result.definitions.knownPluginSettings.plugin_stale, undefined);
 });
 
 test('rejects references that would resolve outside an imported schema', () => {

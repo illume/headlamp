@@ -1126,7 +1126,12 @@
                           },
                           "required": [
                             "name"
-                          ]
+                          ],
+                          "not": {
+                            "required": [
+                              "settingsName"
+                            ]
+                          }
                         },
                         {
                           "properties": {
@@ -1167,7 +1172,12 @@
                           },
                           "required": [
                             "name"
-                          ]
+                          ],
+                          "not": {
+                            "required": [
+                              "settingsName"
+                            ]
+                          }
                         },
                         {
                           "properties": {

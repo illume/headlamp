@@ -935,7 +935,7 @@ async function startServer(
     console.error('Failed to get shell environment, using default:', error);
     extendedEnv = process.env;
   }
-  const managedPolicy = loadManagedPolicy({
+  const managedPolicy = await loadManagedPolicy({
     userDataPath: app.getPath('userData'),
     env: extendedEnv,
     productName: productMetadata?.productName ?? app.getName(),
@@ -2198,14 +2198,17 @@ function attachServerEventHandlers(startedServerProcess: ChildProcessWithoutNull
 }
 
 if (isHeadlessMode) {
-  startServer(['-html-static-dir', path.join(process.resourcesPath, './frontend')]).then(
-    serverProcess => {
+  startServer(['-html-static-dir', path.join(process.resourcesPath, './frontend')])
+    .then(serverProcess => {
       attachServerEventHandlers(serverProcess);
 
       // Give 1s for backend to start
       setTimeout(() => shell.openExternal(`http://localhost:${actualPort}`), 1000);
-    }
-  );
+    })
+    .catch(error => {
+      console.error('Failed to start headless server:', error);
+      app.exit(1);
+    });
 } else {
   if (!isRunningScript) {
     startElectron();

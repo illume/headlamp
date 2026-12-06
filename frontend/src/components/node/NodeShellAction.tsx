@@ -20,6 +20,7 @@ import { getCluster } from '../../lib/cluster';
 import Node from '../../lib/k8s/node';
 import Pod from '../../lib/k8s/pod';
 import { useTypedSelector } from '../../redux/hooks';
+import { hasConfiguredClusterSettingsSources } from '../../settings/fetchClusterSettings';
 import { resolveNodeShellSettings } from '../../settings/nodeShellSettings';
 import { Activity } from '../activity/Activity';
 import ActionButton from '../common/ActionButton';
@@ -40,6 +41,13 @@ export function NodeShellAction(props: NodeShellTerminalProps) {
   }
   const cluster = item.cluster || getCluster();
   if (!cluster) {
+    return <></>;
+  }
+  if (
+    adminSettings.defaults === null ||
+    (hasConfiguredClusterSettingsSources(adminSettings.sources, cluster) &&
+      !adminSettings.clusterSettingsReady[cluster])
+  ) {
     return <></>;
   }
   function isLinux(item: Node | null): boolean {

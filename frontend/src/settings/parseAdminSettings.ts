@@ -190,5 +190,7 @@ export function applyAdminSettings(
     clusterDefined: parsed.clusterDefined,
     sources: parsed.sources,
     clusterSettings: existing?.clusterSettings ?? {},
+    clusterSettingsReady: {},
+    clusterSettingsRevision: (existing?.clusterSettingsRevision ?? 0) + 1,
   };
 }

@@ -40,7 +40,7 @@ export const PluginSettingsAPI = {
     const state = store.getState();
     const adminSettings = state.adminSettings;
     const path = joinSettingsPath('plugins', pluginName, key);
-    const userValue = state.pluginConfigs?.[pluginName]?.[key];
+    const userValue = getNestedValue(state.pluginConfigs, joinSettingsPath(pluginName, key));
 
     const { value } = resolveSettingValue(path, userValue, undefined, adminSettings, clusterName);
     return value;
@@ -52,7 +52,10 @@ export const PluginSettingsAPI = {
   isHidden(pluginName: string, key: string): boolean {
     const state = store.getState();
     const path = joinSettingsPath('plugins', pluginName, key);
-    return state.adminSettings.display[path] === 'hidden';
+    return (
+      Object.hasOwn(state.adminSettings.display, path) &&
+      state.adminSettings.display[path] === 'hidden'
+    );
   },
 
   /**
@@ -61,7 +64,10 @@ export const PluginSettingsAPI = {
   isDisabled(pluginName: string, key: string): boolean {
     const state = store.getState();
     const path = joinSettingsPath('plugins', pluginName, key);
-    return state.adminSettings.display[path] === 'disabled';
+    return (
+      Object.hasOwn(state.adminSettings.display, path) &&
+      state.adminSettings.display[path] === 'disabled'
+    );
   },
 
   /**
@@ -71,7 +77,7 @@ export const PluginSettingsAPI = {
     const state = store.getState();
     const adminSettings = state.adminSettings;
     const path = joinSettingsPath('plugins', pluginName, key);
-    const userValue = state.pluginConfigs?.[pluginName]?.[key];
+    const userValue = getNestedValue(state.pluginConfigs, joinSettingsPath(pluginName, key));
 
     const { source } = resolveSettingValue(path, userValue, undefined, adminSettings, clusterName);
     return source;
@@ -96,7 +102,9 @@ export const PluginSettingsAPI = {
    */
   getClusterSetting(pluginName: string, key: string, clusterName: string): any {
     const state = store.getState();
-    const clusterData = state.adminSettings.clusterSettings[clusterName];
+    const clusterData = Object.hasOwn(state.adminSettings.clusterSettings, clusterName)
+      ? state.adminSettings.clusterSettings[clusterName]
+      : undefined;
     if (!clusterData) {
       return undefined;
     }

@@ -382,6 +382,8 @@ describe('PluginSettingsDetails metadata', () => {
       clusterDefined: {},
       sources: {},
       clusterSettings: {},
+      clusterSettingsReady: {},
+      clusterSettingsRevision: 0,
     };
     render(
       <TestContext>
