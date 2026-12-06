@@ -14,17 +14,15 @@
  * limitations under the License.
  */
 
-import { app } from 'electron';
-import os from 'os';
-import path from 'path';
 import {
   setInstallationIntegrityEnabled,
   setPluginDataPath,
 } from '@headlamp-k8s/pluginctl/plugin-management';
+import { app } from 'electron';
+import os from 'os';
+import path from 'path';
 
-setPluginDataPath(
-  app?.getPath('userData') || path.join(os.tmpdir(), 'headlamp-test-data')
-);
+setPluginDataPath(app?.getPath('userData') || path.join(os.tmpdir(), 'headlamp-test-data'));
 setInstallationIntegrityEnabled(true);
 
 export * from '@headlamp-k8s/pluginctl/plugin-management';

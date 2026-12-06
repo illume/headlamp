@@ -258,12 +258,11 @@ describe('shared pluginctl behavior', () => {
     root.removeCallback();
   });
 
-  test('lists plugins from the default user-plugins directory', () => {
+  test('lists plugins from the specified user-plugins directory', () => {
     const root = tmp.dirSync({ unsafeCleanup: true });
-    const originalPath = path.dirname(pluginManagement.PLUGIN_INSTALLATION_RECEIPTS_PATH);
     try {
-      pluginManagement.setPluginDataPath(root.name);
-      const pluginDir = path.join(pluginManagement.defaultUserPluginsDir(), 'example-plugin');
+      const pluginsDir = path.join(root.name, 'user-plugins');
+      const pluginDir = path.join(pluginsDir, 'example-plugin');
       fs.mkdirSync(pluginDir, { recursive: true });
       fs.writeFileSync(path.join(pluginDir, 'main.js'), '// plugin');
       fs.writeFileSync(
@@ -275,9 +274,10 @@ describe('shared pluginctl behavior', () => {
         })
       );
 
-      expect(PluginManager.list().map(plugin => plugin.folderName)).toEqual(['example-plugin']);
+      expect(PluginManager.list(pluginsDir).map(plugin => plugin.folderName)).toEqual([
+        'example-plugin',
+      ]);
     } finally {
-      pluginManagement.setPluginDataPath(originalPath);
       root.removeCallback();
     }
   });
@@ -551,6 +551,66 @@ describe('installation receipts', () => {
     expect(JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'))).version).toBe(
       '1.0.0'
     );
+    await expect(
+      pluginManagement.verifyPluginInstallationIntegrity(pluginDir, identity, receiptFile)
+    ).resolves.toBe(true);
+  });
+
+  test('restores an existing bundle when a reinstall receipt write fails', async () => {
+    const pluginDir = path.join(destination, 'plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), '// old plugin');
+    fs.writeFileSync(
+      path.join(pluginDir, 'package.json'),
+      JSON.stringify({ name: 'plugin', version: '1.0.0' })
+    );
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+    await pluginManagement.recordPluginInstallationIntegrity(pluginDir, identity, receiptFile);
+    await mockPlugin('2.0.0');
+    const renameSync = fs.renameSync;
+    jest.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
+      if (target === receiptFile) throw new Error('receipt write failed');
+      return renameSync(source, target);
+    });
+
+    await expect(PluginManager.install(pluginURL, destination)).rejects.toThrow(
+      'receipt write failed'
+    );
+
+    expect(fs.readFileSync(path.join(pluginDir, 'main.js'), 'utf8')).toBe('// old plugin');
+    expect(JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'))).version).toBe(
+      '1.0.0'
+    );
+    await expect(
+      pluginManagement.verifyPluginInstallationIntegrity(pluginDir, identity, receiptFile)
+    ).resolves.toBe(true);
+  });
+
+  test('keeps the installed bundle and receipt when backup cleanup fails', async () => {
+    const pluginDir = path.join(destination, 'plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    fs.writeFileSync(path.join(pluginDir, 'main.js'), '// old plugin');
+    fs.writeFileSync(
+      path.join(pluginDir, 'package.json'),
+      JSON.stringify({ name: 'plugin', version: '1.0.0' })
+    );
+    pluginManagement.setPluginDataPath(path.dirname(receiptFile));
+    pluginManagement.setInstallationIntegrityEnabled(true);
+    await pluginManagement.recordPluginInstallationIntegrity(pluginDir, identity, receiptFile);
+    await mockPlugin('2.0.0');
+    const rmSync = fs.rmSync;
+    jest.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (String(target).includes('.plugin.') && String(target).endsWith('.backup')) {
+        throw new Error('backup cleanup failed');
+      }
+      return rmSync(target, options);
+    });
+
+    await PluginManager.install(pluginURL, destination);
+
+    expect(fs.readFileSync(path.join(pluginDir, 'main.js'), 'utf8')).toBe('// plugin 2.0.0');
+    expect(fs.readdirSync(destination)).toEqual(['plugin']);
     await expect(
       pluginManagement.verifyPluginInstallationIntegrity(pluginDir, identity, receiptFile)
     ).resolves.toBe(true);
@@ -885,6 +945,40 @@ describe('extra-file installation', () => {
       'verified executable'
     );
     expect(fs.existsSync(path.join(destination, 'plugin/bin/out'))).toBe(false);
+  });
+
+  test('rejects symlinks in extra-file archives before moving mapped files', async () => {
+    const mainArchive = await createArchive('main', {
+      'main.js': '// plugin',
+      'package.json': JSON.stringify({ name: 'plugin', version: '1.0.0' }),
+    });
+    const extraFolder = path.join(root, 'extra-symlink');
+    fs.mkdirSync(extraFolder);
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(
+      path.join(outside, `minikube-${process.arch}`),
+      'outside executable'
+    );
+    fs.symlinkSync(outside, path.join(extraFolder, 'out'), 'dir');
+    const extraArchivePath = path.join(root, 'extra-symlink.tar.gz');
+    await tar.c({ gzip: true, cwd: extraFolder, file: extraArchivePath }, ['out']);
+    const extraArchive = fs.readFileSync(extraArchivePath);
+    const extraChecksum = crypto.createHash('sha256').update(extraArchive).digest('hex');
+    global.fetch = jest.fn(async url => {
+      if (url === 'https://artifacthub.io/api/v1/packages/headlamp/example/plugin') {
+        const pluginMetadata = metadata(extraChecksum);
+        pluginMetadata.data['headlamp/plugin/archive-checksum'] = mainArchive.checksum;
+        return new Response(JSON.stringify(pluginMetadata), { status: 200 });
+      }
+      if (url === mainArchiveURL) return new Response(mainArchive.bytes, { status: 200 });
+      if (url === extraArchiveURL) return new Response(extraArchive, { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    await expect(
+      PluginManager.install(pluginURL, path.join(root, 'installed'))
+    ).rejects.toThrow('Unsupported plugin archive entry: SymbolicLink');
   });
 });
 

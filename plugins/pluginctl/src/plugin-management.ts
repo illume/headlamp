@@ -902,19 +902,43 @@ export class PluginManager {
       }
       // move the plugin to the destination folder
       const bundlePath = path.join(destinationFolder, path.basename(name));
-      moveDirs(tempFolder, bundlePath);
+      const backupPath = fs.existsSync(bundlePath)
+        ? path.join(
+            path.dirname(destinationFolder),
+            `.${path.basename(bundlePath)}.${crypto.randomBytes(8).toString('hex')}.backup`
+          )
+        : null;
+      if (backupPath) {
+        fs.renameSync(bundlePath, backupPath);
+      }
       try {
-        await recordPluginExecutableIntegrity(bundlePath, executablePaths);
-        if (installationIntegrityEnabled) {
-          await recordPluginInstallationIntegrity(bundlePath, {
-            repository: pluginData.repository.name,
-            package: pluginData.name,
-            packageId: pluginData.packageId,
-            repositoryId: pluginData.repository.repositoryId,
-          });
+        moveDirs(tempFolder, bundlePath);
+        try {
+          await recordPluginExecutableIntegrity(bundlePath, executablePaths);
+          if (installationIntegrityEnabled) {
+            await recordPluginInstallationIntegrity(bundlePath, {
+              repository: pluginData.repository.name,
+              package: pluginData.name,
+              packageId: pluginData.packageId,
+              repositoryId: pluginData.repository.repositoryId,
+            });
+          }
+        } catch (error) {
+          fs.rmSync(bundlePath, { recursive: true, force: true });
+          throw error;
+        }
+        if (backupPath) {
+          try {
+            fs.rmSync(backupPath, { recursive: true, force: true });
+          } catch (error) {
+            console.error(`Failed to remove plugin installation backup ${backupPath}:`, error);
+          }
         }
       } catch (error) {
         fs.rmSync(bundlePath, { recursive: true, force: true });
+        if (backupPath && fs.existsSync(backupPath)) {
+          fs.renameSync(backupPath, bundlePath);
+        }
         throw error;
       }
       if (progressCallback) {
@@ -1312,6 +1336,7 @@ async function downloadExtractArchive(
     ) {
       throw new Error('package.json must contain a nonempty name and a valid version');
     }
+    await pluginBundleFiles(tempFolder);
   } catch (error) {
     fs.rmSync(tempDir, { recursive: true, force: true });
     throw new Error(
@@ -1452,6 +1477,7 @@ async function downloadExtraFiles(
         signal,
         0 // tarStrip
       );
+      await pluginBundleFiles(binDir);
     } catch (e) {
       const message = `Failed to download extra file ${file.url}: ${
         e instanceof Error ? e.message : String(e)
@@ -1600,6 +1626,7 @@ async function downloadAndExtractSingleArchive(
     // Extract the archive
     const archStream = new stream.PassThrough();
     archStream.end(archBuffer);
+    let unsupportedArchiveEntry: string | undefined;
 
     try {
       await pipeline(
@@ -1609,8 +1636,23 @@ async function downloadAndExtractSingleArchive(
           cwd: extractFolder,
           strip: tarStrip,
           sync: true,
+          filter: (entryPath, entry) => {
+            if (
+              'type' in entry &&
+              ['Link', 'SymbolicLink', 'CharacterDevice', 'BlockDevice', 'FIFO'].includes(
+                entry.type
+              )
+            ) {
+              unsupportedArchiveEntry ??= `${entry.type} ${entryPath}`;
+              return false;
+            }
+            return true;
+          },
         })
       );
+      if (unsupportedArchiveEntry) {
+        throw new Error(`Unsupported plugin archive entry: ${unsupportedArchiveEntry}`);
+      }
     } catch (error) {
       fs.rmSync(path.dirname(extractFolder), { recursive: true, force: true });
       throw error;
