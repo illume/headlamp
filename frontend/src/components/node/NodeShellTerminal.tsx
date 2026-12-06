@@ -360,6 +360,7 @@ export function NodeShellTerminal(props: NodeShellTerminalProps) {
   }
 
   useEffect(() => {
+    const abortController = abortControllerRef.current;
     const handleBeforeUnload = () => {
       requestShellExit('window-beforeunload');
     };
@@ -368,7 +369,7 @@ export function NodeShellTerminal(props: NodeShellTerminalProps) {
 
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      abortControllerRef.current.abort();
+      abortController.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
