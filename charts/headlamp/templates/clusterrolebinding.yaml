@@ -1,17 +1,6 @@
 {{- $create := .Values.clusterRoleBinding.create -}}
 {{- $automaticUpgrade := and .Release.IsUpgrade (not (kindIs "bool" $create)) -}}
 {{- $name := printf "%s-admin" (include "headlamp.fullname" .) -}}
-{{- $existing := dict -}}
-{{- if $automaticUpgrade -}}
-  {{- $existing = lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $name -}}
-{{- end -}}
-{{- $existingOwned := false -}}
-{{- if not (empty $existing) -}}
-  {{- $annotations := default (dict) $existing.metadata.annotations -}}
-  {{- $existingOwned = and
-        (eq (get $annotations "meta.helm.sh/release-name") .Release.Name)
-        (eq (get $annotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
-{{- end -}}
 {{- $previouslyManaged := true -}}
 {{- if $automaticUpgrade -}}
   {{- $deployment := lookup "apps/v1" "Deployment" (include "headlamp.namespace" .) (include "headlamp.fullname" .) -}}
@@ -21,6 +10,17 @@
       {{- $previouslyManaged = eq (get $annotations "headlamp.dev/cluster-role-binding-managed") "true" -}}
     {{- end -}}
   {{- end -}}
+{{- end -}}
+{{- $existing := dict -}}
+{{- if and $automaticUpgrade $previouslyManaged -}}
+  {{- $existing = lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $name -}}
+{{- end -}}
+{{- $existingOwned := false -}}
+{{- if not (empty $existing) -}}
+  {{- $annotations := default (dict) $existing.metadata.annotations -}}
+  {{- $existingOwned = and
+        (eq (get $annotations "meta.helm.sh/release-name") .Release.Name)
+        (eq (get $annotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
 {{- end -}}
 {{- $preserveExisting := and .Release.IsUpgrade $existingOwned -}}
 {{- if and $automaticUpgrade $previouslyManaged (not (empty $existing)) (not $existingOwned) -}}
