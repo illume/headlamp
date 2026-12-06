@@ -60,6 +60,42 @@ Run the following commands from your project directory:
 
 These steps ensure your code is functional, well-typed, and formatted consistently.
 
+Run the deterministic repository checks for changed files with:
+
+- `npm run ci:policies` - Check source copy, names, suppressions, debug output,
+  linked work markers, types, and spelling.
+- `npm run ci:policies:test` - Run focused tests for the policy rules.
+- `npm run ci:generated` - Regenerate known translations when their workspace
+  changes.
+
+CI examines added and changed lines so existing compatibility work does not
+turn into unrelated repository-wide churn. The checks are scoped to frontend,
+Electron, backend, plugin, and documentation source. Generated files, snapshots,
+translations, vendored plugin examples, and package locks are excluded from
+spelling and naming checks.
+
+The policies are:
+
+- Do not add explicit TypeScript `any` or `unknown` assertions. Keep types narrow
+  and pass the package typecheck.
+- Do not add console, debugger, or language-specific debug-print calls to
+  application code. Use the owning package's logger; test and CLI diagnostic
+  entrypoints are outside this application-source rule.
+- New JSX components use PascalCase files, hooks use `useThing.tsx`, tests use
+  `<subject>.test.ts(x)`, and newly created directories use lower kebab-case.
+- TODO and FIXME comments must link to a Headlamp GitHub issue.
+- Lint and TypeScript suppressions must target one line, state a reason, and
+  end with `Issue: https://github.com/kubernetes-sigs/headlamp/issues/<number>`.
+  Broad `eslint-disable` and `@ts-ignore` directives are not accepted.
+- Prefer arrow callbacks when they do not need their own `this`. Named functions,
+  object/class methods, and functions that require hoisting remain declarations.
+- Add project terms to `cspell.json` only when they are intentionally used names,
+  commands, or domain vocabulary. Fix ordinary misspellings instead.
+
+When a legacy source genuinely cannot follow one of these rules, add a narrow
+path exception in the check implementation with an issue link and the reason;
+do not disable the check globally.
+
 ---
 
 ### 2. Follow Commit Guidelines

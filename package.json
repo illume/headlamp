@@ -23,6 +23,9 @@
     "test": "npm run backend:test && npm run frontend:test",
     "lint": "npm run backend:lint && npm run frontend:lint && npm run app:lint",
     "lint:fix": "npm run backend:lint:fix && npm run frontend:lint:fix && npm run app:lint:fix",
+    "ci:policies": "node tools/ci/check-policies.cjs",
+    "ci:policies:test": "node --test tools/ci/check-policies.test.cjs tools/ci/check-generated.test.cjs",
+    "ci:generated": "node tools/ci/check-generated.cjs",
     "clean": "rm -rf frontend/build frontend/node_modules app/node_modules app/dist backend/headlamp-server backend/headlamp-server.exe node_modules",
     "backend:build": "cd backend && node ../tools/build-backend.js -o ./headlamp-server ./cmd",
     "backend:lint": "npm run backend:install:linter && cd backend && ./tools/golangci-lint run",
@@ -95,6 +98,7 @@
   "devDependencies": {
     "concurrently": "^8.2.2",
     "cross-env": "^7.0.3",
+    "cspell": "^10.7.0",
     "tsx": "4.23.1"
   },
   "keywords": [

@@ -49,12 +49,14 @@ function plugin(folder = '.', extra = {}) {
   fs.ensureDirSync(path.join(folder, 'src'));
   fs.ensureDirSync(path.join(folder, 'node_modules'));
   fs.writeJsonSync(path.join(folder, 'package.json'), {
-    name: path.basename(path.resolve(folder)),
+    name: path.basename(path.resolve(folder)).toLowerCase(),
     version: '1.0.0',
+    description: 'A test plugin',
     scripts: {},
     devDependencies: { '@headlamp-k8s/eslint-config': 'old', '@kinvolk/headlamp-plugin': 'old' },
     ...extra,
   });
+  fs.writeFileSync(path.join(folder, 'README.md'), '# A test plugin\n');
   fs.writeFileSync(path.join(folder, 'src/index.tsx'), 'export const original = true;');
 }
 

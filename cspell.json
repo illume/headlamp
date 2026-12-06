@@ -1,0 +1,30 @@
+{
+  "version": "0.2",
+  "language": "en",
+  "useGitignore": true,
+  "ignorePaths": [
+    "**/*.snap",
+    "**/*.storyshot",
+    "**/locales/**",
+    "**/package-lock.json",
+    "frontend/public/**",
+    "plugins/headlamp-plugin/lib/**",
+    "plugins/headlamp-plugin/examples/**",
+    "plugins/headlamp-plugin/official-plugins/**"
+  ],
+  "words": [
+    "ArtifactHub",
+    "Headlamp",
+    "Kinvolk",
+    "Kubernetes",
+    "Minikube",
+    "Rspack",
+    "Storybook",
+    "TypeScript",
+    "Vitest",
+    "Vite",
+    "kubeconfig",
+    "kubeconfigs",
+    "headlamp"
+  ]
+}
