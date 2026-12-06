@@ -36,7 +36,10 @@
 {{- $readOnlyRootFs := eq (include "headlamp.readOnlyRootFilesystem" .Values) "true" }}
 {{- $pluginManagerSecurityContext := dict }}
 {{- if .Values.pluginsManager.securityContext }}
-{{- $pluginManagerSecurityContext = .Values.pluginsManager.securityContext }}
+{{- $pluginManagerSecurityContext = deepCopy .Values.pluginsManager.securityContext }}
+{{- if and (hasKey (.Values.securityContext | default dict) "readOnlyRootFilesystem") (not (hasKey $pluginManagerSecurityContext "readOnlyRootFilesystem")) }}
+{{- $_ := set $pluginManagerSecurityContext "readOnlyRootFilesystem" .Values.securityContext.readOnlyRootFilesystem }}
+{{- end }}
 {{- else if .Values.securityContext }}
 {{- $pluginManagerSecurityContext = .Values.securityContext }}
 {{- end }}
@@ -103,6 +106,85 @@
   {{- end }}
   {{- if eq .name "OIDC_AUTO_LOGIN" }}
     {{- $oidcAutoLogin = .value | toString }}
+  {{- end }}
+{{- end }}
+
+{{- $writableRootEnv := list }}
+{{- $writablePathDefaults := dict
+      "XDG_CONFIG_HOME" "/tmp/.config"
+      "XDG_CACHE_HOME" "/tmp/.cache"
+      "XDG_DATA_HOME" "/tmp/.local/share"
+      "HELM_CONFIG_HOME" "/tmp/.config/helm"
+      "HELM_CACHE_HOME" "/tmp/.cache/helm"
+      "HELM_DATA_HOME" "/tmp/.local/share/helm" }}
+{{- $writablePathXDG := dict
+      "HELM_CONFIG_HOME" "XDG_CONFIG_HOME"
+      "HELM_CACHE_HOME" "XDG_CACHE_HOME"
+      "HELM_DATA_HOME" "XDG_DATA_HOME" }}
+{{- $normalizedEnvironment := dict }}
+{{- if $readOnlyRootFs }}
+  {{- if not (hasKey $environment "XDG_CONFIG_HOME") }}
+    {{- $_ := set $normalizedEnvironment "XDG_CONFIG_HOME" (dict "known" true "value" "/tmp/.config" "expanded" true) }}
+  {{- end }}
+  {{- range $envEntry := $env }}
+    {{- $value := "" }}
+    {{- if hasKey $envEntry "value" }}
+      {{- $value = $envEntry.value | toString }}
+    {{- end }}
+    {{- $resolved := include "headlamp.literalEnvValue" (dict "state" (dict "known" (hasKey $envEntry "value") "value" $value) "environment" $normalizedEnvironment) | fromJson }}
+    {{- if and (has $envEntry.name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME")) $resolved.known (eq $resolved.value "") (not (hasKey $envEntry "valueFrom")) }}
+      {{- $resolved = dict "known" true "value" (get $writablePathDefaults $envEntry.name) "expanded" true }}
+    {{- end }}
+    {{- $_ := set $normalizedEnvironment $envEntry.name $resolved }}
+  {{- end }}
+{{- end }}
+{{- if $readOnlyRootFs }}
+  {{- range $entry := list
+        (dict "name" "XDG_CONFIG_HOME" "value" "/tmp/.config" "xdgName" "")
+        (dict "name" "HELM_CONFIG_HOME" "value" "/tmp/.config/helm" "xdgName" "XDG_CONFIG_HOME")
+        (dict "name" "HELM_CACHE_HOME" "value" "/tmp/.cache/helm" "xdgName" "XDG_CACHE_HOME")
+        (dict "name" "HELM_DATA_HOME" "value" "/tmp/.local/share/helm" "xdgName" "XDG_DATA_HOME") }}
+    {{- $useDefault := not (hasKey $environment $entry.name) }}
+    {{- $useXDGDefault := true }}
+    {{- if $entry.xdgName }}
+      {{- if hasKey $environment $entry.xdgName }}
+        {{- $xdgConfigured := get $normalizedEnvironment $entry.xdgName }}
+        {{- $useXDGDefault = and $xdgConfigured.known (eq $xdgConfigured.value "") }}
+      {{- end }}
+    {{- end }}
+    {{- if and $useDefault $useXDGDefault }}
+      {{- $writableRootEnv = append $writableRootEnv (dict "name" $entry.name "value" $entry.value) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- $renderedEnv := $env }}
+{{- if $readOnlyRootFs }}
+  {{- $renderedEnv = list }}
+  {{- $renderedEnvironment := dict }}
+  {{- range $envEntry := $writableRootEnv }}
+    {{- $_ := set $renderedEnvironment $envEntry.name (dict "known" true "value" $envEntry.value "expanded" true) }}
+  {{- end }}
+  {{- range $envEntry := $env }}
+    {{- $value := "" }}
+    {{- if hasKey $envEntry "value" }}
+      {{- $value = $envEntry.value | toString }}
+    {{- end }}
+    {{- $resolved := include "headlamp.literalEnvValue" (dict "state" (dict "known" (hasKey $envEntry "value") "value" $value) "environment" $renderedEnvironment) | fromJson }}
+    {{- $renderedValue := $resolved }}
+    {{- $replaceWithDefault := true }}
+    {{- $xdgName := get $writablePathXDG $envEntry.name }}
+    {{- if and $xdgName (hasKey $normalizedEnvironment $xdgName) (hasKey $environment $xdgName) }}
+      {{- $xdgConfigured := get $normalizedEnvironment $xdgName }}
+      {{- $replaceWithDefault = and $xdgConfigured.known (eq $xdgConfigured.value "") }}
+    {{- end }}
+    {{- if and $replaceWithDefault (has $envEntry.name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (not (hasKey $envEntry "valueFrom")) $resolved.known (eq $resolved.value "") }}
+      {{- $envEntry = deepCopy $envEntry }}
+      {{- $defaultValue := get $writablePathDefaults $envEntry.name }}
+      {{- $_ := set $envEntry "value" $defaultValue }}
+      {{- $renderedValue = dict "known" true "value" $defaultValue "expanded" true }}
+    {{- end }}
+    {{- $renderedEnv = append $renderedEnv $envEntry }}
+    {{- $_ := set $renderedEnvironment $envEntry.name $renderedValue }}
   {{- end }}
 {{- end }}
 
@@ -281,15 +363,18 @@ spec:
             {{- end }}
           image: "{{ .Values.image.registry}}/{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{ if or $oidc .Values.env $staticPluginsDisabled }}
+          {{ if or $oidc $renderedEnv $staticPluginsDisabled $writableRootEnv }}
           {{- if $oidc.externalSecret.enabled }}
           # Check if externalSecret is enabled
           envFrom:
           - secretRef:
               name: {{ $oidc.externalSecret.name }}
-          {{- if or .Values.env $staticPluginsDisabled }}
+          {{- if or $renderedEnv $staticPluginsDisabled $writableRootEnv }}
           env:
-            {{- with .Values.env }}
+            {{- with $writableRootEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- with $renderedEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
             {{- if $staticPluginsDisabled }}
@@ -299,6 +384,9 @@ spec:
           {{- end }}
           {{- else }}
           env:
+            {{- with $writableRootEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
             {{- if $oidc.secret.create }}
             {{- if $oidc.clientID }}
             - name: OIDC_CLIENT_ID
@@ -420,8 +508,8 @@ spec:
               value: {{ $oidc.autoLogin | quote }}
             {{- end }}
             {{- end }}
-            {{- if .Values.env }}
-            {{- toYaml .Values.env | nindent 12 }}
+            {{- if $renderedEnv }}
+            {{- toYaml $renderedEnv | nindent 12 }}
             {{- end }}
             {{- if $staticPluginsDisabled }}
             - name: HEADLAMP_STATIC_PLUGINS_DIR
@@ -668,10 +756,8 @@ spec:
           resources:
             {{- toYaml .Values.pluginsManager.resources | nindent 12 }}
           securityContext:
-            {{- if .Values.pluginsManager.securityContext }}
-              {{- toYaml .Values.pluginsManager.securityContext | nindent 12 }}
-            {{- else if $.Values.securityContext }}
-              {{- toYaml $.Values.securityContext | nindent 12 }}
+            {{- if $pluginManagerSecurityContext }}
+              {{- toYaml $pluginManagerSecurityContext | nindent 12 }}
             {{- else }}
               {{- $defaultSC := dict "allowPrivilegeEscalation" false "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault") "capabilities" (dict "drop" (list "ALL")) }}
               {{- toYaml $defaultSC | nindent 12 }}
