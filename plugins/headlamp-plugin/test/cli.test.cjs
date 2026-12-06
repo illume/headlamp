@@ -419,7 +419,7 @@ test('tool commands traverse package collections and propagate individual failur
   plugin('packages/two');
   const ok = await run(['lint', 'packages', '--fix']);
   assert.equal(ok.status, 0);
-  assert.equal(ok.commands.length, 2);
+  assert.equal(ok.commands.length, 4);
   assert.ok(ok.commands.every(c => c.args.includes('--fix')));
   assert.equal(
     (

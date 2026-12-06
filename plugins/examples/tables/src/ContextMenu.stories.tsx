@@ -29,7 +29,7 @@ export default {
       </MemoryRouter>
     ),
   ],
-} as Meta;
+} satisfies Meta;
 
 const Template: StoryFn<ContextMenuProps> = args => <ContextMenu {...args} />;
 

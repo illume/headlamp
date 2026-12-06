@@ -28,7 +28,9 @@
     "kubeconfig",
     "kubeconfigs",
     "headlamp",
+    "myresources",
     "noinstall",
+    "notistack",
     "pluginctl",
     "triaging"
   ]

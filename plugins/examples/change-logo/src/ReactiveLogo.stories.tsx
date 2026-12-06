@@ -30,7 +30,7 @@ export default {
       </MemoryRouter>
     ),
   ],
-} as Meta;
+} satisfies Meta;
 
 const Template: StoryFn<AppLogoProps> = args => <ReactiveLogo {...args} />;
 

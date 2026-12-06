@@ -1633,7 +1633,7 @@ function lint(packageFolder, fix) {
     }
   }
   const policyConfig = path.resolve(__dirname, '..', 'config', 'eslint-policy.js');
-  const policyScript = `eslint --cache -c ${policyConfig} --resolve-plugins-relative-to ${path.resolve(
+  const policyScript = `eslint --cache --no-eslintrc -c ${policyConfig} --resolve-plugins-relative-to ${path.resolve(
     __dirname,
     '..'
   )} --max-warnings 0 --ext .js,.jsx,.ts,.tsx src/${fix ? ' --fix' : ''}`;

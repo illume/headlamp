@@ -20,8 +20,6 @@ class AppMenuDemo extends Plugin {
   static warnedOnce = false;
 
   initialize(): boolean {
-    console.log('app-menus plugin initialized');
-
     if (!AppMenuDemo.warnedOnce && !Headlamp.isRunningAsApp()) {
       AppMenuDemo.warnedOnce = true;
       window.alert(

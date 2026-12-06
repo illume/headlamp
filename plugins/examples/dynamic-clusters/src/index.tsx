@@ -38,11 +38,11 @@ function ClusterCreationButton() {
   useEffect(() => {
     // Fetch configuration from the backend when the component mounts
     request('/config', {}, false, false)
-      .then((response: any) => {
+      .then((response: { isDynamicClusterEnabled: boolean }) => {
         setIsDynamicClusterEnabled(response.isDynamicClusterEnabled);
       })
-      .catch((error: any) => {
-        console.error('Error fetching config:', error);
+      .catch((error: unknown) => {
+        setError(error instanceof Error ? error.message : 'Error fetching config');
       });
   }, []);
 
@@ -61,11 +61,14 @@ function ClusterCreationButton() {
           const kubeconfig = atob(base64Kubeconfig);
 
           // Attempt to parse the kubeconfig as YAML
-          const kubeconfigObject: any = yaml.load(kubeconfig);
+          const kubeconfigObject = yaml.load(kubeconfig);
 
           // Check for required fields in the kubeconfig object
           if (
             kubeconfigObject &&
+            typeof kubeconfigObject === 'object' &&
+            'apiVersion' in kubeconfigObject &&
+            'kind' in kubeconfigObject &&
             kubeconfigObject.apiVersion === 'v1' &&
             kubeconfigObject.kind === 'Config'
           ) {
@@ -74,7 +77,8 @@ function ClusterCreationButton() {
 
           return 'Invalid kubeconfig format: Missing required fields';
         } catch (error) {
-          return `Error decoding/parsing kubeconfig: ${error.message}`;
+          const message = error instanceof Error ? error.message : String(error);
+          return `Error decoding/parsing kubeconfig: ${message}`;
         }
       };
 
@@ -90,9 +94,9 @@ function ClusterCreationButton() {
         .then(() => {
           window.location.reload();
         })
-        .catch((e: any) => {
-          console.error('Error setting cluster', e);
-          setError('Error setting cluster. Please check the provided kubeconfig: ' + e.message);
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          setError('Error setting cluster. Please check the provided kubeconfig: ' + message);
         });
     } else {
       // Handle name and server submission
@@ -100,11 +104,9 @@ function ClusterCreationButton() {
         .then(() => {
           window.location.reload();
         })
-        .catch((e: any) => {
-          console.error('Error setting cluster', e);
-          setError(
-            'Error setting cluster. Please check the provided name and server: ' + e.message
-          );
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          setError('Error setting cluster. Please check the provided name and server: ' + message);
         });
     }
 

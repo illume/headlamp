@@ -205,8 +205,7 @@ function runSpelling(files) {
 
 function runEslint(files, addedLinesByFile, newFiles, all) {
   const relevant = files.filter(
-    file =>
-      sourceRoots.some(root => file.startsWith(root)) && /\.(?:js|jsx|ts|tsx)$/.test(file)
+    file => sourceRoots.some(root => file.startsWith(root)) && /\.(?:js|jsx|ts|tsx)$/.test(file)
   );
   if (relevant.length === 0) return [];
   const pluginRoot = path.join(process.cwd(), 'plugins/headlamp-plugin');
@@ -221,6 +220,7 @@ function runEslint(files, addedLinesByFile, newFiles, all) {
     eslint,
     [
       '--no-ignore',
+      '--no-eslintrc',
       '--config',
       config,
       '--resolve-plugins-relative-to',
@@ -232,7 +232,9 @@ function runEslint(files, addedLinesByFile, newFiles, all) {
     { cwd: process.cwd(), encoding: 'utf8' }
   );
   if (result.error)
-    return [`Unable to run ESLint policy checks: ${result.error.message}. Run npm ci in plugins/headlamp-plugin.`];
+    return [
+      `Unable to run ESLint policy checks: ${result.error.message}. Run npm ci in plugins/headlamp-plugin.`,
+    ];
   let reports;
   try {
     reports = JSON.parse(result.stdout || '[]');
@@ -250,7 +252,9 @@ function runEslint(files, addedLinesByFile, newFiles, all) {
         (newFiles.has(file) && message.ruleId?.startsWith('check-file/'))
       ) {
         findings.push(
-          `${file}:${message.line}:${message.column}: ${message.message} (${message.ruleId || 'parse'})`
+          `${file}:${message.line}:${message.column}: ${message.message} (${
+            message.ruleId || 'parse'
+          })`
         );
       }
     }

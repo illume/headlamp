@@ -98,9 +98,15 @@ test('shared ESLint policy rejects debug output, any, casts, callbacks and spec 
   });
   const invalid = await eslint.lintText(
     'const value: any = input as unknown; values.map(function (item) { console.log(item); return item; }); debugger;',
-    { filePath: path.join(__dirname, '../src/Thing.spec.tsx') }
+    { filePath: path.join(__dirname, '../src/Thing.tsx') }
   );
-  const rules = invalid[0].messages.map(message => message.ruleId);
+  const specName = await eslint.lintText('export const value = 1;', {
+    filePath: path.join(__dirname, '../src/Thing.spec.tsx'),
+  });
+  const rules = [
+    ...invalid[0].messages.map(message => message.ruleId),
+    ...specName[0].messages.map(message => message.ruleId),
+  ];
   assert.ok(rules.includes('no-console'));
   assert.ok(rules.includes('no-debugger'));
   assert.ok(rules.includes('@typescript-eslint/no-explicit-any'));
@@ -108,9 +114,8 @@ test('shared ESLint policy rejects debug output, any, casts, callbacks and spec 
   assert.ok(rules.includes('prefer-arrow-callback'));
   assert.ok(rules.includes('check-file/filename-blocklist'));
 
-  const valid = await eslint.lintText(
-    'export const values = [1, 2].map(item => item);',
-    { filePath: path.join(__dirname, '../src/Thing.tsx') }
-  );
+  const valid = await eslint.lintText('export const values = [1, 2].map(item => item);', {
+    filePath: path.join(__dirname, '../src/Thing.tsx'),
+  });
   assert.deepEqual(valid[0].messages, []);
 });

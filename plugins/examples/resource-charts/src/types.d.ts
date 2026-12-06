@@ -35,7 +35,7 @@ declare module '@mui/material/styles' {
       error: {
         main: string;
       };
-      [key: string]: any;
+      [key: string]: unknown;
     };
   }
 }

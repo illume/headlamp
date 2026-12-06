@@ -47,9 +47,7 @@ test('policy checks reject Go debug output, unlinked tasks and invalid suppressi
   ]);
   assert.equal(findings.length, 2);
   assert.match(
-    checkLines('backend/pkg/example/example.go', [
-      { number: 1, text: 'fmt.Println("debug")' },
-    ])[0],
+    checkLines('backend/pkg/example/example.go', [{ number: 1, text: 'fmt.Println("debug")' }])[0],
     /Go debug output/
   );
 });
@@ -66,16 +64,10 @@ test('filename policy checks components, tests, extensions and directories', () 
 });
 
 test('ESLint policy enforces JS and TypeScript rules on newly added lines only', t => {
-  const file = 'plugins/headlamp-plugin/src/policy-fixture.tsx';
-  fs.mkdirSync('plugins/headlamp-plugin/src', { recursive: true });
+  const file = 'plugins/headlamp-plugin/test/policy-fixture.tsx';
   fs.writeFileSync(file, 'export const unsafe: any = 1;\n');
   t.after(() => fs.rmSync(file, { force: true }));
-  const result = runEslint(
-    [file],
-    new Map([[file, new Set([1])]]),
-    new Set(),
-    false
-  );
+  const result = runEslint([file], new Map([[file, new Set([1])]]), new Set(), false);
   assert.ok(result.some(finding => finding.includes('@typescript-eslint/no-explicit-any')));
   assert.deepEqual(runEslint([], new Map(), new Set(), false), []);
 });

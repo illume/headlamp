@@ -47,8 +47,16 @@ function getResourceName(event: HeadlampEvent): string | undefined {
     return undefined;
   }
 
-  const resource = event.data.resource as { getName?: () => string } | undefined;
-  return resource?.getName?.();
+  const resource = event.data.resource;
+  if (
+    !resource ||
+    typeof resource !== 'object' ||
+    !('getName' in resource) ||
+    typeof resource.getName !== 'function'
+  ) {
+    return undefined;
+  }
+  return resource.getName();
 }
 
 function EventNotifier() {

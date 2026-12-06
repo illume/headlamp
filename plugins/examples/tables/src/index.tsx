@@ -33,7 +33,7 @@ export function ContextMenu(props: ContextMenuProps) {
   const [anchorEl, setAnchorEl] = React.useState(null);
   const history = useHistory();
 
-  function openMenu(event: any) {
+  function openMenu(event: React.MouseEvent<HTMLButtonElement>) {
     setAnchorEl(event.currentTarget);
   }
 
@@ -85,7 +85,7 @@ registerResourceTableColumnsProcessor(function setupContextMenuForPodsList({ id,
   //
   // Plugins can use their own IDs (with their own prefixes) for tables.
   if (id === 'headlamp-pods') {
-    const podColumns = columns as ResourceTableColumn<Pod>[];
+    const podColumns: ResourceTableColumn<Pod>[] = columns;
     podColumns.push({
       label: '',
       getValue: (pod: Pod) => pod.getDetailsLink(),
