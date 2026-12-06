@@ -147,6 +147,35 @@ describe('NodeShellTerminal', () => {
     expect(mockApply).toHaveBeenCalledTimes(1);
   });
 
+  it('does not create a debugger pod when closed while admin settings are pending', async () => {
+    store.dispatch(
+      setAdminSettings({
+        defaults: null,
+        display: {},
+        clusterDefinedSettings: {},
+        clusterDefined: {},
+        sources: {},
+      })
+    );
+    const onClose = vi.fn();
+    render(
+      <TestContext>
+        <NodeShellTerminal item={fakeNode} onClose={onClose} />
+      </TestContext>
+    );
+
+    const launch = terminalHookArgsRef.current.connectStream(vi.fn(), vi.fn());
+    await Promise.resolve();
+    expect(mockApply).not.toHaveBeenCalled();
+
+    terminalHookArgsRef.current.onClose();
+    store.dispatch(setAdminSettings(parseAdminSettings({})));
+    await launch;
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockApply).not.toHaveBeenCalled();
+  });
+
   it('handles missing cluster in connectStream', async () => {
     mockGetCluster.mockReturnValue(null);
 

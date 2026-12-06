@@ -104,7 +104,7 @@ function uniqueString() {
   return res;
 }
 
-function waitForClusterSettingsReadiness(cluster: string): Promise<void> {
+function waitForClusterSettingsReadiness(cluster: string, signal: AbortSignal): Promise<void> {
   const isReady = () => {
     const { clusterSettingsReady, defaults, sources } = store.getState().adminSettings;
     return (
@@ -114,17 +114,33 @@ function waitForClusterSettingsReadiness(cluster: string): Promise<void> {
     );
   };
 
-  if (isReady()) {
+  if (signal.aborted || isReady()) {
     return Promise.resolve();
   }
 
   return new Promise(resolve => {
-    const unsubscribe = store.subscribe(() => {
+    let settled = false;
+    let unsubscribe = () => {};
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      unsubscribe();
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+
+    signal.addEventListener('abort', finish, { once: true });
+    unsubscribe = store.subscribe(() => {
       if (isReady()) {
-        unsubscribe();
-        resolve();
+        finish();
       }
     });
+
+    if (signal.aborted || isReady()) {
+      finish();
+    }
   });
 }
 
@@ -146,9 +162,14 @@ async function shell(
   onExec: StreamResultsCb,
   onConnect: () => void,
   onError: (message?: string) => void,
-  disabledMessage: string
+  disabledMessage: string,
+  signal: AbortSignal
 ) {
-  await waitForClusterSettingsReadiness(cluster);
+  await waitForClusterSettingsReadiness(cluster, signal);
+  if (signal.aborted) {
+    return {};
+  }
+
   const clusterSettings = loadClusterSettings(cluster);
   const { config, adminSettings } = store.getState();
   const { linuxImage, namespace, isEnabled } = resolveNodeShellSettings(
@@ -163,6 +184,9 @@ async function shell(
   }
   const podName = `node-debugger-${item.getName()}-${uniqueString()}`;
   const kubePod = shellPod(podName, namespace, item.getName(), linuxImage);
+  if (signal.aborted) {
+    return {};
+  }
   try {
     await apply(kubePod, cluster);
   } catch (e) {
@@ -198,6 +222,7 @@ export function NodeShellTerminal(props: NodeShellTerminalProps) {
   const [terminalContainerRef, setTerminalContainerRef] = useState<HTMLElement | null>(null);
   const exitSentRef = useRef(false);
   const pendingExitRef = useRef(false);
+  const abortControllerRef = useRef(new AbortController());
   const { t } = useTranslation(['translation']);
   const { enqueueSnackbar } = useSnackbar();
 
@@ -227,7 +252,8 @@ export function NodeShellTerminal(props: NodeShellTerminalProps) {
           });
           xtermRef.current?.xterm.writeln(`\r\n${t('translation|Error')}: ${message}\r\n`);
         },
-        t('translation|Node shells are disabled in settings')
+        t('translation|Node shells are disabled in settings'),
+        abortControllerRef.current.signal
       );
       return {
         stream,
@@ -273,6 +299,7 @@ export function NodeShellTerminal(props: NodeShellTerminalProps) {
   };
 
   function wrappedOnClose() {
+    abortControllerRef.current.abort();
     requestShellExit('dialog-close');
     if (onClose) {
       onClose();
@@ -341,6 +368,7 @@ export function NodeShellTerminal(props: NodeShellTerminalProps) {
 
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      abortControllerRef.current.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
