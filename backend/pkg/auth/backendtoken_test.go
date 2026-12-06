@@ -427,3 +427,27 @@ func TestNewBackendTokenProxyDerivesForwardedProtoFromTLS(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, response.StatusCode)
 	require.Equal(t, "https", <-receivedProto)
 }
+
+func TestNewBackendTokenProxyDoesNotTrustRemoteServiceRequests(t *testing.T) {
+	receivedToken := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedToken <- r.Header.Get(backendTokenHeader)
+
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(upstream.Close)
+
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+
+	proxy := auth.NewBackendTokenProxy(target, func() string { return "proxy-token" })
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://headlamp.example/resource", nil)
+	request.RemoteAddr = "198.51.100.20:1234"
+	request.Header.Set(backendTokenHeader, "client-token")
+
+	response := httptest.NewRecorder()
+	proxy.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusNoContent, response.Code)
+	require.Empty(t, <-receivedToken)
+}

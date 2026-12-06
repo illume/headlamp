@@ -23,6 +23,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -316,9 +317,23 @@ func NewBackendTokenProxy(target *url.URL, token func() string) http.Handler {
 			proxyRequest.Out.Header.Set("X-Forwarded-Proto", forwardedProto)
 			proxyRequest.Out.Header.Del(backendTokenHeader)
 			stripBackendTokenProtocols(proxyRequest.Out.Header)
-			proxyRequest.Out.Header.Set(backendTokenHeader, token())
+
+			if isLoopbackRemoteAddress(proxyRequest.In.RemoteAddr) {
+				proxyRequest.Out.Header.Set(backendTokenHeader, token())
+			}
 		},
 	}
+}
+
+func isLoopbackRemoteAddress(remoteAddress string) bool {
+	host, _, err := net.SplitHostPort(remoteAddress)
+	if err != nil {
+		return false
+	}
+
+	address := net.ParseIP(host)
+
+	return address != nil && address.IsLoopback()
 }
 
 func stripBackendTokenProtocols(header http.Header) {

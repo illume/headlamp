@@ -85,6 +85,7 @@ func startGatewayProcessWithToken(t *testing.T, tlsEnabled bool, token string) *
 		"-enable-dynamic-clusters",
 		"-listen-addr=127.0.0.1",
 		"-port=" + strconv.Itoa(publicPort),
+		"-backend-token-proxy",
 		"-backend-token-proxy-port=" + strconv.Itoa(protectedPort),
 		"-html-static-dir=" + staticDirectory,
 		"-log-level=warn",

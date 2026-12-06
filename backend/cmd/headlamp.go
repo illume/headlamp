@@ -951,7 +951,23 @@ func loadDynamicClusters(config *HeadlampConfig, path string, skipFunc func(kube
 		return
 	}
 
-	err := kubeconfig.LoadAndStoreKubeConfigs(config.KubeConfigStore, path, kubeconfig.DynamicCluster, skipFunc)
+	filter := skipFunc
+	if config.UseInCluster {
+		filter = func(context kubeconfig.Context) bool {
+			if err := rejectInClusterLocalCredentials(&context); err != nil {
+				logger.Log(logger.LevelWarn,
+					map[string]string{logFieldCluster: context.Name},
+					err,
+					"removing unsupported credentials from persisted dynamic cluster",
+				)
+				clearInClusterLocalCredentials(context.AuthInfo)
+			}
+
+			return skipFunc != nil && skipFunc(context)
+		}
+	}
+
+	err := kubeconfig.LoadAndStoreKubeConfigs(config.KubeConfigStore, path, kubeconfig.DynamicCluster, filter)
 	if err != nil {
 		logger.Log(logger.LevelError, map[string]string{"kubeconfig": path}, err,
 			"loading the kubeconfig of dynamically added clusters")
@@ -2226,7 +2242,7 @@ func StartHeadlampServer(config *HeadlampConfig) {
 // runServer creates the HTTP server, sets up graceful shutdown, starts
 // listening (TLS or plain), and handles the server completion and errors.
 func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
-	if config.UseInCluster || config.BackendTokenProxy {
+	if config.BackendTokenProxy {
 		runBackendTokenProxyServer(config, cancel, handler)
 		return
 	}
@@ -3295,7 +3311,12 @@ func (c *HeadlampConfig) processClusterRequest(clusterReq ClusterReq) ([]kubecon
 		return c.processKubeConfig(clusterReq)
 	}
 
-	return c.processManualConfig(clusterReq)
+	contexts, setupErrors := c.processManualConfig(clusterReq)
+	if err := c.validateClusterReplacements(contexts); err != nil {
+		return nil, append(setupErrors, err)
+	}
+
+	return contexts, setupErrors
 }
 
 // processKubeConfig processes the kubeconfig request.
@@ -3322,6 +3343,10 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 				return nil, append(setupErrors, err)
 			}
 		}
+	}
+
+	if err := c.validateClusterReplacements(contexts); err != nil {
+		return nil, append(setupErrors, err)
 	}
 
 	if len(setupErrors) == 0 {
@@ -3356,6 +3381,42 @@ func rejectInClusterLocalCredentials(context *kubeconfig.Context) error {
 			"context %q contains a backend-local credential file not allowed in-cluster",
 			context.Name,
 		)
+	}
+
+	return nil
+}
+
+func clearInClusterLocalCredentials(info *api.AuthInfo) {
+	if info == nil {
+		return
+	}
+
+	info.Exec = nil
+	info.AuthProvider = nil
+	info.TokenFile = ""
+	info.ClientCertificate = ""
+	info.ClientKey = ""
+}
+
+func (c *HeadlampConfig) validateClusterReplacements(contexts []kubeconfig.Context) error {
+	if !c.UseInCluster {
+		return nil
+	}
+
+	for i := range contexts {
+		existing, err := c.KubeConfigStore.GetContext(contexts[i].Name)
+		if err != nil {
+			continue
+		}
+
+		switch existing.Source {
+		case kubeconfig.InCluster, kubeconfig.ClusterInventory, kubeconfig.DiscoveredCluster:
+			return fmt.Errorf("context %q is managed by Headlamp configuration", contexts[i].Name)
+		case kubeconfig.KubeConfig:
+			if !c.AllowKubeconfigChanges {
+				return fmt.Errorf("context %q cannot replace a persistent kubeconfig", contexts[i].Name)
+			}
+		}
 	}
 
 	return nil

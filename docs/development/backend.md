@@ -89,9 +89,11 @@ behavior. With the proxy flag, Headlamp generates a 256-bit process-local token
 automatically, rotates it every 24 hours, and retains the previous value for one
 minute to finish in-flight requests.
 
-The Helm chart enables `-backend-token-proxy` by default; it does not create or
-mount a Secret. Headlamp runs the protected backend on loopback and the public
-gateway overwrites client headers before forwarding HTTP and WebSocket requests.
+The Helm chart leaves this option disabled. A custom deployment can enable it
+when a same-pod trusted proxy connects to Headlamp over loopback. The public
+gateway overwrites client headers and injects the private token only for
+loopback callers. Direct network Service requests therefore fail the protected
+listener's token check.
 
 When enforcement is active, callers to the protected listener must send the
 active value in the `X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use
@@ -99,7 +101,7 @@ Headlamp's private backend-token subprotocol. The backend validates this
 credential before normal user authentication and Kubernetes authorization, then
 removes it before forwarding the request upstream. A bearer token or other user
 credential cannot substitute for the backend token. See
-[Security Requirements and Expectations](../installation/security.md#default-in-cluster-backend-token-protection)
+[Security Requirements and Expectations](../installation/security.md#optional-in-cluster-backend-token-protection)
 for deployment and trusted-gateway guidance.
 
 ## Multiplexed WebSocket ownership

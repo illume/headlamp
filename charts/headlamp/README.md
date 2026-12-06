@@ -124,12 +124,6 @@ $ helm upgrade my-headlamp headlamp/headlamp \
 | image.repository | string | `"headlamp-k8s/headlamp"` | Container image name |
 | image.tag | string | `""` | Container image tag (defaults to Chart appVersion) |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
-In-cluster chart deployments enable backend-token protection by default. The
-chart keeps the protected backend on loopback and places Headlamp's token gateway
-on the Service port. The gateway strips client-supplied backend-token headers
-and private WebSocket protocols before injecting its process-local value.
-Headlamp generates this 256-bit process-local token itself, rotates it
-automatically, and never stores it in a Kubernetes Secret or frontend asset.
 
 ### Application Configuration
 

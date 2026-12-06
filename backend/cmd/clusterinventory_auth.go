@@ -30,6 +30,7 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authenticationv1beta1 "k8s.io/api/authentication/v1beta1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 )
@@ -37,6 +38,8 @@ import (
 var errUserAuthRequired = errors.New("user authentication is required for this OIDC connection")
 
 var errClusterManagementNotAllowed = errors.New("user is not authorized to manage Headlamp clusters")
+
+var errSelfSubjectReviewUnavailable = errors.New("SelfSubjectReview is unavailable")
 
 func authenticateInClusterUser(
 	c *HeadlampConfig,
@@ -65,13 +68,23 @@ func authenticateInClusterUser(
 }
 
 var authenticateClusterManagementUser = func(c *HeadlampConfig, r *http.Request, token string) error {
-	client, username, err := authenticateInClusterUser(c, r, token)
+	inClusterContext := c.clusterManagementContext
+	if inClusterContext == nil {
+		return errors.New("in-cluster authentication context is unavailable")
+	}
+
+	client, err := newUserClient(inClusterContext, token, 1)
 	if err != nil {
 		return err
 	}
 
 	authContext, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+
+	username, identityErr := authenticateClusterManagementIdentity(authContext, client)
+	if identityErr != nil && !errors.Is(identityErr, errSelfSubjectReviewUnavailable) {
+		return identityErr
+	}
 
 	accessReview, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(
 		authContext,
@@ -87,7 +100,7 @@ var authenticateClusterManagementUser = func(c *HeadlampConfig, r *http.Request,
 		metav1.CreateOptions{},
 	)
 	if err != nil {
-		return err
+		return errors.Join(identityErr, err)
 	}
 
 	if !accessReview.Status.Allowed {
@@ -113,6 +126,11 @@ func authenticateClusterManagementIdentity(ctx context.Context, client kubernete
 		metav1.CreateOptions{},
 	)
 	if legacyErr != nil {
+		if (apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err)) &&
+			(apierrors.IsNotFound(legacyErr) || apierrors.IsMethodNotSupported(legacyErr)) {
+			return "", errSelfSubjectReviewUnavailable
+		}
+
 		return "", errors.Join(err, legacyErr)
 	}
 
@@ -173,8 +191,41 @@ func (c *HeadlampConfig) clusterManagementHandler(next http.Handler) http.Handle
 			return
 		}
 
+		if c.operatorOwnedClusterManagementRequest(r) {
+			http.Error(w, "cluster is managed by Headlamp configuration", http.StatusForbidden)
+			return
+		}
+
 		next.ServeHTTP(w, r)
 	}))
+}
+
+func (c *HeadlampConfig) operatorOwnedClusterManagementRequest(r *http.Request) bool {
+	name := mux.Vars(r)["name"]
+	if name == "" {
+		return false
+	}
+
+	pathTemplate, _ := mux.CurrentRoute(r).GetPathTemplate()
+	if r.Method == http.MethodPut &&
+		!strings.HasSuffix(pathTemplate, "/tags") &&
+		r.Header.Get("X-HEADLAMP-USER-ID") != "" {
+		return false
+	}
+
+	context, err := c.KubeConfigStore.GetContext(name)
+	if err != nil {
+		return false
+	}
+
+	switch context.Source {
+	case kubeconfig.InCluster, kubeconfig.ClusterInventory, kubeconfig.DiscoveredCluster:
+		return true
+	case kubeconfig.KubeConfig:
+		return !c.AllowKubeconfigChanges
+	default:
+		return false
+	}
 }
 
 func (c *HeadlampConfig) inClusterUserHandler(next http.Handler) http.Handler {

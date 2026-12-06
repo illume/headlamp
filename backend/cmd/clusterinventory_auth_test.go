@@ -38,6 +38,7 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authenticationv1beta1 "k8s.io/api/authentication/v1beta1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -66,8 +67,8 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 		reactor := func(action k8stesting.Action) (bool, runtime.Object, error) {
 			switch review := action.(k8stesting.CreateAction).GetObject().(type) {
 			case *authenticationv1.SelfSubjectReview:
-				if token == "legacy-user-token" {
-					return true, nil, fmt.Errorf("authentication.k8s.io/v1 unavailable")
+				if token == "legacy-user-token" || token == "pre-selfsubjectreview-user-token" {
+					return true, nil, apierrors.NewNotFound(authenticationv1.Resource("selfsubjectreviews"), "")
 				}
 
 				if token == "valid-user-token" || token == "unauthorized-user-token" {
@@ -80,11 +81,19 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 
 				return true, review, nil
 			case *authenticationv1beta1.SelfSubjectReview:
+				if token == "pre-selfsubjectreview-user-token" {
+					return true, nil, apierrors.NewNotFound(
+						authenticationv1beta1.Resource("selfsubjectreviews"), "",
+					)
+				}
+
 				review.Status.UserInfo.Username = "legacy-user"
 
 				return true, review, nil
 			case *authorizationv1.SelfSubjectAccessReview:
-				review.Status.Allowed = token == "valid-user-token" || token == "legacy-user-token"
+				review.Status.Allowed = token == "valid-user-token" ||
+					token == "legacy-user-token" ||
+					token == "pre-selfsubjectreview-user-token"
 
 				return true, review, nil
 			default:
@@ -143,6 +152,10 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 			name: "legacy authentication API continues", backendToken: "in-cluster-gateway-token",
 			userToken: "legacy-user-token", want: http.StatusNoContent,
 		},
+		{
+			name: "pre SelfSubjectReview API continues", backendToken: "in-cluster-gateway-token",
+			userToken: "pre-selfsubjectreview-user-token", want: http.StatusNoContent,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/cluster", nil)
@@ -166,6 +179,44 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, http.StatusNoContent, response.Code)
+}
+
+func TestClusterManagementRejectsOperatorOwnedContext(t *testing.T) {
+	t.Setenv("HEADLAMP_BACKEND_TOKEN", "in-cluster-gateway-token")
+
+	originalAuthenticator := authenticateClusterManagementUser
+
+	t.Cleanup(func() { authenticateClusterManagementUser = originalAuthenticator })
+
+	authenticateClusterManagementUser = func(_ *HeadlampConfig, _ *http.Request, _ string) error {
+		return nil
+	}
+
+	store := kubeconfig.NewContextStore()
+	require.NoError(t, store.AddContext(&kubeconfig.Context{
+		Name: "operator", Source: kubeconfig.InCluster,
+		Cluster: &api.Cluster{Server: "https://operator.invalid"},
+	}))
+	cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+		HeadlampCFG: &headlampconfig.HeadlampCFG{
+			UseInCluster: true, BackendTokenProxy: true, EnableDynamicClusters: true,
+			KubeConfigStore: store,
+		},
+		Cache: cache.New[interface{}](), TelemetryHandler: &telemetry.RequestHandler{},
+	}}
+
+	router := mux.NewRouter()
+	router.Handle("/cluster/{name}", cfg.clusterManagementHandler(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
+	)).Methods(http.MethodDelete)
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/cluster/operator", nil)
+	request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", "in-cluster-gateway-token")
+	request.Header.Set("Authorization", "Bearer "+"valid-user-token")
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	require.Equal(t, http.StatusForbidden, response.Code)
 }
 
 func TestClusterManagementCookieUsesClusterScopedRoute(t *testing.T) {
@@ -282,6 +333,68 @@ func TestInClusterUploadRejectsUnreferencedCredentialOverride(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestInClusterRejectsOperatorContextReplacement(t *testing.T) {
+	for _, source := range []int{
+		kubeconfig.InCluster,
+		kubeconfig.ClusterInventory,
+		kubeconfig.DiscoveredCluster,
+	} {
+		t.Run(fmt.Sprintf("source-%d", source), func(t *testing.T) {
+			store := kubeconfig.NewContextStore()
+			require.NoError(t, store.AddContext(&kubeconfig.Context{
+				Name: "main", Source: source, Cluster: &api.Cluster{Server: "https://operator.invalid"},
+			}))
+			cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+				HeadlampCFG: &headlampconfig.HeadlampCFG{
+					UseInCluster: true, EnableDynamicClusters: true, KubeConfigStore: store,
+				},
+			}}
+
+			name, server := "main", "https://replacement.invalid"
+			contexts, setupErrors := cfg.processClusterRequest(ClusterReq{Name: &name, Server: &server})
+			require.Empty(t, contexts)
+			require.ErrorContains(t, setupErrors[0], "managed by Headlamp configuration")
+		})
+	}
+}
+
+func TestInClusterSanitizesPersistedDynamicCredentialPlugins(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	require.NoError(t, clientcmd.WriteToFile(api.Config{
+		Clusters: map[string]*api.Cluster{"api": {Server: "https://cluster.invalid"}},
+		AuthInfos: map[string]*api.AuthInfo{"user": {
+			Exec: &api.ExecConfig{
+				Command:         "plugin",
+				APIVersion:      "client.authentication.k8s.io/v1",
+				InteractiveMode: api.NeverExecInteractiveMode,
+			},
+			AuthProvider:      &api.AuthProviderConfig{Name: "oidc"},
+			TokenFile:         "/token",
+			ClientCertificate: "/cert",
+			ClientKey:         "/key",
+		}},
+		Contexts: map[string]*api.Context{"shared": {Cluster: "api", AuthInfo: "user"}},
+	}, path))
+
+	store := kubeconfig.NewContextStore()
+	cfg := &HeadlampConfig{HeadlampConfig: &headlampconfig.HeadlampConfig{
+		HeadlampCFG: &headlampconfig.HeadlampCFG{
+			UseInCluster: true, KubeConfigStore: store,
+		},
+	}}
+	loadDynamicClusters(cfg, path, nil)
+
+	stored, err := store.GetContext("shared")
+	require.NoError(t, err)
+	require.NotNil(t, stored.AuthInfo)
+	require.Nil(t, stored.AuthInfo.Exec)
+	require.Nil(t, stored.AuthInfo.AuthProvider)
+	require.Empty(t, stored.AuthInfo.TokenFile)
+	require.Empty(t, stored.AuthInfo.ClientCertificate)
+	require.Empty(t, stored.AuthInfo.ClientKey)
 }
 
 func TestInClusterDynamicClustersRejectCredentialPlugins(t *testing.T) {
