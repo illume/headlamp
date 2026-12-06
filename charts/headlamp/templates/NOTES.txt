@@ -1,8 +1,18 @@
 {{- $clusterRoleBindingCreate := .Values.clusterRoleBinding.create -}}
 {{- $clusterRoleBindingAutomaticUpgrade := and .Release.IsUpgrade (not (kindIs "bool" $clusterRoleBindingCreate)) -}}
 {{- $clusterRoleBindingName := printf "%s-admin" (include "headlamp.fullname" .) -}}
-{{- $clusterRoleBindingExisting := dict -}}
+{{- $clusterRoleBindingPreviouslyManaged := true -}}
 {{- if $clusterRoleBindingAutomaticUpgrade -}}
+  {{- $deployment := lookup "apps/v1" "Deployment" (include "headlamp.namespace" .) (include "headlamp.fullname" .) -}}
+  {{- if not (empty $deployment) -}}
+    {{- $deploymentAnnotations := default (dict) $deployment.metadata.annotations -}}
+    {{- if hasKey $deploymentAnnotations "headlamp.dev/cluster-role-binding-managed" -}}
+      {{- $clusterRoleBindingPreviouslyManaged = eq (get $deploymentAnnotations "headlamp.dev/cluster-role-binding-managed") "true" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $clusterRoleBindingExisting := dict -}}
+{{- if and $clusterRoleBindingAutomaticUpgrade $clusterRoleBindingPreviouslyManaged -}}
   {{- $clusterRoleBindingExisting = lookup "rbac.authorization.k8s.io/v1" "ClusterRoleBinding" "" $clusterRoleBindingName -}}
 {{- end -}}
 {{- $clusterRoleBindingOwned := false -}}
