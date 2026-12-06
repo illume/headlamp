@@ -295,15 +295,36 @@ kubectl get serviceaccount "${service_account}" --namespace "${NAMESPACE}" >/dev
 kubectl get clusterrole cluster-admin >/dev/null
 kubectl get clusterrolebinding unrelated-headlamp-test >/dev/null
 
+kubectl apply -f - <<EOF
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ${BINDING_NAME}
+  annotations:
+    meta.helm.sh/release-name: other-release
+    meta.helm.sh/release-namespace: other-namespace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: other-headlamp
+    namespace: other-namespace
+EOF
+
 helm upgrade "${RELEASE}" "${CHART_DIR}" \
   --namespace "${NAMESPACE}" \
-  --reuse-values \
+  --reset-values \
+  --set-json clusterRoleBinding.create=null \
   --set-json 'probes.livenessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
   --set-json 'probes.readinessProbe.custom.exec.command=["nc","-z","127.0.0.1","4466"]' \
   --wait \
   --timeout 5m \
   ${E2E_HELM_SET_ARGS:-}
 
-assert_binding_absent
+[[ "$(kubectl get clusterrolebinding "${BINDING_NAME}" \
+  -o jsonpath='{.roleRef.name}:{.subjects[0].name}:{.metadata.annotations.meta\.helm\.sh/release-name}')" == \
+  "view:other-headlamp:other-release" ]]
 
 echo "Headlamp RBAC chart E2E tests passed"
