@@ -15,12 +15,16 @@
  */
 
 import { app } from 'electron';
+import os from 'os';
+import path from 'path';
 import {
   setInstallationIntegrityEnabled,
   setPluginDataPath,
-} from '@headlamp-k8s/pluginctl';
+} from '@headlamp-k8s/pluginctl/plugin-management';
 
-setPluginDataPath(app?.getPath('userData') || '');
+setPluginDataPath(
+  app?.getPath('userData') || path.join(os.tmpdir(), 'headlamp-test-data')
+);
 setInstallationIntegrityEnabled(true);
 
-export * from '@headlamp-k8s/pluginctl';
+export * from '@headlamp-k8s/pluginctl/plugin-management';

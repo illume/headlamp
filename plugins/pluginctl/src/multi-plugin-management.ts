@@ -406,9 +406,7 @@ export default class MultiPluginManager {
     }
 
     for (const plugin of plugins) {
-      if (!visited.has(plugin.name) && dfs(plugin.name)) {
-        throw new Error(`Circular dependencies found for plugin ${plugin.name}`);
-      }
+      if (!visited.has(plugin.name)) dfs(plugin.name);
     }
   }
 

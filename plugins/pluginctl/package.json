@@ -8,7 +8,7 @@
   "private": false,
   "scripts": {
     "test": "npm run build && node test-pluginctl.js",
-    "prepack": "npm run build",
+    "prepare": "npm run build",
     "build": "tsc -p tsconfig.json",
     "test:unit": "npm run build && jest",
     "test:cli": "npm run build && node --test test/cli.integration.js",
@@ -22,11 +22,17 @@
       "types": "./dist/index.d.ts",
       "require": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./plugin-management": {
+      "types": "./dist/plugin-management.d.ts",
+      "require": "./dist/plugin-management.js",
+      "default": "./dist/plugin-management.js"
     }
   },
   "files": [
     "bin",
     "dist",
+    "plugin-management.ts",
     "src",
     "package.json"
   ],

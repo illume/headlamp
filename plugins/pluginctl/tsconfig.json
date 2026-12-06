@@ -13,6 +13,6 @@
     "noImplicitAny": false,
     "useUnknownInCatchVariables": false
   },
-  "include": ["index.ts", "src/**/*.ts"],
+  "include": ["index.ts", "plugin-management.ts", "src/**/*.ts"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.js", "src/**/*.e2e.js"]
 }

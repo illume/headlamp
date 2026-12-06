@@ -391,14 +391,18 @@ function updatePluginPackage(
 ): void {
   const bundle = fs.realpathSync(bundlePath);
   const packagePath = path.join(bundle, 'package.json');
-  if (fs.lstatSync(packagePath).isSymbolicLink()) {
+  const packageStats = fs.lstatSync(packagePath);
+  if (packageStats.isSymbolicLink()) {
     throw new Error('Invalid plugin package.json');
   }
+  const packageMode = packageStats.mode & 0o777;
   const packageJson: Record<string, unknown> = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
   update(packageJson);
   const temporaryFile = `${packagePath}.${crypto.randomBytes(8).toString('hex')}.tmp`;
   try {
-    fs.writeFileSync(temporaryFile, `${JSON.stringify(packageJson, null, 2)}\n`, { mode: 0o600 });
+    fs.writeFileSync(temporaryFile, `${JSON.stringify(packageJson, null, 2)}\n`, {
+      mode: packageMode,
+    });
     fs.renameSync(temporaryFile, packagePath);
   } finally {
     fs.rmSync(temporaryFile, { force: true });
@@ -1084,11 +1088,14 @@ export class PluginManager {
 
   /**
    * Lists all valid plugins in the specified folder.
-   * @param {string} [folder=defaultPluginsDir()] - The folder to list plugins from.
+   * @param {string} [folder=defaultUserPluginsDir()] - The folder to list plugins from.
    * @param {function} [progressCallback=null] - Optional callback for progress updates.
    * @returns {Array<object>} An array of objects representing valid plugins.
    */
-  static list(folder = defaultPluginsDir(), progressCallback: null | ProgressCallback = null) {
+  static list(
+    folder = defaultUserPluginsDir(),
+    progressCallback: null | ProgressCallback = null
+  ) {
     try {
       const pluginsData: PluginData[] = [];
       if (!fs.existsSync(folder)) {
@@ -1313,12 +1320,18 @@ async function downloadExtractArchive(
     );
   }
 
-  const executablePaths = await downloadExtraFiles(
-    pluginInfo.extraFiles,
-    tempFolder,
-    progressCallback,
-    signal
-  );
+  let executablePaths: string[];
+  try {
+    executablePaths = await downloadExtraFiles(
+      pluginInfo.extraFiles,
+      tempFolder,
+      progressCallback,
+      signal
+    );
+  } catch (error) {
+    fs.rmSync(path.dirname(tempFolder), { recursive: true, force: true });
+    throw error;
+  }
 
   updatePluginPackage(tempFolder, packageJson => {
     packageJson.artifacthub = {
@@ -1440,16 +1453,11 @@ async function downloadExtraFiles(
         0 // tarStrip
       );
     } catch (e) {
-      if (progressCallback) {
-        progressCallback({
-          type: 'error',
-          message: `Failed to download extra file ${file.url}: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-        });
-      } else {
-        throw e;
-      }
+      const message = `Failed to download extra file ${file.url}: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+      progressCallback?.({ type: 'error', message });
+      throw new Error(message);
     }
 
     // move the files to the correct output location
@@ -1461,7 +1469,7 @@ async function downloadExtraFiles(
         // remove the input file folder... if it's empty
         const inputDir = path.dirname(inputFile);
         if (inputDir !== binDir && fs.readdirSync(inputDir).length === 0) {
-          fs.rmSync(inputDir);
+          fs.rmdirSync(inputDir);
         }
       }
       executablePaths.add(path.posix.join('bin', logicalOutput));
