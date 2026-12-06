@@ -73,6 +73,7 @@ func TestClusterManagementRequiresAuthenticatedUserInCluster(t *testing.T) {
 				if token == "valid-user-token" || token == "unauthorized-user-token" {
 					review.Status.UserInfo.Username = "alice"
 				}
+
 				if token == "anonymous-token" {
 					review.Status.UserInfo.Username = "system:anonymous"
 				}
@@ -171,6 +172,7 @@ func TestClusterManagementCookieUsesClusterScopedRoute(t *testing.T) {
 	t.Setenv("HEADLAMP_BACKEND_TOKEN", "in-cluster-gateway-token")
 
 	originalAuthenticator := authenticateClusterManagementUser
+
 	t.Cleanup(func() { authenticateClusterManagementUser = originalAuthenticator })
 
 	authenticateClusterManagementUser = func(_ *HeadlampConfig, request *http.Request, _ string) error {
@@ -202,6 +204,7 @@ func TestClusterManagementCookieUsesClusterScopedRoute(t *testing.T) {
 	request, err := makeJSONReq(http.MethodPost, "/clusters/main/cluster", ClusterReq{})
 	require.NoError(t, err)
 	request.Header.Set("X-HEADLAMP_BACKEND-TOKEN", "in-cluster-gateway-token")
+
 	for _, cookie := range loginResponse.Result().Cookies() {
 		request.AddCookie(cookie)
 	}

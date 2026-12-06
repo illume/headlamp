@@ -215,7 +215,7 @@ describe('setCluster', () => {
         }),
       }),
       false,
-      true
+      false
     );
   });
 });
@@ -246,7 +246,7 @@ describe('renameCluster', () => {
         }),
       }),
       false,
-      false
+      true
     );
   });
 

@@ -1335,7 +1335,9 @@ func TestInClusterBackendTokenTrustedProxyBoundary(t *testing.T) {
 	t.Setenv("HEADLAMP_BACKEND_TOKEN", backendToken)
 
 	originalUserValidator := validateInClusterUser
+
 	t.Cleanup(func() { validateInClusterUser = originalUserValidator })
+
 	validateInClusterUser = func(_ *HeadlampConfig, _ *http.Request, token string) (kubernetes.Interface, string, error) {
 		require.Equal(t, "valid-user-token", token)
 		return nil, "alice", nil

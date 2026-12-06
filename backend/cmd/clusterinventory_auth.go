@@ -169,6 +169,7 @@ func (c *HeadlampConfig) clusterManagementHandler(next http.Handler) http.Handle
 			}
 
 			http.Error(w, "failed to authenticate or authorize user", status)
+
 			return
 		}
 

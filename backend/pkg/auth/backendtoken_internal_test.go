@@ -47,10 +47,12 @@ func TestGeneratedBackendTokenRotationLoop(t *testing.T) {
 
 	go func() {
 		defer close(stopped)
+
 		runGeneratedBackendTokenRotation(ctx, rotations, func() {}, 20*time.Millisecond)
 	}()
 
 	rotations <- time.Now()
+
 	newToken := CurrentBackendToken()
 	require.NotEqual(t, oldToken, newToken)
 	require.NoError(t, VerifyBackendToken(true, requestWithBackendToken(newToken)))
@@ -85,10 +87,12 @@ func TestGeneratedBackendTokenRotationCancellationClearsGraceToken(t *testing.T)
 
 	go func() {
 		defer close(stopped)
+
 		runGeneratedBackendTokenRotation(ctx, rotations, func() {}, time.Hour)
 	}()
 
 	rotations <- time.Now()
+
 	require.NoError(t, VerifyBackendToken(true, requestWithBackendToken(oldToken)))
 
 	cancel()
