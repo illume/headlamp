@@ -353,13 +353,20 @@ paths move after upgrade:
   becomes `/tmp/.config/Headlamp/user-plugins`.
 
 Existing kubeconfig and plugin mounts at the former paths are no longer found
-automatically. Update the mount paths, or keep the existing mounts and set
-`XDG_CONFIG_HOME=/home/headlamp/.config`. To use a different persistent location
-for only one type of data, set `HEADLAMP_CONFIG_KUBECONFIG` or
-`HEADLAMP_CONFIG_KUBECONFIG_DIR` for kubeconfigs, and
-`HEADLAMP_CONFIG_USER_PLUGINS_DIR` for catalog-installed plugins. A single
-`config.extraArgs` kubeconfig can instead be set with
-`["-kubeconfig=/path/to/config"]`.
+automatically. Prefer per-feature settings when only one Headlamp data location
+needs to change: `HEADLAMP_CONFIG_KUBECONFIG` loads an existing kubeconfig
+file, while `HEADLAMP_CONFIG_KUBECONFIG_DIR` selects the directory where newly
+added clusters are persisted. Set `HEADLAMP_CONFIG_USER_PLUGINS_DIR` to choose
+the catalog-installed plugin directory. A single `config.extraArgs` kubeconfig
+can instead be set with `["-kubeconfig=/path/to/config"]`.
+
+Overriding an XDG home also changes the default paths used by Helm and other
+software. For example, `XDG_CONFIG_HOME` affects Headlamp kubeconfig and
+catalog-plugin storage as well as Helm configuration, while `XDG_CACHE_HOME`
+and `XDG_DATA_HOME` affect Helm repository cache and data paths. Provide
+writable mounts for every affected directory when overriding an XDG home. To
+preserve only existing Helm mounts, prefer setting the corresponding
+`HELM_CONFIG_HOME`, `HELM_CACHE_HOME`, or `HELM_DATA_HOME` path instead.
 
 Helm paths also move from the previous container-home defaults:
 

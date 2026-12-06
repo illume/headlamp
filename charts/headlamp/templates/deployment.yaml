@@ -121,6 +121,23 @@
       "HELM_CONFIG_HOME" "XDG_CONFIG_HOME"
       "HELM_CACHE_HOME" "XDG_CACHE_HOME"
       "HELM_DATA_HOME" "XDG_DATA_HOME" }}
+{{- $normalizedEnvironment := dict }}
+{{- if $readOnlyRootFs }}
+  {{- if not (hasKey $environment "XDG_CONFIG_HOME") }}
+    {{- $_ := set $normalizedEnvironment "XDG_CONFIG_HOME" (dict "known" true "value" "/tmp/.config" "expanded" true) }}
+  {{- end }}
+  {{- range $envEntry := $env }}
+    {{- $value := "" }}
+    {{- if hasKey $envEntry "value" }}
+      {{- $value = $envEntry.value | toString }}
+    {{- end }}
+    {{- $resolved := include "headlamp.literalEnvValue" (dict "state" (dict "known" (hasKey $envEntry "value") "value" $value) "environment" $normalizedEnvironment) | fromJson }}
+    {{- if and (has $envEntry.name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME")) $resolved.known (eq $resolved.value "") (not (hasKey $envEntry "valueFrom")) }}
+      {{- $resolved = dict "known" true "value" (get $writablePathDefaults $envEntry.name) "expanded" true }}
+    {{- end }}
+    {{- $_ := set $normalizedEnvironment $envEntry.name $resolved }}
+  {{- end }}
+{{- end }}
 {{- if $readOnlyRootFs }}
   {{- range $entry := list
         (dict "name" "XDG_CONFIG_HOME" "value" "/tmp/.config" "xdgName" "")
@@ -131,7 +148,7 @@
     {{- $useXDGDefault := true }}
     {{- if $entry.xdgName }}
       {{- if hasKey $environment $entry.xdgName }}
-        {{- $xdgConfigured := get $environment $entry.xdgName }}
+        {{- $xdgConfigured := get $normalizedEnvironment $entry.xdgName }}
         {{- $useXDGDefault = and $xdgConfigured.known (eq $xdgConfigured.value "") }}
       {{- end }}
     {{- end }}
@@ -156,8 +173,8 @@
     {{- $renderedValue := $resolved }}
     {{- $replaceWithDefault := true }}
     {{- $xdgName := get $writablePathXDG $envEntry.name }}
-    {{- if and $xdgName (hasKey $environment $xdgName) }}
-      {{- $xdgConfigured := get $environment $xdgName }}
+    {{- if and $xdgName (hasKey $normalizedEnvironment $xdgName) (hasKey $environment $xdgName) }}
+      {{- $xdgConfigured := get $normalizedEnvironment $xdgName }}
       {{- $replaceWithDefault = and $xdgConfigured.known (eq $xdgConfigured.value "") }}
     {{- end }}
     {{- if and $replaceWithDefault (has $envEntry.name (list "XDG_CONFIG_HOME" "XDG_CACHE_HOME" "XDG_DATA_HOME" "HELM_CONFIG_HOME" "HELM_CACHE_HOME" "HELM_DATA_HOME")) (not (hasKey $envEntry "valueFrom")) $resolved.known (eq $resolved.value "") }}
