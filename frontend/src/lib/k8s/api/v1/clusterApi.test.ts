@@ -22,7 +22,8 @@ import store from '../../../../redux/stores/store';
 import { storeStatelessClusterKubeconfig } from '../../../../stateless';
 import { findKubeconfigByClusterName } from '../../../../stateless/findKubeconfigByClusterName';
 import { getUserIdFromLocalStorage } from '../../../../stateless/getUserIdFromLocalStorage';
-import { renameCluster, setCluster, updateClusterTags } from './clusterApi';
+import { getCluster } from '../../../cluster';
+import { deleteCluster, renameCluster, setCluster, updateClusterTags } from './clusterApi';
 import { request } from './clusterRequests';
 
 vi.mock('../../../../helpers/addBackstageAuthHeaders', () => ({
@@ -189,7 +190,7 @@ describe('setCluster', () => {
           headers: expect.objectContaining({ 'X-HEADLAMP_BACKEND-TOKEN': 'backend-token' }),
         }),
         false,
-        false
+        true
       );
     });
   });
@@ -246,7 +247,7 @@ describe('renameCluster', () => {
         }),
       }),
       false,
-      false
+      true
     );
   });
 
@@ -259,5 +260,59 @@ describe('renameCluster', () => {
     expect(new Headers(options?.headers).has('X-HEADLAMP-USER-ID')).toBe(false);
     expect(JSON.parse(options!.body as string)).toMatchObject({ stateless: false });
     expect(getUserIdFromLocalStorage).not.toHaveBeenCalled();
+  });
+});
+
+describe('cluster-scoped management requests', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(request).mockResolvedValue({ clusters: [] });
+    vi.mocked(getCluster).mockReturnValue(null);
+    vi.mocked(findKubeconfigByClusterName).mockResolvedValue(null);
+    store.dispatch(setConfig({ clusters: { main: { name: 'main', auth_type: '' } } }));
+  });
+
+  it('scopes deletions to the affected cluster from the home page', async () => {
+    await deleteCluster('target');
+
+    expect(request).toHaveBeenCalledWith(
+      '/cluster/target',
+      expect.objectContaining({ method: 'DELETE', cluster: 'target' }),
+      false,
+      true
+    );
+  });
+
+  it('uses an existing cluster to authenticate additions from the home page', async () => {
+    await setCluster({ name: 'new', server: 'https://new.example' });
+
+    expect(request).toHaveBeenCalledWith(
+      '/cluster',
+      expect.objectContaining({ method: 'POST', cluster: 'main' }),
+      false,
+      true
+    );
+  });
+
+  it('scopes renames to the affected cluster from the home page', async () => {
+    await renameCluster('target', 'renamed', 'kubeconfig');
+
+    expect(request).toHaveBeenCalledWith(
+      '/cluster/target',
+      expect.objectContaining({ method: 'PUT', cluster: 'target' }),
+      false,
+      true
+    );
+  });
+
+  it('scopes tag updates to the affected cluster from the home page', async () => {
+    await updateClusterTags('target', { env: 'prod' });
+
+    expect(request).toHaveBeenCalledWith(
+      '/cluster/target/tags',
+      expect.objectContaining({ method: 'PUT', cluster: 'target' }),
+      false,
+      true
+    );
   });
 });

@@ -77,22 +77,32 @@ backend binaries, including packaged desktop resources.
 
 ## Backend token protection
 
-`HEADLAMP_BACKEND_TOKEN` enables a local trust boundary around protected backend
-routes. The desktop app generates a random token for each launch and sends it to
-its backend and renderer. Development commands such as `npm run backend:start`
-set a predictable token for local use.
+`HEADLAMP_BACKEND_TOKEN` enables a server-side trust boundary around protected
+backend routes. The desktop app generates a random token for each launch and
+sends it to its backend and renderer. Development commands such as
+`npm run backend:start` set a predictable token for local use.
 
-When `HEADLAMP_BACKEND_TOKEN` is unset or empty, backend-token enforcement is
-disabled. This opt-in behavior preserves standalone development and test setups
-that start the backend directly. Do not expose a non-in-cluster server with an
-empty token: protected cluster, plugin, Helm, and proxy routes are then available
-without this additional credential check.
+When `HEADLAMP_BACKEND_TOKEN` is unset and `-backend-token-proxy` is not
+enabled, backend-token enforcement remains disabled for custom deployments.
+This compatibility behavior preserves existing desktop, development, and test
+behavior. With the proxy flag, Headlamp generates a 256-bit process-local token
+automatically, rotates it every 24 hours, and retains the previous value for one
+minute to finish in-flight requests.
 
-When the variable is non-empty, clients must send the same value in the
-`X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use Headlamp's private
-backend-token subprotocol instead. In-cluster mode does not use this desktop
-token boundary and continues to rely on its configured authentication and
-authorization mechanisms.
+The Helm chart leaves this option disabled. A custom deployment can enable it
+when a same-pod trusted proxy connects to Headlamp over loopback. The public
+gateway overwrites client headers and injects the private token only for
+loopback callers. Direct network Service requests therefore fail the protected
+listener's token check.
+
+When enforcement is active, callers to the protected listener must send the
+active value in the `X-HEADLAMP_BACKEND-TOKEN` header. WebSocket clients use
+Headlamp's private backend-token subprotocol. The backend validates this
+credential before normal user authentication and Kubernetes authorization, then
+removes it before forwarding the request upstream. A bearer token or other user
+credential cannot substitute for the backend token. See
+[Security Requirements and Expectations](../installation/security.md#optional-in-cluster-backend-token-protection)
+for deployment and trusted-gateway guidance.
 
 ## Multiplexed WebSocket ownership
 
@@ -457,7 +467,8 @@ restricted even with that token. Trust follows the recorded source, not the
 internal routing flag.
 Desktop/development uploads retain local exec/OIDC providers, token and
 certificate/key files, and file-backed CAs after the backend-token middleware.
-Configure a nonempty `HEADLAMP_BACKEND_TOKEN` to protect that local trust boundary.
+Configure a nonempty `HEADLAMP_BACKEND_TOKEN` to protect the optional trusted-proxy
+boundary.
 OIDC contexts without stored credentials return HTTP 401 before provider lookup.
 API-proxy settings are resolved before credentials are replaced and retained for
 identity verification and forwarding. Gateway CA data and skip-verification
@@ -475,7 +486,8 @@ configured CA files fail closed. Embedded CA data takes precedence over a file.
 In-cluster service-account credentials are not used in place of a missing user
 token unless unsafe service-account mode was explicitly enabled. That unsafe
 mode deliberately shares the service-account identity, not individual user
-ownership. Desktop backend-token protection remains an additional boundary.
+ownership. Configured backend-token protection remains an additional boundary
+without replacing that per-user authorization.
 
 Run the local HTTP end-to-end and ownership regressions without a Kubernetes cluster:
 

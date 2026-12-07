@@ -103,6 +103,12 @@ func (c *HeadlampConfig) handleStatelessReq(r *http.Request, kubeConfig string) 
 		return "", err
 	}
 
+	if c.UseInCluster {
+		if err := rejectInClusterLocalCredentials(context); err != nil {
+			return "", err
+		}
+	}
+
 	if err := c.setKeyInCache(key, *context); err != nil {
 		return "", err
 	}

@@ -1411,6 +1411,58 @@ func TestValidatePort(t *testing.T) {
 	}
 }
 
+func TestValidateBackendTokenProxy(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "requires in-cluster mode",
+			args: []string{"go run ./cmd", "--backend-token-proxy"},
+			want: "only meant to be used with --in-cluster",
+		},
+		{
+			name: "proxy port differs from public port",
+			args: []string{
+				"go run ./cmd",
+				"--in-cluster",
+				"--backend-token-proxy",
+				"--backend-token-proxy-port=4466",
+			},
+			want: "must differ from --port",
+		},
+		{
+			name: "proxy port is valid",
+			args: []string{
+				"go run ./cmd",
+				"--in-cluster",
+				"--backend-token-proxy",
+				"--backend-token-proxy-port=70000",
+			},
+			want: "backend token proxy port must be between",
+		},
+		{
+			name: "configured",
+			args: []string{"go run ./cmd", "--in-cluster", "--backend-token-proxy"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			conf, err := config.Parse(test.args)
+			if test.want == "" {
+				require.NoError(t, err)
+				require.True(t, conf.BackendTokenProxy)
+				require.Equal(t, uint(4467), conf.BackendTokenProxyPort)
+
+				return
+			}
+
+			require.ErrorContains(t, err, test.want)
+			require.Nil(t, conf)
+		})
+	}
+}
+
 func TestValidateCacheMaxClientsets(t *testing.T) {
 	tests := []struct {
 		name          string
