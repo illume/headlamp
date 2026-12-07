@@ -112,8 +112,11 @@ config:
   baseURL: /headlamp
 ```
 
-Headlamp is then available at `/headlamp/` (with the trailing slash). To log
-in, create a token for the chart's service account:
+Headlamp is then available at `/headlamp/` (with the trailing slash). The chart
+does not grant Kubernetes permissions to its service account by default. To
+use its token for Kubernetes access, explicitly create a binding to a suitable
+ClusterRole by setting `clusterRoleBinding.create: true` and
+`clusterRoleBinding.clusterRoleName` in the Helm values. Then create a token:
 
 ```bash
 kubectl create token headlamp --namespace headlamp

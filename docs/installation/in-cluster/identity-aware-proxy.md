@@ -275,6 +275,7 @@ config:
     - -proxy-auth-email-header=X-Pomerium-Claim-Email
 
 clusterRoleBinding:
+  create: true
   # Replace "view" with a custom ClusterRole if Headlamp needs other permissions.
   clusterRoleName: view
 

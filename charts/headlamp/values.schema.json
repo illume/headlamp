@@ -563,12 +563,12 @@
       "type": "object",
       "properties": {
         "create": {
-          "type": "boolean",
-          "description": "Specifies whether a cluster role binding should be created"
+          "type": ["boolean", "null"],
+          "description": "Controls the ServiceAccount ClusterRoleBinding: null preserves legacy bindings on Helm upgrades but creates none for new installs"
         },
         "clusterRoleName": {
           "type": "string",
-          "description": "The name of the ClusterRole to create in the cluster"
+          "description": "The name of an existing ClusterRole to bind when create is true"
         },
         "annotations": {
           "type": "object",
