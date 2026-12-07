@@ -91,6 +91,8 @@ func buildHeadlampCFG(conf *config.Config, kubeConfigStore kubeconfig.ContextSto
 		KubeConfigDir:          conf.KubeConfigDir,
 		SkippedKubeContexts:    conf.SkippedKubeContexts,
 		ListenAddr:             conf.ListenAddr,
+		BackendTokenProxy:      conf.BackendTokenProxy,
+		BackendTokenProxyPort:  conf.BackendTokenProxyPort,
 		CacheEnabled:           conf.CacheEnabled,
 		CacheMaxClientsets:     conf.CacheMaxClientsets,
 		Port:                   conf.Port,

@@ -1157,7 +1157,10 @@ describe('apiProxy', () => {
 
     describe('deleteCluster', () => {
       it('Successfully deletes a cluster', async () => {
-        nock(baseApiUrl).persist().delete(`/cluster/${clusterName}`).reply(200, mockResponse);
+        nock(baseApiUrl)
+          .persist()
+          .delete(`/clusters/${clusterName}/cluster/${clusterName}`)
+          .reply(200, mockResponse);
 
         const response = await apiProxy.deleteCluster(clusterName);
         expect(response).toEqual(mockResponse);
@@ -1172,7 +1175,7 @@ describe('apiProxy', () => {
           nock.cleanAll();
           nock(baseApiUrl)
             .persist()
-            .delete(`/cluster/${clusterName}`)
+            .delete(`/clusters/${clusterName}/cluster/${clusterName}`)
             .reply(statusCode, { message: errorResponse.error });
 
           await expect(apiProxy.deleteCluster(clusterName)).rejects.toThrow(errorResponse.error);

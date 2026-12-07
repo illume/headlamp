@@ -194,6 +194,30 @@ checkout, use an OS-assigned ephemeral backend port, and delete their own
 generated namespaces and process/configuration files. They do not
 change the source kubeconfig or create/delete clusters.
 
+### Backend-token gateway against a real process
+
+The opt-in `backend/e2e/backend_token_gateway_test.go` suite launches the
+compiled Headlamp executable without a Kubernetes cluster. It verifies the
+opt-in in-cluster gateway topology against real TCP and TLS listeners:
+client-supplied HTTP and WebSocket backend-token transports are overwritten,
+the protected listener rejects direct unauthenticated requests and is not bound
+on non-loopback addresses, public static/config routes remain available, TLS
+WebSockets continue to work, the backend generates its token when no environment
+credential is configured, process restarts reject old tokens, and shutdown
+completes with an active connection.
+
+From the repository root:
+
+```bash
+GOMAXPROCS=2 npm run backend:build
+cd backend
+HEADLAMP_E2E_BINARY="$PWD/headlamp-server" GOMAXPROCS=2 \
+  go test -p 1 -tags=e2e ./e2e -run '^TestBackendTokenGateway' \
+  -count=1 -v -timeout=90s
+```
+
+The suite uses OS-assigned ephemeral ports and private temporary directories.
+
 The harness creates a namespace-scoped service account with only ConfigMap
 `get`, `list`, and `watch` permission, mints a Kubernetes token for that account,
 and sends it in Headlamp's authenticated cluster cookie during each WebSocket

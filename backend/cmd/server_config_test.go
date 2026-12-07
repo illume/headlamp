@@ -35,6 +35,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd/api"
 )
 
+//nolint:funlen // Verifies mapping across the full server configuration.
 func TestBuildHeadlampCFG(t *testing.T) {
 	store := kubeconfig.NewContextStore()
 
@@ -42,6 +43,8 @@ func TestBuildHeadlampCFG(t *testing.T) {
 		conf := &config.Config{
 			AppName:                "Branded Headlamp",
 			Port:                   4444,
+			BackendTokenProxy:      true,
+			BackendTokenProxyPort:  4445,
 			InCluster:              true,
 			InClusterContextName:   "test-incluster",
 			InsecureSsl:            true,
@@ -59,6 +62,8 @@ func TestBuildHeadlampCFG(t *testing.T) {
 
 		assert.Equal(t, "Branded Headlamp", headlampCFG.AppName)
 		assert.Equal(t, uint(4444), headlampCFG.Port)
+		assert.True(t, headlampCFG.BackendTokenProxy)
+		assert.Equal(t, uint(4445), headlampCFG.BackendTokenProxyPort)
 		assert.True(t, headlampCFG.UseInCluster)
 		assert.Equal(t, "test-incluster", headlampCFG.InClusterContextName)
 		assert.True(t, headlampCFG.Insecure)

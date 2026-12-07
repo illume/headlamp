@@ -89,10 +89,11 @@ const (
 
 type HeadlampConfig struct {
 	*headlampconfig.HeadlampConfig
-	proxyURLMu        sync.Mutex
-	statelessCacheMu  sync.Mutex
-	compiledProxyURLs []glob.Glob
-	oidcStateReader   io.Reader
+	proxyURLMu               sync.Mutex
+	statelessCacheMu         sync.Mutex
+	compiledProxyURLs        []glob.Glob
+	oidcStateReader          io.Reader
+	clusterManagementContext *kubeconfig.Context
 	// activeDrains holds the cache keys of the drains that are running, so that a node is drained
 	// by one goroutine at a time.
 	activeDrains sync.Map
@@ -891,6 +892,7 @@ func setupInClusterContext(config *HeadlampConfig) {
 		return
 	}
 
+	config.clusterManagementContext = inClusterContext.Copy()
 	if err := config.KubeConfigStore.AddContext(inClusterContext); err != nil {
 		logger.Log(logger.LevelError, nil, err, "Failed to add in-cluster context")
 	}
@@ -949,7 +951,23 @@ func loadDynamicClusters(config *HeadlampConfig, path string, skipFunc func(kube
 		return
 	}
 
-	err := kubeconfig.LoadAndStoreKubeConfigs(config.KubeConfigStore, path, kubeconfig.DynamicCluster, skipFunc)
+	filter := skipFunc
+	if config.UseInCluster {
+		filter = func(context kubeconfig.Context) bool {
+			if err := rejectInClusterLocalCredentials(&context); err != nil {
+				logger.Log(logger.LevelWarn,
+					map[string]string{logFieldCluster: context.Name},
+					err,
+					"removing unsupported credentials from persisted dynamic cluster",
+				)
+				clearInClusterLocalCredentials(context.AuthInfo)
+			}
+
+			return skipFunc != nil && skipFunc(context)
+		}
+	}
+
+	err := kubeconfig.LoadAndStoreKubeConfigs(config.KubeConfigStore, path, kubeconfig.DynamicCluster, filter)
 	if err != nil {
 		logger.Log(logger.LevelError, map[string]string{"kubeconfig": path}, err,
 			"loading the kubeconfig of dynamically added clusters")
@@ -1381,7 +1399,9 @@ func createHeadlampHandler(ctx context.Context, config *HeadlampConfig) http.Han
 			return
 		}
 	})
-	r.Handle("/externalproxy", config.authenticatedHandler(externalProxyHandler))
+	r.Handle("/externalproxy", config.inClusterUserHandler(externalProxyHandler))
+	r.Handle("/clusters/{clusterName}/externalproxy",
+		config.authenticatedHandler(config.inClusterUserHandler(externalProxyHandler)))
 
 	// Configuration
 	r.Handle("/config", config.authenticatedHandler(
@@ -2222,6 +2242,11 @@ func StartHeadlampServer(config *HeadlampConfig) {
 // runServer creates the HTTP server, sets up graceful shutdown, starts
 // listening (TLS or plain), and handles the server completion and errors.
 func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
+	if config.BackendTokenProxy {
+		runBackendTokenProxyServer(config, cancel, handler)
+		return
+	}
+
 	listenHost := strings.TrimPrefix(strings.TrimSuffix(config.ListenAddr, "]"), "[")
 	addr := net.JoinHostPort(listenHost, fmt.Sprintf("%d", config.Port))
 
@@ -2268,6 +2293,127 @@ func runServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.H
 		logger.Log(logger.LevelError, nil, err, "Failed to start server")
 		// HandleServerStartError can exit the process, which skips deferred cleanup.
 		config.removeStaticFilesCopy()
+		HandleServerStartError(&err)
+	}
+}
+
+//nolint:funlen // Starts and coordinates the protected loopback and public gateway listeners.
+func runBackendTokenProxyServer(config *HeadlampConfig, cancel context.CancelFunc, handler http.Handler) {
+	_, generated, err := auth.InitializeGeneratedBackendToken()
+	if err != nil {
+		logger.Log(logger.LevelError, nil, err, "Failed to initialize backend token")
+		HandleServerStartError(&err)
+
+		return
+	}
+
+	if generated {
+		rotationContext := config.ServerCtx
+		if rotationContext == nil {
+			rotationContext = context.Background()
+		}
+
+		auth.StartGeneratedBackendTokenRotation(rotationContext)
+	}
+
+	internalPort := config.BackendTokenProxyPort
+	if internalPort == config.Port {
+		// The old chart example commonly uses 4467 for the public listener.
+		// Let the OS allocate the private listener in that legacy configuration.
+		internalPort = 0
+	}
+
+	internalAddr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", internalPort))
+
+	internalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", internalAddr)
+	if err != nil {
+		logger.Log(logger.LevelError, nil, err, "Failed to start protected backend listener")
+		config.removeStaticFilesCopy()
+		HandleServerStartError(&err)
+
+		return
+	}
+
+	defer func() { _ = internalListener.Close() }()
+
+	listenHost := strings.TrimPrefix(strings.TrimSuffix(config.ListenAddr, "]"), "[")
+	externalAddr := net.JoinHostPort(listenHost, fmt.Sprintf("%d", config.Port))
+
+	externalListener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", externalAddr)
+	if err != nil {
+		logger.Log(logger.LevelError, nil, err, "Failed to start backend token proxy listener")
+		config.removeStaticFilesCopy()
+		HandleServerStartError(&err)
+
+		return
+	}
+
+	defer func() { _ = externalListener.Close() }()
+
+	internalAddr = internalListener.Addr().String()
+	target := &url.URL{Scheme: "http", Host: internalAddr}
+	internalServer := &http.Server{
+		Addr:              internalAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
+	publicServer := &http.Server{
+		Addr:              externalAddr,
+		Handler:           auth.NewBackendTokenProxy(target, auth.CurrentBackendToken),
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
+
+	serverDone := make(chan struct{})
+	shutdownComplete := setupGracefulShutdownServers(
+		[]*http.Server{publicServer, internalServer},
+		cancel,
+		serverDone,
+	)
+
+	serverErrors := make(chan error, 2)
+	go func() {
+		serverErrors <- internalServer.Serve(internalListener)
+	}()
+
+	if _, err = fmt.Fprintln(os.Stdout, internalBackendReadyMessage); err != nil {
+		close(serverDone)
+		logger.Log(logger.LevelError, nil, err, "Failed to report server readiness")
+
+		return
+	}
+
+	go func() {
+		if config.TLSCertPath != "" && config.TLSKeyPath != "" {
+			serverErrors <- publicServer.ServeTLS(externalListener, config.TLSCertPath, config.TLSKeyPath)
+		} else {
+			serverErrors <- publicServer.Serve(externalListener)
+		}
+	}()
+
+	err = <-serverErrors
+	if err != nil && err != http.ErrServerClosed {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		for _, server := range []*http.Server{publicServer, internalServer} {
+			_ = server.Shutdown(shutdownCtx)
+		}
+
+		shutdownCancel()
+	}
+
+	otherErr := <-serverErrors
+
+	close(serverDone)
+	<-shutdownComplete
+
+	if err != nil && err != http.ErrServerClosed ||
+		otherErr != nil && otherErr != http.ErrServerClosed {
+		if err == nil || err == http.ErrServerClosed {
+			err = otherErr
+		}
+
+		logger.Log(logger.LevelError, nil, err, "Failed to run backend token proxy")
 		HandleServerStartError(&err)
 	}
 }
@@ -2343,10 +2489,21 @@ func (c *HeadlampConfig) removeStaticFilesCopy() {
 // the context to stop all watcher goroutines. The serverDone channel
 // is used to stop this goroutine if the server exits for a non-signal reason.
 func setupGracefulShutdown(server *http.Server, cancel context.CancelFunc, serverDone <-chan struct{}) {
+	setupGracefulShutdownServers([]*http.Server{server}, cancel, serverDone)
+}
+
+func setupGracefulShutdownServers(
+	servers []*http.Server,
+	cancel context.CancelFunc,
+	serverDone <-chan struct{},
+) <-chan struct{} {
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
+	shutdownComplete := make(chan struct{})
+
 	go func() {
+		defer close(shutdownComplete)
 		defer signal.Stop(sigChan)
 
 		select {
@@ -2358,8 +2515,10 @@ func setupGracefulShutdown(server *http.Server, cancel context.CancelFunc, serve
 			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer shutdownCancel()
 
-			if err := server.Shutdown(shutdownCtx); err != nil {
-				logger.Log(logger.LevelError, nil, err, "Failed to gracefully shutdown server")
+			for _, server := range servers {
+				if err := server.Shutdown(shutdownCtx); err != nil {
+					logger.Log(logger.LevelError, nil, err, "Failed to gracefully shutdown server")
+				}
 			}
 		case <-serverDone:
 			// Server exited on its own, clean up watchers and stop the signal goroutine
@@ -2367,6 +2526,8 @@ func setupGracefulShutdown(server *http.Server, cancel context.CancelFunc, serve
 			return
 		}
 	}()
+
+	return shutdownComplete
 }
 
 // internalBackendReadyMessage tells the Electron parent that this child owns its listening port.
@@ -3028,7 +3189,7 @@ func (c *HeadlampConfig) getConfig(w http.ResponseWriter, r *http.Request) {
 
 // addCluster adds cluster to store and updates the kubeconfig file.
 //
-//nolint:funlen // Handler validates cluster configs, updates store, and manages kubeconfig
+//nolint:funlen // Handler validates credentials, configs, updates store, and manages kubeconfig.
 func (c *HeadlampConfig) addCluster(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	start := time.Now()
@@ -3150,7 +3311,12 @@ func (c *HeadlampConfig) processClusterRequest(clusterReq ClusterReq) ([]kubecon
 		return c.processKubeConfig(clusterReq)
 	}
 
-	return c.processManualConfig(clusterReq)
+	contexts, setupErrors := c.processManualConfig(clusterReq)
+	if err := c.validateClusterReplacements(contexts); err != nil {
+		return nil, append(setupErrors, err)
+	}
+
+	return contexts, setupErrors
 }
 
 // processKubeConfig processes the kubeconfig request.
@@ -3159,9 +3325,31 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 		*clusterReq.KubeConfig,
 		kubeconfig.DynamicCluster,
 	)
-	setupErrors := c.handleLoadErrors(err, contextLoadErrors)
 
-	if len(contextLoadErrors) == 0 {
+	setupErrors := c.handleLoadErrors(err, contextLoadErrors)
+	if c.UseInCluster {
+		data, err := base64.StdEncoding.DecodeString(*clusterReq.KubeConfig)
+		if err != nil {
+			return nil, append(setupErrors, err)
+		}
+
+		config, err := clientcmd.Load(data)
+		if err != nil {
+			return nil, append(setupErrors, err)
+		}
+
+		for name, info := range config.AuthInfos {
+			if err := rejectInClusterLocalCredentials(&kubeconfig.Context{Name: name, AuthInfo: info}); err != nil {
+				return nil, append(setupErrors, err)
+			}
+		}
+	}
+
+	if err := c.validateClusterReplacements(contexts); err != nil {
+		return nil, append(setupErrors, err)
+	}
+
+	if len(setupErrors) == 0 {
 		configPath, err := c.writeKubeConfig(*clusterReq.KubeConfig)
 		if err != nil {
 			setupErrors = append(setupErrors, err)
@@ -3173,6 +3361,65 @@ func (c *HeadlampConfig) processKubeConfig(clusterReq ClusterReq) ([]kubeconfig.
 	}
 
 	return contexts, setupErrors
+}
+
+func rejectInClusterLocalCredentials(context *kubeconfig.Context) error {
+	if context == nil || context.AuthInfo == nil {
+		return nil
+	}
+
+	info := context.AuthInfo
+	if info.Exec != nil || info.AuthProvider != nil {
+		return fmt.Errorf(
+			"context %q contains a backend-local credential plugin not allowed in-cluster",
+			context.Name,
+		)
+	}
+
+	if info.TokenFile != "" || info.ClientCertificate != "" || info.ClientKey != "" {
+		return fmt.Errorf(
+			"context %q contains a backend-local credential file not allowed in-cluster",
+			context.Name,
+		)
+	}
+
+	return nil
+}
+
+func clearInClusterLocalCredentials(info *api.AuthInfo) {
+	if info == nil {
+		return
+	}
+
+	info.Exec = nil
+	info.AuthProvider = nil
+	info.TokenFile = ""
+	info.ClientCertificate = ""
+	info.ClientKey = ""
+}
+
+func (c *HeadlampConfig) validateClusterReplacements(contexts []kubeconfig.Context) error {
+	if !c.UseInCluster {
+		return nil
+	}
+
+	for i := range contexts {
+		existing, err := c.KubeConfigStore.GetContext(contexts[i].Name)
+		if err != nil {
+			continue
+		}
+
+		switch existing.Source {
+		case kubeconfig.InCluster, kubeconfig.ClusterInventory, kubeconfig.DiscoveredCluster:
+			return fmt.Errorf("context %q is managed by Headlamp configuration", contexts[i].Name)
+		case kubeconfig.KubeConfig:
+			if !c.AllowKubeconfigChanges {
+				return fmt.Errorf("context %q cannot replace a persistent kubeconfig", contexts[i].Name)
+			}
+		}
+	}
+
+	return nil
 }
 
 // processManualConfig processes the manual config request.
@@ -3514,6 +3761,13 @@ func (c *HeadlampConfig) renameCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if c.UseInCluster && c.operatorOwnedClusterContext(clusterName) {
+		err := errors.New("cluster is managed by Headlamp configuration")
+		c.handleError(w, ctx, span, err, err.Error(), http.StatusForbidden)
+
+		return
+	}
+
 	if err := c.handleClusterRename(w, r, clusterName, reqBody, ctx, span); err != nil {
 		return // Error already handled inside handleClusterRename
 	}
@@ -3710,17 +3964,33 @@ func (c *HeadlampConfig) addClusterSetupRoute(r *mux.Router) {
 		http.HandlerFunc(c.parseKubeConfig))).Methods("POST")
 
 	// POST a cluster
-	r.HandleFunc("/cluster", c.addCluster).Methods("POST")
+	r.Handle("/cluster", c.clusterManagementHandler(http.HandlerFunc(c.addCluster))).Methods("POST")
 
 	// Delete a cluster
-	r.HandleFunc("/cluster/{name}", c.deleteCluster).Methods("DELETE")
+	r.Handle("/cluster/{name}", c.clusterManagementHandler(http.HandlerFunc(c.deleteCluster))).Methods("DELETE")
 
 	// Rename a cluster
 	r.Handle("/cluster/{name}",
-		c.authenticatedHandler(http.HandlerFunc(c.renameCluster))).Methods("PUT")
+		c.clusterManagementHandler(http.HandlerFunc(c.renameCluster))).Methods("PUT")
 
 	r.Handle("/cluster/{name}/tags",
-		c.authenticatedHandler(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
+		c.clusterManagementHandler(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
+
+	// Browser credentials are HttpOnly cookies scoped below /clusters/{clusterName}.
+	// The clustered aliases let the normal authentication middleware select that
+	// cookie before shared cluster-management authorization is evaluated.
+	clusterManagement := func(next http.Handler) http.Handler {
+		return c.authenticatedHandler(c.clusterManagementHandler(next))
+	}
+
+	r.Handle("/clusters/{clusterName}/cluster",
+		clusterManagement(http.HandlerFunc(c.addCluster))).Methods("POST")
+	r.Handle("/clusters/{clusterName}/cluster/{name}",
+		clusterManagement(http.HandlerFunc(c.deleteCluster))).Methods("DELETE")
+	r.Handle("/clusters/{clusterName}/cluster/{name}",
+		clusterManagement(http.HandlerFunc(c.renameCluster))).Methods("PUT")
+	r.Handle("/clusters/{clusterName}/cluster/{name}/tags",
+		clusterManagement(http.HandlerFunc(c.updateClusterTags))).Methods("PUT")
 }
 
 func (c *HeadlampConfig) drainContextKey(r *http.Request, cluster string) (string, error) {

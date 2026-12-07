@@ -19,6 +19,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -26,9 +27,123 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/auth"
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/kubeconfig"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	authenticationv1beta1 "k8s.io/api/authentication/v1beta1"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 )
 
 var errUserAuthRequired = errors.New("user authentication is required for this OIDC connection")
+
+var errClusterManagementNotAllowed = errors.New("user is not authorized to manage Headlamp clusters")
+
+var errSelfSubjectReviewUnavailable = errors.New("SelfSubjectReview is unavailable")
+
+func authenticateInClusterUser(
+	c *HeadlampConfig,
+	r *http.Request,
+	token string,
+) (kubernetes.Interface, string, error) {
+	inClusterContext := c.clusterManagementContext
+	if inClusterContext == nil {
+		return nil, "", errors.New("in-cluster authentication context is unavailable")
+	}
+
+	client, err := newUserClient(inClusterContext, token, 1)
+	if err != nil {
+		return nil, "", err
+	}
+
+	authContext, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	username, err := authenticateClusterManagementIdentity(authContext, client)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return client, username, nil
+}
+
+var authenticateClusterManagementUser = func(c *HeadlampConfig, r *http.Request, token string) error {
+	inClusterContext := c.clusterManagementContext
+	if inClusterContext == nil {
+		return errors.New("in-cluster authentication context is unavailable")
+	}
+
+	client, err := newUserClient(inClusterContext, token, 1)
+	if err != nil {
+		return err
+	}
+
+	authContext, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	username, identityErr := authenticateClusterManagementIdentity(authContext, client)
+	if identityErr != nil && !errors.Is(identityErr, errSelfSubjectReviewUnavailable) {
+		return identityErr
+	}
+
+	accessReview, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(
+		authContext,
+		&authorizationv1.SelfSubjectAccessReview{
+			Spec: authorizationv1.SelfSubjectAccessReviewSpec{
+				ResourceAttributes: &authorizationv1.ResourceAttributes{
+					Group:    "headlamp.k8s.io",
+					Resource: "cluster-management",
+					Verb:     "update",
+				},
+			},
+		},
+		metav1.CreateOptions{},
+	)
+	if err != nil {
+		return errors.Join(identityErr, err)
+	}
+
+	if !accessReview.Status.Allowed {
+		return fmt.Errorf("%w: %s", errClusterManagementNotAllowed, username)
+	}
+
+	return nil
+}
+
+func authenticateClusterManagementIdentity(ctx context.Context, client kubernetes.Interface) (string, error) {
+	review, err := client.AuthenticationV1().SelfSubjectReviews().Create(
+		ctx,
+		&authenticationv1.SelfSubjectReview{},
+		metav1.CreateOptions{},
+	)
+	if err == nil {
+		return validateClusterManagementIdentity(review.Status.UserInfo.Username)
+	}
+
+	legacyReview, legacyErr := client.AuthenticationV1beta1().SelfSubjectReviews().Create(
+		ctx,
+		&authenticationv1beta1.SelfSubjectReview{},
+		metav1.CreateOptions{},
+	)
+	if legacyErr != nil {
+		if (apierrors.IsNotFound(err) || apierrors.IsMethodNotSupported(err)) &&
+			(apierrors.IsNotFound(legacyErr) || apierrors.IsMethodNotSupported(legacyErr)) {
+			return "", errSelfSubjectReviewUnavailable
+		}
+
+		return "", errors.Join(err, legacyErr)
+	}
+
+	return validateClusterManagementIdentity(legacyReview.Status.UserInfo.Username)
+}
+
+func validateClusterManagementIdentity(username string) (string, error) {
+	if username == "" || username == "system:anonymous" {
+		return "", errors.New("authenticated user identity is empty or anonymous")
+	}
+
+	return username, nil
+}
 
 type requestCredentialSourceKey struct{}
 
@@ -43,6 +158,108 @@ func isBrowserCookieCredential(r *http.Request) bool {
 func (c *HeadlampConfig) authenticatedHandler(next http.Handler) http.Handler {
 	return auth.NewBackendTokenMiddleware(c.UseInCluster)(c.requireUserAuthentication(next))
 }
+
+// clusterManagementHandler keeps desktop cluster-management behavior intact
+// while requiring an independently authenticated Kubernetes user in-cluster.
+// The auto-injected backend token identifies the gateway only and never serves
+// as proof of caller identity.
+func (c *HeadlampConfig) clusterManagementHandler(next http.Handler) http.Handler {
+	return auth.NewBackendTokenMiddleware(c.UseInCluster)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !c.UseInCluster {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		token := c.proxyAuthToken(r)
+		if token == "" {
+			token = requestBearerToken(r)
+		}
+
+		if token == "" {
+			http.Error(w, "user authentication is required for cluster management", http.StatusUnauthorized)
+			return
+		}
+
+		if err := authenticateClusterManagementUser(c, r, token); err != nil {
+			status := http.StatusUnauthorized
+			if errors.Is(err, errClusterManagementNotAllowed) {
+				status = http.StatusForbidden
+			}
+
+			http.Error(w, "failed to authenticate or authorize user", status)
+
+			return
+		}
+
+		if c.operatorOwnedClusterManagementRequest(r) {
+			http.Error(w, "cluster is managed by Headlamp configuration", http.StatusForbidden)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	}))
+}
+
+func (c *HeadlampConfig) operatorOwnedClusterManagementRequest(r *http.Request) bool {
+	name := mux.Vars(r)["name"]
+	if name == "" {
+		return false
+	}
+
+	pathTemplate, _ := mux.CurrentRoute(r).GetPathTemplate()
+	if r.Method == http.MethodPut && !strings.HasSuffix(pathTemplate, "/tags") {
+		// Stateless renames are authorized separately after the request body
+		// proves that the per-browser context, rather than the named shared
+		// context, is the mutation target.
+		return false
+	}
+
+	return c.operatorOwnedClusterContext(name)
+}
+
+func (c *HeadlampConfig) operatorOwnedClusterContext(name string) bool {
+	context, err := c.KubeConfigStore.GetContext(name)
+	if err != nil {
+		return false
+	}
+
+	switch context.Source {
+	case kubeconfig.InCluster, kubeconfig.ClusterInventory, kubeconfig.DiscoveredCluster:
+		return true
+	case kubeconfig.KubeConfig:
+		return !c.AllowKubeconfigChanges
+	default:
+		return false
+	}
+}
+
+func (c *HeadlampConfig) inClusterUserHandler(next http.Handler) http.Handler {
+	return auth.NewBackendTokenMiddleware(c.UseInCluster)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !c.UseInCluster {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		token := c.proxyAuthToken(r)
+		if token == "" {
+			token = requestBearerToken(r)
+		}
+
+		if token == "" {
+			http.Error(w, "user authentication is required", http.StatusUnauthorized)
+			return
+		}
+
+		if _, _, err := validateInClusterUser(c, r, token); err != nil {
+			http.Error(w, "failed to authenticate user", http.StatusUnauthorized)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	}))
+}
+
+var validateInClusterUser = authenticateInClusterUser
 
 // requestClusterName returns the cluster a request targets: the {clusterName}
 // route variable, or the cluster query of the legacy drain status route.
