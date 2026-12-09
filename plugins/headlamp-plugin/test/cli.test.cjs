@@ -49,12 +49,17 @@ function plugin(folder = '.', extra = {}) {
   fs.ensureDirSync(path.join(folder, 'src'));
   fs.ensureDirSync(path.join(folder, 'node_modules'));
   fs.writeJsonSync(path.join(folder, 'package.json'), {
-    name: path.basename(path.resolve(folder)),
+    name: path.basename(path.resolve(folder)).toLowerCase(),
     version: '1.0.0',
+    description: 'A test plugin',
     scripts: {},
-    devDependencies: { '@headlamp-k8s/eslint-config': 'old', '@kinvolk/headlamp-plugin': 'old' },
+    devDependencies: {
+      '@headlamp-k8s/eslint-config': '0.6.0',
+      '@kinvolk/headlamp-plugin': '^0.15.0',
+    },
     ...extra,
   });
+  fs.writeFileSync(path.join(folder, 'README.md'), '# A test plugin\n');
   fs.writeFileSync(path.join(folder, 'src/index.tsx'), 'export const original = true;');
 }
 
@@ -414,7 +419,7 @@ test('tool commands traverse package collections and propagate individual failur
   plugin('packages/two');
   const ok = await run(['lint', 'packages', '--fix']);
   assert.equal(ok.status, 0);
-  assert.equal(ok.commands.length, 2);
+  assert.equal(ok.commands.length, 4);
   assert.ok(ok.commands.every(c => c.args.includes('--fix')));
   assert.equal(
     (

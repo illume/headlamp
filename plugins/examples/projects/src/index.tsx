@@ -205,7 +205,7 @@ registerProjectDeleteButton({
   component: ({ project }) => (
     <button
       onClick={() => {
-        console.log('Custom delete action');
+        window.alert(`Custom delete action for project ${project.id}`);
       }}
     >
       Delete {project.id}
@@ -219,7 +219,7 @@ registerProjectHeaderAction({
   component: ({ project, setSelectedTab }) => (
     <button
       onClick={() => {
-        console.log('Custom header action for project:', project.id);
+        window.alert(`Custom header action for project ${project.id}`);
         // Select the project details tab registered above with the ID "my-tab".
         setSelectedTab?.('my-tab');
       }}

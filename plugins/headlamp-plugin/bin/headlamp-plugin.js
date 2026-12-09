@@ -30,6 +30,7 @@ const validate = require('validate-npm-package-name');
 const yargs = require('yargs/yargs');
 const headlampPluginPkg = require('../package.json');
 const { getNativeTypeScriptCommand, getUpgradeOverrides } = require('./typescript');
+const { validatePluginManifest, validateSourcePolicy } = require('./plugin-policy');
 const { PluginManager, MultiPluginManager } = require('@headlamp-k8s/pluginctl');
 const { table } = require('table');
 const tar = require('tar');
@@ -372,6 +373,14 @@ function extract(pluginPackagesPath, outputPlugins, logSteps = true) {
    * pluginPackagesPath is a package folder, not a folder of packages.
    */
   function extractPackage() {
+    if (!fs.existsSync(path.join(pluginPackagesPath, 'package.json'))) return false;
+    const manifestErrors = validatePluginManifest(pluginPackagesPath);
+    if (manifestErrors.length) {
+      console.error(
+        `Invalid plugin manifest in "${pluginPackagesPath}":\n${manifestErrors.join('\n')}`
+      );
+      return false;
+    }
     if (fs.existsSync(path.join(pluginPackagesPath, 'dist', 'main.js'))) {
       const distPath = path.join(pluginPackagesPath, 'dist');
       const trimmedPath =
@@ -413,7 +422,12 @@ function extract(pluginPackagesPath, outputPlugins, logSteps = true) {
       );
     });
 
-    folders.forEach(folder => {
+    for (const folder of folders) {
+      const manifestErrors = validatePluginManifest(path.join(pluginPackagesPath, folder.name));
+      if (manifestErrors.length) {
+        console.error(`Invalid plugin manifest in "${folder.name}":\n${manifestErrors.join('\n')}`);
+        return false;
+      }
       const distPath = path.join(pluginPackagesPath, folder.name, 'dist');
       const plugName = path.join(outputPlugins, folder.name);
 
@@ -435,7 +449,7 @@ function extract(pluginPackagesPath, outputPlugins, logSteps = true) {
       const outputPackageJson = path.join(plugName, 'package.json');
       console.log(`Copying "${inputPackageJson}" to "${outputPackageJson}".`);
       fs.copyFileSync(inputPackageJson, outputPackageJson);
-    });
+    }
     return folders.length !== 0;
   }
 
@@ -563,6 +577,11 @@ async function createArchive(pluginDir, outputDir) {
     packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
   } catch (e) {
     console.error(`Error: Failed to read package.json from "${pluginPath}". Not creating archive.`);
+    return 1;
+  }
+  const manifestErrors = validatePluginManifest(pluginPath);
+  if (manifestErrors.length) {
+    console.error(`Invalid plugin manifest in "${pluginDir}":\n${manifestErrors.join('\n')}`);
     return 1;
   }
 
@@ -1073,6 +1092,12 @@ async function build(packageFolder) {
     }
 
     const distDir = path.resolve(folder, 'dist');
+
+    const manifestErrors = validatePluginManifest(folder);
+    if (manifestErrors.length) {
+      console.error(`Invalid plugin manifest in "${folder}":\n${manifestErrors.join('\n')}`);
+      return false;
+    }
 
     process.chdir(folder);
 
@@ -1592,6 +1617,27 @@ function upgrade(packageFolder, skipPackageUpdates, headlampPluginVersion, withA
  * @returns {0 | 1} - Exit code, where 0 is success, 1 is failure.
  */
 function lint(packageFolder, fix) {
+  const packages = fs.existsSync(path.join(packageFolder, 'package.json'))
+    ? [packageFolder]
+    : fs.existsSync(packageFolder)
+    ? fs
+        .readdirSync(packageFolder, { withFileTypes: true })
+        .filter(entry => fs.existsSync(path.join(packageFolder, entry.name, 'package.json')))
+        .map(entry => path.join(packageFolder, entry.name))
+    : [];
+  for (const packageDirectory of packages) {
+    const errors = validateSourcePolicy(packageDirectory);
+    if (errors.length) {
+      console.error(`Plugin policy errors in "${packageDirectory}":\n${errors.join('\n')}`);
+      return 1;
+    }
+  }
+  const policyConfig = path.resolve(__dirname, '..', 'config', 'eslint-policy.js');
+  const policyScript = `eslint --cache --no-eslintrc -c ${policyConfig} --resolve-plugins-relative-to ${path.resolve(
+    __dirname,
+    '..'
+  )} --max-warnings 0 --ext .js,.jsx,.ts,.tsx src/${fix ? ' --fix' : ''}`;
+  if (runScriptOnPackages(packageFolder, 'policy lint', policyScript, {})) return 1;
   const script = `eslint --cache -c package.json --max-warnings 0 --ext .js,.ts,.tsx src/${
     fix ? ' --fix' : ''
   }`;

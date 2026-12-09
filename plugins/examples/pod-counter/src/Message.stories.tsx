@@ -49,7 +49,7 @@ export default {
       </Provider>
     ),
   ],
-} as Meta;
+} satisfies Meta;
 
 const Template: StoryFn<MessageProps> = args => <Message {...args} />;
 

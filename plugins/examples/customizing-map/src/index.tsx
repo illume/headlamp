@@ -29,8 +29,20 @@ class MyResource extends KubeObject {
   static kind = 'MyResourceKind';
 }
 
+interface ExampleGraphNode {
+  kubeObject?: {
+    kind?: string;
+    metadata: {
+      name?: string;
+      namespace?: string;
+      creationTimestamp?: string;
+    };
+  };
+  label?: string;
+}
+
 // Example custom details component for our resource
-function MyResourceDetails({ node }: { node: any }) {
+function MyResourceDetails({ node }: { node: ExampleGraphNode }) {
   return (
     <div style={{ padding: '1rem' }}>
       <h2 style={{ marginBottom: '1rem' }}>Custom Resource Details</h2>
@@ -57,7 +69,7 @@ function MyResourceDetails({ node }: { node: any }) {
 }
 
 // Custom glance component for rendering hover previews for nodes in Headlamp's graph view.
-const CustomNodeGlance = ({ node }: { node: any }) => {
+const CustomNodeGlance = ({ node }: { node: ExampleGraphNode }) => {
   // Check if the node represents a Kubernetes object
   if (node.kubeObject) {
     return (

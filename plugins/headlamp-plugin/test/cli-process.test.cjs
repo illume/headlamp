@@ -79,7 +79,16 @@ test('real CLI processes create, package and build an offline collection without
   for (const name of ['one', 'two']) {
     const folder = path.join(collection, name);
     fs.mkdirSync(path.join(folder, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name, version: '1.0.0' }));
+    fs.writeFileSync(
+      path.join(folder, 'package.json'),
+      JSON.stringify({
+        name,
+        version: '1.0.0',
+        description: 'A test plugin',
+        devDependencies: { '@kinvolk/headlamp-plugin': '^0.15.0' },
+      })
+    );
+    fs.writeFileSync(path.join(folder, 'README.md'), '# Test plugin\n');
     fs.writeFileSync(path.join(folder, 'src/index.tsx'), `export const identity = "${name}";`);
   }
   run(['build', collection]);

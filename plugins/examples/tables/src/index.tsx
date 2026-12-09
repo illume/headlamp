@@ -15,7 +15,7 @@
  */
 
 import { registerResourceTableColumnsProcessor } from '@kinvolk/headlamp-plugin/lib';
-import { ActionButton, ResourceTableColumn } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
+import { ActionButton } from '@kinvolk/headlamp-plugin/lib/CommonComponents';
 import Pod from '@kinvolk/headlamp-plugin/lib/K8s/pod';
 import { Menu, MenuItem, Typography } from '@mui/material';
 import React from 'react';
@@ -33,7 +33,7 @@ export function ContextMenu(props: ContextMenuProps) {
   const [anchorEl, setAnchorEl] = React.useState(null);
   const history = useHistory();
 
-  function openMenu(event: any) {
+  function openMenu(event: React.MouseEvent<HTMLButtonElement>) {
     setAnchorEl(event.currentTarget);
   }
 
@@ -85,11 +85,11 @@ registerResourceTableColumnsProcessor(function setupContextMenuForPodsList({ id,
   //
   // Plugins can use their own IDs (with their own prefixes) for tables.
   if (id === 'headlamp-pods') {
-    const podColumns = columns as ResourceTableColumn<Pod>[];
-    podColumns.push({
+    columns.push({
       label: '',
-      getValue: (pod: Pod) => pod.getDetailsLink(),
-      render: (pod: Pod) => <ContextMenu detailsLink={pod.getDetailsLink()} />,
+      getValue: item => (item instanceof Pod ? item.getDetailsLink() : ''),
+      render: item =>
+        item instanceof Pod ? <ContextMenu detailsLink={item.getDetailsLink()} /> : null,
     });
   }
 

@@ -51,6 +51,10 @@ jobs:
         run: |
           cd frontend && npm run ci-lint
 
+      - name: Run TypeScript typecheck
+        run: |
+          npm run frontend:tsc
+
   test:
     name: test
     runs-on: ${{ matrix.os }}

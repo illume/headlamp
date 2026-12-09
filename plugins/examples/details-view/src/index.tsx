@@ -30,7 +30,7 @@ function IconAction() {
     <ActionButton
       description="Our action button"
       icon="mdi:comment-quote"
-      onClick={() => console.log('Hello from IconAction!')}
+      onClick={() => window.alert('Hello from IconAction!')}
     />
   );
 }

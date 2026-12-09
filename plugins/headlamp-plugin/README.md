@@ -7,6 +7,22 @@ See the [Headlamp plugins documentation on the web](https://headlamp.dev/docs/la
 
 This package is published to the npm package index separately from Headlamp.
 
+## Plugin validation
+
+The CLI validates plugin metadata before build, extraction, and packaging. A
+plugin must declare a valid package name, semver version, description, Headlamp
+plugin dependency, and a non-empty `README.md`. Optional `headlamp` metadata
+validates locales, safe `extraDist` mappings, and unique absolute routes. If a
+package contains `artifacthub` metadata, its title, repository, author, URL and
+version must be consistent with the package.
+
+`headlamp-plugin lint` applies the shared ESLint policy for debug output,
+explicit `any`, type assertions, arrow callbacks, JSX extensions, test-file
+names, and lint suppressions. New plugins extend the same policy through
+`@kinvolk/headlamp-plugin/config/eslint-policy`; the CLI also runs it for
+existing plugins, so repositories using `headlamp-plugin` inherit the checks
+without duplicating rules.
+
 ## Commands
 
 ```

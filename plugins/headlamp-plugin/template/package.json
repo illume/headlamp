@@ -26,9 +26,7 @@
   "prettier": "@headlamp-k8s/eslint-config/prettier-config",
   "eslintConfig": {
     "extends": [
-      "@headlamp-k8s",
-      "prettier",
-      "plugin:jsx-a11y/recommended"
+      "@kinvolk/headlamp-plugin/config/eslint-policy"
     ]
   },
   "overrides": {

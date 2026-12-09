@@ -1,0 +1,103 @@
+name: Repository policy checks
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'app/**'
+      - 'plugins/**'
+      - 'docs/**'
+      - 'tools/ci/**'
+      - 'eslint-config/**'
+      - 'cspell.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/policy-checks.yml'
+  push:
+    branches:
+      - main
+      - rc-*
+      - testing-rc-*
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+      - 'app/**'
+      - 'plugins/**'
+      - 'docs/**'
+      - 'tools/ci/**'
+      - 'eslint-config/**'
+      - 'cspell.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/policy-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  policies:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install policy dependencies
+        run: npm ci
+
+      - name: Install shared ESLint policy dependencies
+        run: npm ci --prefix plugins/headlamp-plugin
+
+      - name: Test policy checks
+        run: npm run ci:policies:test
+
+      - name: Check changed source and documentation
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$EVENT_BASE" =~ ^0+$ ]] || [[ -z "$EVENT_BASE" ]]; then
+            EVENT_BASE="$(git rev-parse HEAD^)"
+          fi
+          npm run ci:policies -- --base "$EVENT_BASE"
+
+  generated-files:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            app/package-lock.json
+
+      - name: Install affected workspace dependencies
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$EVENT_BASE" =~ ^0+$ ]] || [[ -z "$EVENT_BASE" ]]; then
+            EVENT_BASE="$(git rev-parse HEAD^)"
+          fi
+          changed="$(git diff --name-only "$EVENT_BASE"...HEAD)"
+          if grep -q '^frontend/src/.*\.[jt]sx\?$' <<<"$changed"; then npm ci --prefix frontend; fi
+          if grep -q '^app/electron/.*\.[jt]sx\?$' <<<"$changed"; then npm ci --prefix app; fi
+
+      - name: Check generated translations
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$EVENT_BASE" =~ ^0+$ ]] || [[ -z "$EVENT_BASE" ]]; then
+            EVENT_BASE="$(git rev-parse HEAD^)"
+          fi
+          node tools/ci/check-generated.cjs --base "$EVENT_BASE"
