@@ -34,6 +34,7 @@
 {{- end }}
 {{- end }}
 {{- $readOnlyRootFs := eq (include "headlamp.readOnlyRootFilesystem" .Values) "true" }}
+{{- $adminSettings := include "headlamp.adminSettings" . | fromJson }}
 {{- $pluginManagerSecurityContext := dict }}
 {{- if .Values.pluginsManager.securityContext }}
 {{- $pluginManagerSecurityContext = .Values.pluginsManager.securityContext }}
@@ -226,6 +227,12 @@
 {{-   fail "Cluster discovery requires the OIDC client ID and issuer URL; set config.oidc (or OIDC / HEADLAMP_CONFIG_OIDC env vars / externalSecret)" }}
 {{- end }}
 
+{{- $clusterRoleBindingState := include "headlamp.clusterRoleBinding.state" . | fromJson -}}
+{{- $deploymentAnnotations := deepCopy (default (dict) .Values.deploymentAnnotations) -}}
+{{- /* Persist the next automatic upgrade's ownership decision on the
+       Deployment so a later render can read the live release state. */}}
+{{- $_ := set $deploymentAnnotations "headlamp.dev/cluster-role-binding-managed" (ternary "true" "false" $clusterRoleBindingState.enabled) }}
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -236,7 +243,7 @@ metadata:
     {{- with .Values.deploymentLabels }}
       {{- tpl (toYaml .) $ | nindent 4 }}
     {{- end }}
-  {{- with .Values.deploymentAnnotations }}
+  {{- with $deploymentAnnotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -247,7 +254,11 @@ spec:
       {{- include "headlamp.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
+      {{- $podAnnotations := deepCopy (default (dict) .Values.podAnnotations) }}
+      {{- with $adminSettings }}
+      {{- $_ := set $podAnnotations "checksum/settings" (toJson . | sha256sum) }}
+      {{- end }}
+      {{- with $podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
@@ -281,7 +292,7 @@ spec:
             {{- end }}
           image: "{{ .Values.image.registry}}/{{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          {{ if or $oidc .Values.env $staticPluginsDisabled }}
+          {{- if or $oidc .Values.env $staticPluginsDisabled }}
           {{- if $oidc.externalSecret.enabled }}
           # Check if externalSecret is enabled
           envFrom:
@@ -460,6 +471,15 @@ spec:
             {{- with .Values.config.nodeShellNamespace }}
             - "-node-shell-namespace={{ . }}"
             {{- end }}
+            {{- with .Values.config.dynamicClusterAllowedNetworks }}
+            - "-dynamic-cluster-allowed-networks={{ . }}"
+            {{- end }}
+            {{- with .Values.config.dynamicClusterAllowedPorts }}
+            - "-dynamic-cluster-allowed-ports={{ . }}"
+            {{- end }}
+            {{- with $adminSettings }}
+            - "-settings=/etc/headlamp/settings.json"
+            {{- end }}
             {{- if and .Values.config.inCluster .Values.config.unsafeUseServiceAccountToken }}
             - "-unsafe-use-service-account-token"
             {{- end }}
@@ -619,8 +639,14 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or .Values.pluginsManager.enabled .Values.volumeMounts $tmpCtx.addMount }}
+          {{- if or .Values.pluginsManager.enabled $adminSettings .Values.volumeMounts $tmpCtx.addMount }}
           volumeMounts:
+            {{- with $adminSettings }}
+            - name: headlamp-admin-settings
+              mountPath: /etc/headlamp/settings.json
+              subPath: settings.json
+              readOnly: true
+            {{- end }}
             {{- if .Values.pluginsManager.enabled }}
             - name: plugins-dir
               mountPath: {{ .Values.config.pluginsDir }}
@@ -710,8 +736,13 @@ spec:
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
-      {{- if or .Values.pluginsManager.enabled .Values.volumes $tmpCtx.addVolume $pluginsTmpCtx.addVolume }}
+      {{- if or .Values.pluginsManager.enabled $adminSettings .Values.volumes $tmpCtx.addVolume $pluginsTmpCtx.addVolume }}
       volumes:
+        {{- with $adminSettings }}
+        - name: headlamp-admin-settings
+          configMap:
+            name: {{ include "headlamp.adminSettingsName" $ }}
+        {{- end }}
         {{- if .Values.pluginsManager.enabled }}
         - name: plugins-dir
           emptyDir: {}
