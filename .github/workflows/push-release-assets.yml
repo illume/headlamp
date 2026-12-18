@@ -353,25 +353,26 @@ jobs:
       - name: Upload assets to release
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          FORCE: ${{ inputs.force }}
         run: |
-          FORCE_FLAG=""
-          if [ "${{ github.event.inputs.force }}" == "true" ]; then
-            FORCE_FLAG="--force"
-          fi
-
           ARTIFACTS_PATH="$(pwd)/flattened-artifacts"
-          ASSETS=($(ls -1 $ARTIFACTS_PATH))
+          mapfile -d '' -t ASSETS < <(find "$ARTIFACTS_PATH" -type f -print0)
 
-          # Create the command with all artifact paths
           cd ./app/scripts/push-release-assets/
-          CMD="node push-release-assets.js $FORCE_FLAG ${{ inputs.release_name }}"
-
+          CMD=(node push-release-assets.js)
+          if [ "$FORCE" = "true" ]; then
+            CMD+=(--force)
+          fi
+          CMD+=("$RELEASE_NAME")
           for asset in "${ASSETS[@]}"; do
-            CMD+=" $ARTIFACTS_PATH/$asset"
+            CMD+=("$asset")
           done
 
-          echo "Executing: $CMD"
-          eval $CMD
+          printf 'Executing:'
+          printf ' %q' "${CMD[@]}"
+          printf '\n'
+          "${CMD[@]}"
 
       # The release is still a draft at this point and is not attached to its
       # vX.Y.Z tag yet, so `gh release download/upload <name>` cannot find it.
@@ -421,18 +422,15 @@ jobs:
             FORCE_FLAG="--force"
           fi
 
-          # --skip-checksums so the signature and provenance are not added to
-          # checksums.txt, which would invalidate the signature.
+          # Restore the signature last, only after the new provenance is attached.
           node push-release-assets.js $FORCE_FLAG --skip-checksums "$RELEASE_NAME" \
-            ../../../temp-checksums/checksums.txt.sigstore.json \
-            "../../../temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl"
+            "../../../temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl" \
+            ../../../temp-checksums/checksums.txt.sigstore.json
 
       - name: Install releaser
         working-directory: ./tools/releaser
         run: npm ci && npm run build
 
-      # push-release-assets.js logs upload errors but still exits successfully,
-      # so check that the signature and provenance were actually attached.
       - name: Verify signature and provenance were attached
         env:
           GITHUB_TOKEN: ${{ github.token }}

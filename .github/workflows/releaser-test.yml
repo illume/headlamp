@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tools/releaser/**'
+      - 'app/scripts/push-release-assets/**'
       - '.github/workflows/container-publish.yml'
       - '.github/workflows/draft-release.yml'
       - '.github/workflows/docker-extension-release.yml'
@@ -28,6 +29,7 @@ on:
       - main
     paths:
       - 'tools/releaser/**'
+      - 'app/scripts/push-release-assets/**'
       - '.github/workflows/container-publish.yml'
       - '.github/workflows/draft-release.yml'
       - '.github/workflows/docker-extension-release.yml'
@@ -76,6 +78,12 @@ jobs:
       - name: Test release verification gates
         working-directory: .
         run: python3 .github/scripts/test-release-provenance.py
+
+      - name: Test release asset replacement
+        working-directory: app/scripts/push-release-assets
+        run: |
+          npm ci --ignore-scripts
+          node --test push-release-assets.test.js
 
       - name: Test SDK publication guards
         working-directory: .

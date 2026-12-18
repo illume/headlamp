@@ -114,27 +114,19 @@ async function getChecksums(release) {
   }
 }
 
+/**
+ * Remove a named asset if present. A failed deletion stops replacement so
+ * the uploader cannot mistake the previous file for the new one.
+ */
 async function deleteFileAsset(release, fileName) {
-  if (!release) {
-    console.error(`Release not found`);
-    process.exit(1);
-  }
-
   const fileAsset = release.assets?.find(a => a.name === fileName);
-  if (!!fileAsset) {
-    try {
-      await client.request('DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}', {
-        owner,
-        repo,
-        asset_id: fileAsset.id,
-      });
-    } catch (e) {
-      console.error(`Error deleting asset ${fileName}: ${e}`);
-      return false;
-    }
+  if (fileAsset) {
+    await client.request('DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}', {
+      owner,
+      repo,
+      asset_id: fileAsset.id,
+    });
   }
-
-  return true;
 }
 
 function createChecksumsContents(checksums) {
@@ -161,6 +153,12 @@ function getMimeType(extension) {
   return res;
 }
 
+/**
+ * Replace the selected payloads and merge their hashes into checksums.txt.
+ * Invalidate its signature first so an interrupted upload cannot appear
+ * complete. The final metadata upload skips checksum generation to avoid
+ * changing the manifest that was just signed.
+ */
 async function pushFiles(release, files) {
   let hashes = {};
 
@@ -169,17 +167,21 @@ async function pushFiles(release, files) {
     console.log(`Pushing files to release ${release.name}...`);
   }
 
+  // A partial replacement must not leave the previous signed manifest publishable.
+  if (!args.skipChecksums) {
+    await deleteFileAsset(release, 'checksums.txt.sigstore.json');
+  }
+
   for (const filePath of files) {
     let data;
     try {
       data = fs.readFileSync(filePath);
     } catch (e) {
-      console.error(`Error reading file ${filePath}: ${e}`);
-      continue;
+      throw new Error(`Error reading file ${filePath}: ${e}`);
     }
 
     const baseFileName = path.basename(filePath);
-    const hash = crypto.createHash('sha256').update(data);
+    const hash = crypto.createHash('sha256').update(data).digest('hex');
 
     if (!!hashes[baseFileName]) {
       console.log(`A file named ${baseFileName} (from ${filePath}) has already been processed`);
@@ -187,18 +189,13 @@ async function pushFiles(release, files) {
       continue;
     }
 
-    hashes[baseFileName] = hash.digest('hex');
-
     // Skip uploading if we're only pushing checksums (we're only here for the hash)
     if (skipUploading) {
+      hashes[baseFileName] = hash;
       continue;
     }
 
-    try {
-      await deleteFileAsset(release, baseFileName);
-    } catch (e) {
-      console.error(`Error deleting current asset ${baseFileName}: ${e}`);
-    }
+    await deleteFileAsset(release, baseFileName);
 
     const headers = {
       'Content-Type': getMimeType(filePath.split('.').pop()),
@@ -216,25 +213,23 @@ async function pushFiles(release, files) {
         headers,
       });
     } catch (e) {
-      console.error(
-        `Error uploading asset ${baseFileName}: ${e}; skipping adding it to the checksums.txt`
+      throw new Error(
+        `Error uploading asset ${baseFileName}: ${e}; the checksum manifest was not updated`
       );
-      continue;
     }
 
+    hashes[baseFileName] = hash;
     console.log(`... done`);
   }
-
-  let [currentChecksums, checksums] = await getChecksums(release);
-  Object.entries(hashes).forEach(([fileName, hash]) => {
-    currentChecksums[fileName] = hash;
-  });
 
   // Skip checksums.txt if we were given this file to push or if asked not to push it.
   const skipChecksums = !!hashes['checksums.txt'] || args.skipChecksums;
   if (skipChecksums) {
     return;
   }
+
+  const [currentChecksums, checksums] = await getChecksums(release);
+  Object.assign(currentChecksums, hashes);
 
   if (!!checksums) {
     console.log(`Updating checksums.txt file...`);
@@ -249,17 +244,13 @@ async function pushFiles(release, files) {
   }
 
   const checksumsContents = createChecksumsContents(currentChecksums);
-  try {
-    await client.rest.repos.uploadReleaseAsset({
-      owner,
-      repo,
-      release_id: release.id,
-      name: 'checksums.txt',
-      data: checksumsContents,
-    });
-  } catch (e) {
-    console.error(`Error uploading checksums.txt: ${e}`);
-  }
+  await client.rest.repos.uploadReleaseAsset({
+    owner,
+    repo,
+    release_id: release.id,
+    name: 'checksums.txt',
+    data: checksumsContents,
+  });
 }
 
 async function main() {
@@ -308,4 +299,4 @@ async function main() {
   console.log('Files pushed successfully.');
 }
 
-main();
+await main();
