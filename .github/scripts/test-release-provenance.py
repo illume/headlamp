@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Regression tests for the release workflow's pre-upload checks.
 
-Run with Python 3, Bash 4+, jq, and sha256sum on PATH:
+Run with Python 3, Bash 4+, Git, Node.js, Ruby, jq, and sha256sum on PATH:
     python3 .github/scripts/test-release-provenance.py
 """
 
 import base64
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -20,12 +21,17 @@ import unittest
 WORKFLOW = (Path(__file__).parents[1] / "workflows/push-release-assets.yml").read_text()
 
 
-def step_command(name, workflow=WORKFLOW):
-    step = workflow.split(f"      - name: {name}\n", 1)[1]
-    header, script = step.split("        run: |\n", 1)
-    script = textwrap.dedent(script.split("\n      - name:", 1)[0])
+def step_command(name, workflow=WORKFLOW, indent=6):
+    """Extract a named workflow step and reproduce its Bash error and pipe handling."""
+    prefix = " " * indent
+    step = workflow.split(f"{prefix}- name: {name}\n", 1)[1]
+    header, script = step.split(f"{prefix}  run: |\n", 1)
+    lines = itertools.takewhile(
+        lambda line: not line.strip() or line.startswith(f"{prefix}    "), script.splitlines()
+    )
+    script = textwrap.dedent("\n".join(lines))
     bash = shutil.which("bash")
-    if "        shell: bash\n" in header:
+    if f"{prefix}  shell: bash\n" in header:
         return [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script]
     return [bash, "-e", "-c", script]
 
@@ -42,6 +48,50 @@ def bundle(contents, trusted=True):
             "payload": base64.b64encode(json.dumps(statement).encode()).decode()
         },
     }
+
+
+class ContainerTagTests(unittest.TestCase):
+    """Exercise container tag selection without building or publishing an image."""
+
+    def select_tags(self, tag, aliases=None, success=True):
+        """Run the actual tag-selection step for a push or a manual build."""
+        workflow = (Path(__file__).parents[1] / "workflows/container-publish.yml").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "env"
+            result = subprocess.run(
+                step_command("Figure out the tag based on event trigger", workflow, indent=4),
+                env={
+                    **os.environ, "REGISTRY": "ghcr.io", "IMAGE_NAME": "headlamp-k8s/headlamp",
+                    "TRIGGER": "push" if aliases is None else "workflow_dispatch",
+                    "GITHUB_REF_NAME": tag, "INPUT_BUILD_TAG": tag,
+                    "INPUT_CONTAINER_TAGS": aliases or "", "GITHUB_ENV": str(output),
+                },
+                text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+            if not success:
+                self.assertFalse(output.exists())
+                return
+            return dict(line.split("=", 1) for line in output.read_text().splitlines())["CONTAINER_TAGS"]
+
+    def test_prereleases_cannot_retag_stable_images(self):
+        """Manual aliases must not let a prerelease replace a stable image."""
+        for channel in ("alpha", "beta", "rc"):
+            tag = f"v0.47.0-{channel}.1"
+            with self.subTest(tag=tag):
+                expected = f"ghcr.io/headlamp-k8s/headlamp:{tag}"
+                self.assertEqual(self.select_tags(tag), expected)
+                self.assertEqual(self.select_tags(tag, tag), expected)
+                for alias in ("v0.46.0", "latest", f"{tag}, v0.47.0"):
+                    self.select_tags(tag, alias, success=False)
+
+    def test_only_stable_pushes_advance_latest_by_default(self):
+        """A manual build defaults to one tag; a stable tag push also publishes latest."""
+        image = "ghcr.io/headlamp-k8s/headlamp"
+        self.assertEqual(self.select_tags("v0.47.0"), f"{image}:v0.47.0,{image}:latest")
+        self.assertEqual(self.select_tags("v0.47.0", ""), f"{image}:v0.47.0")
+        for tag in ("vtest", "v0.47.0rc1", "v0.47.0-rc.01"):
+            self.select_tags(tag, success=False)
 
 
 class ReleaseProvenanceTests(unittest.TestCase):

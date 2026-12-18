@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tools/releaser/**'
+      - '.github/workflows/container-publish.yml'
       - '.github/scripts/test-release-provenance.py'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'
@@ -22,6 +23,7 @@ on:
       - main
     paths:
       - 'tools/releaser/**'
+      - '.github/workflows/container-publish.yml'
       - '.github/scripts/test-release-provenance.py'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'

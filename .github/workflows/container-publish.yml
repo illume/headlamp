@@ -36,33 +36,66 @@ jobs:
     - name: Figure out the tag based on event trigger
       env:
         TRIGGER: ${{ github.event_name }}
+        INPUT_BUILD_TAG: ${{ github.event.inputs.buildTag }}
+        INPUT_CONTAINER_TAGS: ${{ github.event.inputs.containerTags }}
       run: |
-        CONTAINER_TAGS=${{ github.event.inputs.containerTags }}
+        CONTAINER_TAGS="$INPUT_CONTAINER_TAGS"
         if [ "$TRIGGER" == "workflow_dispatch" ]; then
-          echo "TRIGGERED_BY_WORKFLOW_DISPATCH with build tag ${{ github.event.inputs.buildTag }}"
-          BUILD_TAG=${{ github.event.inputs.buildTag }}
-          if [ -z $CONTAINER_TAGS ]; then
-            CONTAINER_TAGS=$BUILD_TAG
+          echo "TRIGGERED_BY_WORKFLOW_DISPATCH with build tag ${INPUT_BUILD_TAG}"
+          BUILD_TAG="$INPUT_BUILD_TAG"
+          if [ -z "$CONTAINER_TAGS" ]; then
+            CONTAINER_TAGS="$BUILD_TAG"
           fi
         else
-          # on push to a tag, build the tag that triggered this run (and tag it latest)
+          # On push to a tag, build the tag that triggered this run.
           BUILD_TAG="$GITHUB_REF_NAME"
-          if [ -z $CONTAINER_TAGS ]; then
+        fi
+
+        stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+        prerelease_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$'
+        if [[ "$BUILD_TAG" =~ $stable_tag ]]; then
+          is_stable=true
+        elif [[ "$BUILD_TAG" =~ $prerelease_tag ]]; then
+          is_stable=false
+          prerelease=${BUILD_TAG#*-}
+          IFS=. read -ra identifiers <<< "$prerelease"
+          for identifier in "${identifiers[@]}"; do
+            if [[ "$identifier" =~ ^0[0-9]+$ ]]; then
+              echo "::error::Numeric prerelease identifiers must not contain leading zeros."
+              exit 1
+            fi
+          done
+        else
+          echo "::error::Build tag ${BUILD_TAG} is not a strict release SemVer tag."
+          exit 1
+        fi
+
+        if [ -z "$CONTAINER_TAGS" ]; then
+          # Prerelease tags publish only their version; stable tags also advance latest.
+          if [ "$is_stable" = true ]; then
             CONTAINER_TAGS="$BUILD_TAG,latest"
+          else
+            CONTAINER_TAGS="$BUILD_TAG"
           fi
         fi
 
-        # Join all tags with the image name
+        if [ "$is_stable" = false ] && [ "$CONTAINER_TAGS" != "$BUILD_TAG" ]; then
+          echo "::error::Prerelease build ${BUILD_TAG} may publish only its canonical tag."
+          exit 1
+        fi
+
+        IFS=',' read -ra aliases <<< "$CONTAINER_TAGS"
         TAGS=""
-        for TAG in $(echo $CONTAINER_TAGS|tr ',' ' ') ; do \
-          TAGS=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${TAG},${TAGS}
+        for tag in "${aliases[@]}"; do
+          if [[ ! "$tag" =~ ^[[:space:]]*([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})[[:space:]]*$ ]]; then
+            echo "::error::Invalid container tag: $tag"
+            exit 1
+          fi
+          TAGS+="${TAGS:+,}${REGISTRY}/${IMAGE_NAME}:${BASH_REMATCH[1]}"
         done
 
-        # Remove trailing comma
-        TAGS=$(echo $TAGS | sed s/,$//g)
-
-        echo "BUILD_TAG=$BUILD_TAG" >> $GITHUB_ENV
-        echo "CONTAINER_TAGS=$TAGS" >> $GITHUB_ENV
+        echo "BUILD_TAG=$BUILD_TAG" >> "$GITHUB_ENV"
+        echo "CONTAINER_TAGS=$TAGS" >> "$GITHUB_ENV"
     - name: Print finalised tags
       run: |
         echo "BUILD_TAG=${{ env.BUILD_TAG }}"
@@ -70,8 +103,8 @@ jobs:
     - name: checkout to build branch
       run: |
         git fetch --tags --force origin
-        git checkout ${{ env.BUILD_TAG }}
-        echo "HEADLAMP_SOURCE_COMMIT=$(git rev-parse HEAD)" >> $GITHUB_ENV
+        git checkout --detach "refs/tags/$BUILD_TAG"
+        echo "HEADLAMP_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
     - name: Log in to the Container registry
       uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
       with:
@@ -89,7 +122,6 @@ jobs:
         pull: true
         platforms: linux/amd64,linux/arm64,linux/s390x,linux/ppc64le
         tags: ${{ env.CONTAINER_TAGS }}
-        labels: ${{ steps.meta.outputs.labels }}
         provenance: true
         cache-from: type=gha
         cache-to: type=gha,mode=max
