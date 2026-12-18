@@ -268,10 +268,10 @@ releaser ci app --list --platform mac --latest 3 --output json
 
 ### `ci verify-assets` — Check files attached to a release
 
-Check that each file is attached to the release under the same name, and that the attached copy matches the local file. Exits non-zero if any file is missing or different. The Upload Release Assets workflow uses this to check that the `checksums.txt` signature was attached.
+Check that each file is attached to the release under the same name, and that the attached copy matches the local file. Exits non-zero if any file is missing or different. The Upload Release Assets workflow passes `--release-id` to verify the signature and provenance on the same GitHub release selected before upload. Its tag must still match the requested version.
 
 ```bash
-releaser ci verify-assets <release-version> <files...>
+releaser ci verify-assets [--release-id <id>] <release-version> <files...>
 ```
 
 **Example:**

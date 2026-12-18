@@ -223,12 +223,14 @@ jobs:
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
           mkdir -p ./temp-checksums
-          release_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.name == env.RELEASE_NAME or .name == "headlamp-" + env.RELEASE_NAME) | .id' | head -n 1)
-          if [ -z "$release_id" ]; then
-            echo "Release ${RELEASE_NAME} not found"
+          # List releases to include drafts whose git tag has not been pushed yet.
+          release_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" |
+            jq -r --arg tag "v${RELEASE_NAME}" '.[] | select(.tag_name == $tag) | .id')
+          if [[ ! "$release_id" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Expected exactly one release with tag v${RELEASE_NAME}."
             exit 1
           fi
+          echo "RELEASE_ID=$release_id" >> "$GITHUB_ENV"
 
           gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" \
             --jq '.[]' > ./temp-checksums/release-assets.jsonl
@@ -360,7 +362,7 @@ jobs:
           mapfile -d '' -t ASSETS < <(find "$ARTIFACTS_PATH" -type f -print0)
 
           cd ./app/scripts/push-release-assets/
-          CMD=(node push-release-assets.js)
+          CMD=(node push-release-assets.js --release-id "$RELEASE_ID")
           if [ "$FORCE" = "true" ]; then
             CMD+=(--force)
           fi
@@ -374,10 +376,8 @@ jobs:
           printf '\n'
           "${CMD[@]}"
 
-      # The release is still a draft at this point and is not attached to its
-      # vX.Y.Z tag yet, so `gh release download/upload <name>` cannot find it.
-      # Look it up by name instead, like push-release-assets.js does.
       - name: Download checksums.txt
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
@@ -387,16 +387,9 @@ jobs:
 
           mkdir -p ./temp-checksums
 
-          release_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.name == env.RELEASE_NAME or .name == "headlamp-" + env.RELEASE_NAME) | .id' | head -n 1)
-          if [ -z "$release_id" ]; then
-            echo "Release ${RELEASE_NAME} not found"
-            exit 1
-          fi
-
-          asset_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" \
-            --jq '.[] | select(.name == "checksums.txt") | .id' | head -n 1)
-          if [ -z "$asset_id" ]; then
+          asset_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+            --jq '.[] | select(.name == "checksums.txt") | .id')
+          if [[ ! "$asset_id" =~ ^[1-9][0-9]*$ ]]; then
             echo "checksums.txt not found in release ${RELEASE_NAME}"
             exit 1
           fi
@@ -423,7 +416,7 @@ jobs:
           fi
 
           # Restore the signature last, only after the new provenance is attached.
-          node push-release-assets.js $FORCE_FLAG --skip-checksums "$RELEASE_NAME" \
+          node push-release-assets.js $FORCE_FLAG --release-id "$RELEASE_ID" --skip-checksums "$RELEASE_NAME" \
             "../../../temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl" \
             ../../../temp-checksums/checksums.txt.sigstore.json
 
@@ -436,6 +429,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
-          node ./tools/releaser/dist/index.js ci verify-assets "$RELEASE_NAME" \
+          node ./tools/releaser/dist/index.js ci verify-assets --release-id "$RELEASE_ID" "$RELEASE_NAME" \
             ./temp-checksums/checksums.txt.sigstore.json \
             "./temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl"

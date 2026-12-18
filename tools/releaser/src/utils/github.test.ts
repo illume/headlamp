@@ -20,6 +20,7 @@ import {
   compareAsset,
   evaluateReleaseTag,
   expectedReleaseName,
+  getRelease,
   isMatchingTriggeredRun,
   optionalReleaseAssetNames,
   packageHasContainerTag,
@@ -29,6 +30,21 @@ import {
   releaseVersionFromRelease,
   requiredReleaseAssetNames,
 } from './github.js';
+
+it('verifies a pinned release by ID without falling back to a different release', async t => {
+  const token = process.env.GITHUB_TOKEN;
+  process.env.GITHUB_TOKEN = 'test';
+  t.after(() => {
+    if (token === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = token;
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.ok(new URL(url).pathname.endsWith('/releases/42'));
+    return Response.json({ id: 42, tag_name: 'v1.2.3-rc.1' });
+  });
+  assert.equal((await getRelease('1.2.3-rc.1', '42'))?.id, 42);
+  assert.equal(await getRelease('1.2.3-rc.2', '42'), null);
+});
 
 describe('evaluateReleaseTag', () => {
   it('accepts a verified tag', () => {

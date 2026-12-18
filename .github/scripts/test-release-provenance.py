@@ -193,7 +193,10 @@ class ReleaseProvenanceTests(unittest.TestCase):
             failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
             endpoint = next(arg for arg in sys.argv if arg.startswith("repos/"))
             if endpoint.endswith("/releases"):
-                print("123")
+                print(json.dumps(failure.get("releases", [
+                    {"id": 122, "name": "1.2.3", "tag_name": "v1.2.2"},
+                    {"id": 123, "name": "1.2.3", "tag_name": "v1.2.3"},
+                ])))
             elif endpoint.endswith("/123/assets"):
                 assets = json.loads((root / "assets.json").read_text())
                 for asset in assets[:failure.get("asset_count", len(assets))]:
@@ -251,6 +254,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             **os.environ,
             "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
             "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+            "GITHUB_ENV": str(self.root / "env"),
             "RELEASE_NAME": "1.2.3",
             "EXPECTED_SOURCE_SHA": "source-a",
         }
@@ -326,6 +330,16 @@ class ReleaseProvenanceTests(unittest.TestCase):
 
     def test_first_upload_ignores_release_metadata(self):
         self.run_checks()
+        self.assertEqual((self.root / "env").read_text().strip(), "RELEASE_ID=123")
+
+    def test_missing_or_ambiguous_tag_stops_upload(self):
+        for count in (0, 2):
+            with self.subTest(count=count):
+                (self.root / "api-failure.json").write_text(json.dumps({
+                    "releases": [{"id": i + 1, "tag_name": "v1.2.3"} for i in range(count)]
+                }))
+                self.assertIn("exactly one release", self.run_checks(success=False))
+                self.assertFalse((self.root / "env").exists())
 
     def test_partial_upload_preserves_retained_provenance(self):
         self.retained_asset()

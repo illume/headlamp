@@ -90,12 +90,23 @@ export function getOctokit(): Octokit {
 }
 
 /**
- * Search all GitHub release pages for `v<version>`, preferring an exact tag
+ * Fetch a pinned upload target by ID or search all release pages for `v<version>`, preferring an exact tag
  * over a display-name match. Also recognize `headlamp-` prerelease drafts
  * that have not been tagged yet. Return null when no release matches.
  */
-export async function getRelease(version: string): Promise<GitHubRelease | null> {
+export async function getRelease(version: string, releaseId?: string): Promise<GitHubRelease | null> {
   const octokit = getOctokit();
+  if (releaseId !== undefined) {
+    if (!/^[1-9]\d*$/.test(releaseId) || !Number.isSafeInteger(Number(releaseId))) {
+      throw new Error(`Invalid release ID: ${releaseId}`);
+    }
+    const { data } = await octokit.repos.getRelease({
+      owner: OWNER,
+      repo: REPO,
+      release_id: Number(releaseId)
+    });
+    return data.tag_name === `v${version}` ? data : null;
+  }
   const releases = await octokit.paginate(octokit.repos.listReleases, {
     owner: OWNER,
     repo: REPO,

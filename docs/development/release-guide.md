@@ -88,7 +88,9 @@ Download and test the artifacts from step 6. Once verified, proceed to step 8 to
 
 Upload the assets to the release by running the **Upload Release Assets**
 workflow (`.github/workflows/push-release-assets.yml`) from the GitHub Actions
-UI. Run it from the `main` branch, not the release branch: users verify the
+UI. The workflow selects exactly one release by its `vX.Y.Z` tag, not its
+display name, and uses that release ID through final verification.
+Run it from the `main` branch, not the release branch: users verify the
 signature against the workflow on `main`, so the workflow refuses to run from
 any other branch. Give it the release name (e.g. `0.42.0`) and the comma-separated run IDs of
 the "Build and upload PLATFORM artifact" workflows from step 6. You can list

@@ -39,6 +39,11 @@ const client = new Octokit({ auth: process.env.GITHUB_TOKEN });
 const args = yargs(hideBin(process.argv))
   .command('$0 <release-name> <asset1> [asset2...]', '', yargs => {
     yargs
+      .option('release-id', {
+        describe: 'GitHub release ID selected during provenance verification',
+        type: 'number',
+        requiresArg: true,
+      })
       .option('force', {
         describe: 'Pushes even if the release is no longer a draft',
         type: 'boolean',
@@ -60,19 +65,26 @@ const args = yargs(hideBin(process.argv))
   })
   .help().argv;
 
-/**
- * Search all release pages for the plain version or its legacy-client-safe
- * prerelease name. The workflow supplies the version without a leading `v`.
- * @param {string} releaseName
- * @returns The matching release, or null when neither name exists.
- */
-async function getRelease(releaseName) {
+async function getRelease(releaseName, releaseId) {
+  const tag = `v${releaseName}`;
+  if (releaseId !== undefined) {
+    const { data } = await client.rest.repos.getRelease({ owner, repo, release_id: releaseId });
+    if (data.tag_name !== tag) {
+      throw new Error(`Release ${releaseId} is tagged ${data.tag_name}; expected ${tag}.`);
+    }
+    return data;
+  }
+
   const releases = await client.paginate(client.rest.repos.listReleases, {
     owner,
     repo,
     per_page: 100,
   });
-  return releases.find(r => r.name === releaseName || r.name === `headlamp-${releaseName}`) || null;
+  const matches = releases.filter(r => r.tag_name === tag);
+  if (matches.length > 1) {
+    throw new Error(`Multiple releases found for ${tag}.`);
+  }
+  return matches[0];
 }
 
 async function getChecksums(release) {
@@ -277,7 +289,7 @@ async function main() {
       : `Authenticated to ${owner}/${repo}`
   );
 
-  const release = await getRelease(args.releaseName);
+  const release = await getRelease(args.releaseName, args.releaseId);
 
   if (!release) {
     if (args.releaseName.startsWith('v')) {
