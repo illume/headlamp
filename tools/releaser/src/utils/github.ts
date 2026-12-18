@@ -1061,6 +1061,31 @@ export interface ReleaseWorkflowRun {
   url: string;
 }
 
+/** Retry only status reads. A successful dispatch can precede visibility of its run. */
+async function readWorkflowRun(octokit: Octokit, runId: number) {
+  const url = `https://github.com/${OWNER}/${REPO}/actions/runs/${runId}`;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { data } = await octokit.actions.getWorkflowRun({
+        owner: OWNER, repo: REPO, run_id: runId,
+        request: { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+      });
+      return data;
+    } catch (error) {
+      const status = error instanceof Error && 'status' in error ? error.status : undefined;
+      const transient = status === 404 || status === 408 || status === 429 ||
+        (typeof status === 'number' && status >= 500 && status < 600) ||
+        (error instanceof Error && error.name === 'TimeoutError');
+      if (!transient || attempt >= 3) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Cannot read ${url}: ${message}. The run may still be active. Check Actions before retrying.`);
+      }
+      console.warn(chalk.yellow(`Retrying status read for ${url} (${status ?? 'timeout'}).`));
+      await timers.setTimeout(1000 * 2 ** attempt);
+    }
+  }
+}
+
 /** Watch only the runs from this invocation; never substitute a newer run on the same ref. */
 export async function waitForWorkflows(runs: ReleaseWorkflowRun[]): Promise<void> {
   const octokit = getOctokit();
@@ -1071,9 +1096,7 @@ export async function waitForWorkflows(runs: ReleaseWorkflowRun[]): Promise<void
       throw new Error(`Timed out waiting for ${[...pending].map(run => run.url).join(', ')}`);
     }
     for (const run of pending) {
-      const { data } = await octokit.actions.getWorkflowRun({
-        owner: OWNER, repo: REPO, run_id: run.runId, request: { timeout: REQUEST_TIMEOUT_MS }
-      });
+      const data = await readWorkflowRun(octokit, run.runId);
       if (data.status !== 'completed') continue;
       if (data.conclusion !== 'success') {
         throw new Error(`${run.name} finished with ${data.conclusion}: ${run.url}`);
@@ -1167,23 +1190,14 @@ export async function triggerBuildWorkflows(
   });
 
   for (const workflow of workflows) {
-    try {
-      console.log(chalk.blue(`  Triggering ${workflow.name} build workflow...`));
-      const runId = await dispatchWorkflow(workflow, gitRef);
-      const { data: run } = await octokit.actions.getWorkflowRun({
-        owner: OWNER, repo: REPO, run_id: runId
-      });
-      if (run.head_sha !== requestedCommit.sha) {
-        throw new Error(`Run ${run.id} built ${run.head_sha}; expected ${requestedCommit.sha} for ${gitRef}.`);
-      }
-      triggeredRuns.push({ name: workflow.name, runId: run.id, url: run.html_url });
-      console.log(chalk.green(`  ✅ ${workflow.name} workflow triggered`));
-      console.log(chalk.dim(`     Run ID: ${run.id}`));
-    } catch (error: any) {
-      console.error(chalk.red(`  ❌ Failed to trigger ${workflow.name} workflow:`));
-      console.error(chalk.red(`     ${error?.message || error}`));
-      throw error;
+    console.log(chalk.blue(`  Triggering ${workflow.name} build workflow...`));
+    const runId = await dispatchWorkflow(workflow, gitRef);
+    console.log(chalk.green(`  ${workflow.name} dispatched: https://github.com/${OWNER}/${REPO}/actions/runs/${runId}`));
+    const run = await readWorkflowRun(octokit, runId);
+    if (run.head_sha !== requestedCommit.sha) {
+      throw new Error(`Run ${runId} built ${run.head_sha}; expected ${requestedCommit.sha} for ${gitRef}.`);
     }
+    triggeredRuns.push({ name: workflow.name, runId, url: run.html_url });
   }
 
   return triggeredRuns;

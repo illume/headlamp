@@ -16,6 +16,7 @@
 
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
+import timers from 'node:timers/promises';
 import { describe, it } from 'node:test';
 import {
   compareAsset,
@@ -24,6 +25,7 @@ import {
   getRelease,
   checkArtifactsForRelease,
   triggerBuildWorkflows,
+  waitForWorkflows,
   optionalReleaseAssetNames,
   checkContainerImage,
   releaseWorkflowConfigs,
@@ -257,6 +259,41 @@ describe('release publication fields', () => {
 });
 
 describe('workflow dispatch correlation', () => {
+  it('prints the accepted ID before retrying status GETs without replaying the POST', async t => {
+    const token = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = 'test';
+    t.after(() => {
+      if (token === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = token;
+    });
+    const log = t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', () => {});
+    t.mock.method(console, 'error', () => {});
+    const delay = t.mock.method(timers, 'setTimeout', async () => {});
+    let posts = 0;
+    const statuses = [404, 200, 502, 200, 403, 503, 503, 503, 503];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      if (url.includes('/commits/')) return Response.json({ sha: 'tested' });
+      if (init.method === 'POST') {
+        posts++;
+        return Response.json({ workflow_run_id: 27 });
+      }
+      assert.ok(url.endsWith('/actions/runs/27'));
+      assert.ok(log.mock.calls.some(call => String(call.arguments[0]).includes('/runs/27')));
+      return Response.json({
+        id: 27, head_sha: 'tested', html_url: url, status: 'completed', conclusion: 'success'
+      }, { status: statuses.shift() });
+    });
+    const runs = await triggerBuildWorkflows('hl-rc-1.2.3', 'linux');
+    await waitForWorkflows(runs);
+    await assert.rejects(waitForWorkflows(runs), /runs\/27/);
+    assert.equal(delay.mock.callCount(), 2);
+    await assert.rejects(waitForWorkflows(runs), /may still be active/);
+    assert.equal(delay.mock.callCount(), 5);
+    assert.deepEqual(statuses, []);
+    assert.equal(posts, 1);
+  });
+
   it('uses only the dispatched run ID and rejects missing details or a moved ref', async t => {
     const token = process.env.GITHUB_TOKEN;
     process.env.GITHUB_TOKEN = 'test';

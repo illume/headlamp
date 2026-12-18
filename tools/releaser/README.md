@@ -196,6 +196,8 @@ Push `hl-rc-<version>` first and leave it at the commit you intend to tag.
 The desktop workflows run on that branch; draft creation and upload run
 from `main`. `--force` skips the confirmation, not the success checks.
 The command polls every 30 seconds and waits up to six hours per stage.
+It retries transient status reads up to three times, never the dispatch.
+If monitoring stops, check the printed run URLs before starting another build.
 It never creates a tag or publishes a release.
 
 If a run fails, is cancelled, or times out, inspect the reported runs in
