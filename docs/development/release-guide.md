@@ -102,7 +102,9 @@ It also combines the build provenance from the app build runs into
 `headlamp-X.Y.Z.intoto.jsonl` and uploads it. Uploads to the same release are
 serialized so partial uploads preserve each other's provenance. Before uploading,
 the workflow checks retained assets against their actual bytes and fails if any
-are missing from `checksums.txt` or have a different digest. To repair an
+are missing from `checksums.txt` or have a different digest. Every file listed
+in the manifest must still be attached or included in the new upload, even
+when a previous build already provided its provenance. To repair an
 incomplete manifest after a failed upload, rerun with the build run IDs for all
 affected assets so they are replaced and their checksums restored.
 Release API or retained-asset download failures stop the workflow before uploading.

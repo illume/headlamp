@@ -311,7 +311,7 @@ jobs:
 
           # The release's checksums after this run: its current checksums.txt,
           # updated with the files that this run uploads.
-          declare -A expected
+          declare -A expected present
           while read -r digest name; do
             if [ -n "$name" ]; then
               expected["$name"]="$digest"
@@ -319,7 +319,9 @@ jobs:
           done < ./temp-checksums/current-checksums.txt
           for file in ./flattened-artifacts/*; do
             [ -f "$file" ] || continue
-            expected["$(basename "$file")"]=$(sha256sum "$file" | cut -d' ' -f1)
+            name=$(basename "$file")
+            expected["$name"]=$(sha256sum "$file" | cut -d' ' -f1)
+            present["$name"]=1
           done
 
           # A failed manifest upload can leave payloads absent from checksums.txt.
@@ -335,10 +337,16 @@ jobs:
               echo "::error::Retained asset ${name} is missing from checksums.txt or has a different digest. Rerun with the build run IDs for all affected assets to replace them and repair the manifest."
               exit 1
             fi
+            present["$name"]=1
           done < <(jq -r '.[] | [.id, .name] | @tsv' ./temp-checksums/release-assets.json)
 
           missing=()
           for name in "${!expected[@]}"; do
+            # A previous replacement may have deleted the file but left its signed provenance.
+            if [ -z "${present[$name]:-}" ]; then
+              echo "::error::Asset ${name} listed in checksums.txt is missing. Include its build run ID to repair the release."
+              exit 1
+            fi
             if ! has_provenance "${expected[$name]}"; then
               missing+=("$name")
             fi

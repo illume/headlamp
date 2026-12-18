@@ -351,6 +351,17 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.retained_asset(manifest=False)
         self.assertIn("Retained asset retained.dmg", self.run_checks(success=False))
 
+    def test_interrupted_replacement_requires_the_missing_payload(self):
+        self.retained_asset()
+        self.assets = [
+            asset for asset in self.assets
+            if asset["name"] not in ("retained.dmg", "checksums.txt.sigstore.json")
+        ]
+        self.assertIn("retained.dmg listed in checksums.txt is missing", self.run_checks(success=False))
+
+        (self.root / "flattened-artifacts/retained.dmg").write_bytes(b"retained")
+        self.run_checks()
+
     def test_incomplete_manifest_is_rejected(self):
         self.retained_asset()
         self.add_asset("unlisted.msi", b"unlisted")
