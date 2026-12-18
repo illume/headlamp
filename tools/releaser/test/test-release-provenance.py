@@ -322,7 +322,10 @@ class ReleaseChannelTests(unittest.TestCase):
                           PATH=tools + os.pathsep + os.environ["PATH"], RUNS="unknown",
                           GITHUB_EVENT_NAME="push", RELEASES=published)
             for event, requested, runs, releases, expected in (
+                ("push", "", "1", "", ""),
                 ("push", "", "1", release_row("v0.46.0"), ""),
+                ("push", "", "1", json.dumps({"tag_name": tag, "draft": False,
+                                              "prerelease": False, "published_at": None}), ""),
                 ("workflow_run", tag, "1", release_row(tag, draft=True), ""),
                 ("workflow_run", tag, "1", release_row(tag, prerelease=True), ""),
                 ("workflow_run", tag, "1", release_row("v0.46.0"), ""),
@@ -686,6 +689,20 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 f"workflow run {name}.yml --repo kubernetes-sigs/headlamp --ref main -f release_tag=v1.2.3"
                 for name in workflows
             ])
+
+    def test_invalid_or_prerelease_tag_cannot_dispatch_even_with_latest_set(self):
+        self.write_tool("gh", 'import pathlib; pathlib.Path("dispatched").touch()')
+        workflow = (WORKFLOWS / "publish-release.yml").read_text()
+        for tag in ("1.2.3", "v1.2.3-rc.1"):
+            result = subprocess.run(step_command("Dispatch stable distribution updates", workflow),
+                                    cwd=self.root, text=True, capture_output=True, env={
+                                        **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                                        "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+                                        "RELEASE_TAG": tag, "LATEST": "true",
+                                    })
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Not a stable app release", result.stdout)
+            self.assertFalse((self.root / "dispatched").exists())
 
     def test_failed_dispatch_still_attempts_other_stable_channels(self):
         self.write_tool("gh", """
