@@ -45,7 +45,9 @@ export GITHUB_TOKEN=your-token-here
 releaser start 0.42.0
 git push --set-upstream origin hl-rc-0.42.0
 
-# 2. Build, create the draft and upload. No run IDs to copy.
+# 2. Build the Windows, macOS and Linux apps from hl-rc-0.42.0 while
+#    creating the GitHub draft. Once all four workflows succeed, upload
+#    those builds, sign the checksums and check that the draft is complete.
 releaser prepare 0.42.0
 
 # 3. Review the draft notes, download and test its apps, and check the files.
