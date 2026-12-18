@@ -1,7 +1,7 @@
 // Copyright 2026 The Kubernetes Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { isValidVersion } from '../utils/version.js';
 
@@ -22,6 +22,28 @@ export function releaseVersion(): string {
 export function output(key: string, value: string, target: 'GITHUB_OUTPUT' | 'GITHUB_ENV' = 'GITHUB_OUTPUT') {
   if (/[\r\n]/.test(value)) throw new Error(`Unexpected newline in ${key}`);
   appendFileSync(env(target), `${key}=${value}\n`);
+}
+
+/** Retry only explicit API reads. Never reuse the partial output of a failed page or download. */
+export function githubGet(...args: string[]): Buffer {
+  for (let attempt = 0; ; attempt++) {
+    const result = spawnSync('gh', ['api', '--method', 'GET', ...args], {
+      timeout: 60000, maxBuffer: 32 * 1024 * 1024
+    });
+    if (!result.error && result.status === 0) return result.stdout;
+    const failure: NodeJS.ErrnoException | undefined = result.error;
+    const reason = failure?.message ?? result.stderr.toString().trim();
+    const transient = failure?.code === 'ETIMEDOUT' ||
+      /HTTP (?:408|500|502|503|504)\b|connection reset by peer|unexpected EOF|i\/o timeout/i.test(reason);
+    if (!transient || attempt >= 3) throw new Error(`GitHub API read failed: ${reason}`);
+    const seconds = 2 ** attempt;
+    console.warn(`Retrying GitHub API read in ${seconds}s: ${reason}`);
+    run('sleep', String(seconds));
+  }
+}
+
+export function githubText(...args: string[]): string {
+  return githubGet(...args).toString().trim();
 }
 
 /** Pass arguments directly to a tool; never interpolate workflow inputs into shell source. */

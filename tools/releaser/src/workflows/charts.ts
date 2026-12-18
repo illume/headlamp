@@ -10,7 +10,7 @@ import * as semver from 'semver';
 import { imageVerificationArgs } from '../utils/github.js';
 import { isPrereleaseVersion, isValidVersion } from '../utils/version.js';
 import { checkChartLayers } from './checks.js';
-import { env, output, read, run, step } from './common.js';
+import { env, githubText, output, read, run, step } from './common.js';
 
 interface Chart {
   directory: string;
@@ -74,7 +74,7 @@ function checkBuild(): void {
     if (env('GITHUB_EVENT_NAME') === 'workflow_run') {
       if (env('TRIGGERED_TAG') !== tag) return;
     } else {
-      const count = read('gh', 'api', '--method', 'GET',
+      const count = githubText(
         `repos/${env('GITHUB_REPOSITORY')}/actions/workflows/container-publish.yml/runs`,
         '-f', 'event=push', '-f', `branch=${tag}`, '-f', 'status=success', '--jq', '.total_count');
       if (count === '0') {
@@ -97,7 +97,7 @@ function verifyImages(): void {
 
 /** Separate new GitHub uploads from same-commit index, registry and signing retries. */
 function packageCharts(): void {
-  const published = new Set(read('gh', 'api', '--paginate', `repos/${env('GITHUB_REPOSITORY')}/releases`,
+  const published = new Set(githubText('--paginate', `repos/${env('GITHUB_REPOSITORY')}/releases`,
     '--jq', '.[] | select(.draft == false) | .tag_name').split('\n'));
   const pending: string[] = [];
   const verify: string[] = [];
@@ -179,7 +179,7 @@ function alreadyPushed(ref: string, archive: string): boolean {
 
 /** Read the live Pages index, not a potentially stale checkout of gh-pages. */
 function indexed(chart: Chart, archive: string): boolean {
-  const index = read('gh', 'api', `repos/${env('GITHUB_REPOSITORY')}/contents/index.yaml?ref=gh-pages`,
+  const index = githubText(`repos/${env('GITHUB_REPOSITORY')}/contents/index.yaml?ref=gh-pages`,
     '-H', 'Accept: application/vnd.github.raw+json');
   const recorded = execFileSync('ruby', ['-ryaml', '-rdate', '-e', `
     entries = YAML.safe_load(STDIN.read, permitted_classes: [Time, Date]).fetch("entries")

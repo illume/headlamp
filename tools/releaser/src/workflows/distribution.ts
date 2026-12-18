@@ -4,7 +4,7 @@
 import { expectedReleaseName, imageVerificationArgs } from '../utils/github.js';
 import { isPrereleaseVersion, isValidVersion } from '../utils/version.js';
 import { windowsInstallerHash } from './checks.js';
-import { env, output, read, releaseVersion, run, step } from './common.js';
+import { env, githubText, output, read, releaseVersion, run, step } from './common.js';
 
 function releaseTag(tag: string): boolean {
   return tag.startsWith('v') && isValidVersion(tag.slice(1));
@@ -46,7 +46,7 @@ function checkoutBuild(): void {
 
 /** Git tags can precede publication or survive a failed release; only GitHub Latest is eligible. */
 function latestTag(): string {
-  const tag = read('gh', 'api', `repos/${env('GITHUB_REPOSITORY')}/releases/latest`, '--jq', '.tag_name');
+  const tag = githubText(`repos/${env('GITHUB_REPOSITORY')}/releases/latest`, '--jq', '.tag_name');
   if (!releaseTag(tag) || isPrereleaseVersion(tag.slice(1))) {
     throw new Error(`GitHub Latest is not a stable Headlamp tag: ${tag}`);
   }
@@ -56,7 +56,7 @@ function latestTag(): string {
 /** Require a completed tag build for this commit and return the verified multi-arch digest. */
 function signedImage(tag: string): { digest: string; commit: string } | undefined {
   const commit = read('git', 'rev-parse', '--verify', `refs/tags/${tag}^{commit}`);
-  const count = read('gh', 'api', '--method', 'GET',
+  const count = githubText(
     `repos/${env('GITHUB_REPOSITORY')}/actions/workflows/container-publish.yml/runs`,
     '-f', 'event=push', '-f', `branch=${tag}`, '-f', `head_sha=${commit}`, '-f', 'status=success', '--jq', '.total_count');
   if (count === '0') {
@@ -69,7 +69,7 @@ function signedImage(tag: string): { digest: string; commit: string } | undefine
   if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
     throw new Error(`No verified image digest for ${tag}.`);
   }
-  const current = read('gh', 'api', `repos/${env('GITHUB_REPOSITORY')}/commits/refs/tags/${tag}`, '--jq', '.sha');
+  const current = githubText(`repos/${env('GITHUB_REPOSITORY')}/commits/refs/tags/${tag}`, '--jq', '.sha');
   if (current !== commit) throw new Error(`Tag ${tag} moved during image verification.`);
   return { digest, commit };
 }
@@ -118,7 +118,7 @@ function dispatchUpdates(): void {
 
 /** Check both protected display names and canonical tags across all pages, including drafts. */
 function checkDraft(): void {
-  const ids = read('gh', 'api', `repos/${env('GITHUB_REPOSITORY')}/releases`, '--paginate',
+  const ids = githubText(`repos/${env('GITHUB_REPOSITORY')}/releases`, '--paginate',
     '--jq', '.[] | select(.tag_name == env.RELEASE_TAG or .name == env.RELEASE_DISPLAY_NAME) | .id');
   if (ids) throw new Error(`A release for ${env('RELEASE_TAG')} already exists. Refusing to overwrite its notes.`);
 }
@@ -126,7 +126,7 @@ function checkDraft(): void {
 /** Supply the selected installer hash to the Chocolatey package update. */
 function chocolateyChecksum(): void {
   const version = env('TAG').slice(1);
-  const checksums = read('curl', '-fsSL',
+  const checksums = read('curl', '-fsSL', '--max-time', '30',
     `https://github.com/kubernetes-sigs/headlamp/releases/download/v${version}/checksums.txt`);
   const hash = windowsInstallerHash(version, checksums);
   output('LATEST_HEADLAMP_TAG', version, 'GITHUB_ENV');

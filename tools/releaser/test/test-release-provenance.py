@@ -358,6 +358,15 @@ class ReleaseProvenanceTests(unittest.TestCase):
             failure_path = root / "api-failure.json"
             failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
             endpoint = next(arg for arg in sys.argv if arg.startswith("repos/"))
+            if endpoint == failure.get("endpoint") and "status" in failure:
+                assert sys.argv[1:4] == ["api", "--method", "GET"]
+                counter = root / "reads"
+                attempts = int(counter.read_text()) + 1 if counter.exists() else 1
+                counter.write_text(str(attempts))
+                if attempts <= failure["failures"]:
+                    print("incomplete page")
+                    sys.exit(f'gh: interrupted (HTTP {failure["status"]})')
+                failure = {}
             if "/actions/runs/" in endpoint:
                 if "/jobs?" in endpoint:
                     print((root / "successful-jobs").read_text())
@@ -370,6 +379,10 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 ])))
             elif endpoint.endswith("/123/assets"):
                 assets = json.loads((root / "assets.json").read_text())
+                delayed = root / "delay-manifest"
+                if delayed.exists():
+                    delayed.unlink()
+                    assets = [item for item in assets if item["name"] != "checksums.txt"]
                 for asset in assets[:failure.get("asset_count", len(assets))]:
                     print(json.dumps(asset))
             else:
@@ -504,9 +517,13 @@ class ReleaseProvenanceTests(unittest.TestCase):
             "Sign checksums.txt with cosign (keyless)", "Upload signature and provenance to release",
             "Verify signature and provenance were attached",
         ):
-            execute(step)
+            diagnostics = execute(step)
+            if step == "Upload assets to release":
+                self.assertIn("Confirmed upload of checksums.txt by SHA-256", diagnostics)
+                (self.root / "delay-manifest").touch()
 
         changes = (self.root / "changes").read_text().splitlines()
+        self.assertEqual(changes.count("upload checksums.txt"), 1)
         self.assertEqual(changes[0], "delete checksums.txt.sigstore.json")
         self.assertEqual(changes[-2:], ["upload headlamp-1.2.3.intoto.jsonl", "upload checksums.txt.sigstore.json"])
         attached = {item["name"]: (self.root / "remote" / str(item["id"])).read_bytes()
@@ -518,6 +535,17 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.assertEqual(sorted(attached["checksums.txt"].decode().splitlines()), expected)
         self.assertEqual(attached["checksums.txt.sigstore.json"].decode(), digest(attached["checksums.txt"]))
         self.assertEqual(len(attached["headlamp-1.2.3.intoto.jsonl"].splitlines()), 3)
+
+    def test_ambiguous_manifest_is_not_signed(self):
+        self.add_asset("checksums.txt", b"another manifest")
+        (self.root / "assets.json").write_text(json.dumps(self.assets))
+        result = subprocess.run(
+            step_command("Download checksums.txt"), cwd=self.root, text=True, capture_output=True,
+            env={**os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                 "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp", "RELEASE_ID": "123"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected one uploaded checksum manifest", result.stdout)
+        self.assertFalse((self.root / "temp-checksums/checksums.txt").exists())
 
     def test_uploads_and_publication_share_the_same_release_queue(self):
         queues = json.loads(subprocess.check_output([
@@ -838,6 +866,38 @@ class ReleaseProvenanceTests(unittest.TestCase):
         (self.root / "remote/4").unlink()
         self.run_checks(success=False)
 
+    def test_transient_page_retries_discard_partial_output_and_stop_at_the_limit(self):
+        self.write_tool("sleep", """
+            import sys
+            with open("delays", "a") as log:
+                log.write(sys.argv[1])
+        """)
+        for status, failures, delays in ((503, 1, "1"), (502, 5, "124"), (403, 1, "")):
+            with self.subTest(status=status):
+                (self.root / "reads").unlink(missing_ok=True)
+                (self.root / "delays").write_text("")
+                (self.root / "api-failure.json").write_text(json.dumps({
+                    "endpoint": "repos/kubernetes-sigs/headlamp/releases/123/assets",
+                    "status": status, "failures": failures,
+                }))
+                diagnostics = self.run_checks(success=status == 503)
+                if status != 503:
+                    self.assertIn(f"HTTP {status}", diagnostics)
+                self.assertEqual(int((self.root / "reads").read_text()), len(delays) + 1)
+                self.assertEqual((self.root / "delays").read_text(), delays)
+
+    def test_unavailable_github_cli_is_not_an_empty_release_listing(self):
+        tools = self.root / "node-only"
+        tools.mkdir()
+        (tools / "node").symlink_to(shutil.which("node"))
+        result = subprocess.run(
+            step_command("Collect build provenance"), cwd=self.root, text=True, capture_output=True,
+            env={**os.environ, "PATH": str(tools), "RELEASE_NAME": "1.2.3",
+                 "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp", "GITHUB_ENV": str(self.root / "env")})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ENOENT", result.stdout)
+        self.assertFalse((self.root / "env").exists())
+
     def test_failed_empty_asset_listing_stops_collection(self):
         (self.root / "api-failure.json").write_text(json.dumps({
             "endpoint": "repos/kubernetes-sigs/headlamp/releases/123/assets",
@@ -963,24 +1023,30 @@ class ChartVerificationTests(unittest.TestCase):
             print(os.environ["PUBLISHED"])
         """)
         self.write_tool("cr", """
-            import pathlib, sys
+            import os, pathlib, sys
             assert sys.argv[1:3] == ["package", "charts/headlamp"]
             for suffix in (".tgz", ".tgz.prov"):
-                pathlib.Path(".cr-release-packages/headlamp-1.2.3" + suffix).write_text("new")
+                data = "" if suffix == os.environ["EMPTY"] else "new"
+                pathlib.Path(".cr-release-packages/headlamp-1.2.3" + suffix).write_text(data)
         """)
 
-        def package(published):
+        def package(published, empty=""):
             output = self.root / "output"
             output.write_text("")
             subprocess.run(step_command("Package unpublished charts", self.workflow),
                            cwd=self.root, check=True, capture_output=True, env={
                                **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                               "PUBLISHED": published, "GITHUB_OUTPUT": str(output),
+                               "PUBLISHED": published, "GITHUB_OUTPUT": str(output), "EMPTY": empty,
                                "GITHUB_SHA": git("rev-parse", "HEAD"),
                                "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
                            })
             return output.read_text().splitlines()
 
+        for suffix in (".tgz", ".tgz.prov"):
+            with self.assertRaises(subprocess.CalledProcessError) as interrupted:
+                package("", empty=suffix)
+            self.assertIn(b"Empty chart artifact", interrupted.exception.stdout)
+            self.assertEqual((self.root / "output").read_text(), "")
         self.assertEqual(package(""), ["pending=charts/headlamp", "verify=charts/headlamp"])
         archive = self.root / ".cr-release-packages/headlamp-1.2.3.tgz"
         self.assertEqual(archive.read_text(), "new")

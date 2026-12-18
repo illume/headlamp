@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 // The uploader, verification CLI and fake gh command share this on-disk draft.
@@ -30,9 +31,18 @@ globalThis.fetch = async (url, { method, body }) => {
   assert.equal(path, '/releases/123/assets');
   const name = searchParams.get('name');
   assert.ok(name && !assets.some(asset => asset.name === name));
-  const asset = { id: 1 + Math.max(100, ...assets.map(item => item.id)), name };
+  const asset = {
+    id: 1 + Math.max(100, ...assets.map(item => item.id)),
+    name,
+    state: 'uploaded',
+    size: Buffer.byteLength(body),
+    digest: 'sha256:' + createHash('sha256').update(body).digest('hex'),
+  };
   appendFileSync('changes', `upload ${name}\n`);
   writeFileSync(`remote/${asset.id}`, Buffer.from(body));
   writeFileSync('assets.json', JSON.stringify([...assets, asset]));
+  if (name === 'checksums.txt') {
+    return Response.json({ message: 'lost response after storing manifest' }, { status: 502 });
+  }
   return Response.json(asset, { status: 201 });
 };

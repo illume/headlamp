@@ -1,7 +1,7 @@
 // Copyright 2026 The Kubernetes Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -14,10 +14,14 @@ import {
 import { join, resolve } from 'node:path';
 import timers from 'node:timers/promises';
 import { optionalReleaseAssetNames, requiredDesktopAssetNames } from '../utils/github.js';
-import { checkUploadedManifest, parseChecksums, verifyBuildProvenance } from '../utils/provenance.js';
+import {
+  checkUploadedManifest,
+  parseChecksums,
+  verifyBuildProvenance,
+} from '../utils/provenance.js';
 import { isPrereleaseVersion } from '../utils/version.js';
 import { checkNotarization } from './checks.js';
-import { env, output, read, releaseVersion, run, step } from './common.js';
+import { env, githubGet, githubText, output, read, releaseVersion, run, step } from './common.js';
 
 interface BuildRun {
   path: string;
@@ -66,7 +70,7 @@ function validateRuns(): void {
   let branch: string | undefined;
   for (const id of ids) {
     const url = `${endpoint()}/actions/runs/${id}`;
-    const build: BuildRun = JSON.parse(read('gh', 'api', url));
+    const build: BuildRun = JSON.parse(githubText(url));
     if (build.conclusion !== 'success' || build.event !== 'workflow_dispatch') {
       throw new Error(`Run ${id} was not a successful workflow dispatch.`);
     }
@@ -90,9 +94,7 @@ function validateRuns(): void {
       );
     }
     if (build.path.endsWith('app-artifacts-mac.yml')) {
-      const jobs = read(
-        'gh',
-        'api',
+      const jobs = githubText(
         '--paginate',
         `${url}/jobs?per_page=100`,
         '--jq',
@@ -110,7 +112,10 @@ function validateRuns(): void {
 function prepare(): void {
   const version = releaseVersion();
   const prerelease = isPrereleaseVersion(version);
-  const allowed = new Set([...requiredDesktopAssetNames(version), ...optionalReleaseAssetNames(version)]);
+  const allowed = new Set([
+    ...requiredDesktopAssetNames(version),
+    ...optionalReleaseAssetNames(version),
+  ]);
   const names = new Set<string>();
   mkdirSync(staging, { recursive: true });
   mkdirSync('provenance', { recursive: true });
@@ -136,35 +141,23 @@ function prepare(): void {
 
 /** Include every asset page and fail before mutation if the listing is incomplete. */
 function listAssets(id: number): Asset[] {
-  const result = read(
-    'gh',
-    'api',
-    '--paginate',
-    `${endpoint()}/releases/${id}/assets`,
-    '--jq',
-    '.[]'
-  );
+  const result = githubText('--paginate', `${endpoint()}/releases/${id}/assets`, '--jq', '.[]');
   return result ? result.split('\n').map(line => JSON.parse(line)) : [];
 }
 
 function downloadArgs(asset: Asset): string[] {
-  return [
-    'api',
-    '-H',
-    'Accept: application/octet-stream',
-    `${endpoint()}/releases/assets/${asset.id}`,
-  ];
+  return ['-H', 'Accept: application/octet-stream', `${endpoint()}/releases/assets/${asset.id}`];
 }
 
 function metadata(asset: Asset): Buffer {
-  return execFileSync('gh', downloadArgs(asset), { maxBuffer: 32 * 1024 * 1024 });
+  return githubGet(...downloadArgs(asset));
 }
 
 /** Pin the unique draft or repair target by tag, and merge retained and incoming build bundles. */
 function collect(): void {
   const version = releaseVersion();
   const releases: { id: number; tag_name: string }[] = JSON.parse(
-    read('gh', 'api', '--paginate', '--slurp', `${endpoint()}/releases`)
+    githubText('--paginate', '--slurp', `${endpoint()}/releases`)
   ).flat();
   const matches = releases.filter(release => release.tag_name === `v${version}`);
   if (matches.length !== 1 || !Number.isSafeInteger(matches[0].id) || matches[0].id <= 0) {
@@ -196,7 +189,10 @@ async function digest(stream: NodeJS.ReadableStream): Promise<string> {
 }
 
 async function retainedDigest(asset: Asset): Promise<string> {
-  const download = spawn('gh', downloadArgs(asset), { stdio: ['ignore', 'pipe', 'inherit'] });
+  const download = spawn('gh', ['api', ...downloadArgs(asset)], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    timeout: 10 * 60 * 1000,
+  });
   const success = new Promise<void>((resolve, reject) => {
     download.once('error', reject);
     download.once('close', code =>
@@ -272,10 +268,13 @@ function upload(final: boolean): void {
 
 /** Only sign a downloaded manifest that exactly matches the previously verified payloads. */
 async function checksums(): Promise<void> {
-  await timers.setTimeout(5000);
-  const matches = listAssets(Number(env('RELEASE_ID'))).filter(
-    asset => asset.name === 'checksums.txt'
-  );
+  const id = Number(env('RELEASE_ID'));
+  const manifests = () => listAssets(id).filter(asset => asset.name === 'checksums.txt');
+  let matches = manifests();
+  for (let attempt = 0; !matches.length && attempt < 3; attempt++) {
+    await timers.setTimeout(1000 * 2 ** attempt);
+    matches = manifests();
+  }
   if (matches.length !== 1) throw new Error('Expected one uploaded checksum manifest.');
   const bytes = metadata(matches[0]);
   const verified: [string, string][] = JSON.parse(
