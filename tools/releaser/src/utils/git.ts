@@ -18,6 +18,7 @@ import { execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { isValidVersion } from './version.js';
+import { repository } from './repository.js';
 
 export function getRepoRoot(): string {
   try {
@@ -123,18 +124,18 @@ export function releaseTagTarget(version: string): { object: string; commit: str
   return { object, commit: resolve(`${object}^{commit}`) };
 }
 
-/** Require the canonical GitHub repository for fetching and every effective push URL. */
+/** Require the selected GitHub repository for fetching and every effective push URL. */
 export function validateReleaseRemote(remote: string): void {
   if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(remote)) {
     throw new Error(`Invalid release remote name "${remote}".`);
   }
-  const canonical = /^(?:git@github\.com:|(?:https:\/\/|ssh:\/\/git@)github\.com\/)kubernetes-sigs\/headlamp(?:\.git)?\/?$/i;
+  const github = /^(?:git@github\.com:|(?:https:\/\/|ssh:\/\/git@)github\.com\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/i;
   for (const flags of [[], ['--push']]) {
     const urls = execFileSync('git', ['remote', 'get-url', '--all', ...flags, '--', remote], {
       encoding: 'utf8'
     }).trim().split(/\r?\n/);
-    if (urls.some(url => !canonical.test(url))) {
-      throw new Error(`Remote "${remote}" must fetch and push only kubernetes-sigs/headlamp. Select the correct remote with --remote (for example, --remote upstream).`);
+    if (urls.some(url => github.exec(url)?.[1].toLowerCase() !== repository().toLowerCase())) {
+      throw new Error(`Remote "${remote}" must fetch and push only ${repository()}. Select the correct remote with --remote (for example, --remote upstream).`);
     }
   }
 }
@@ -146,7 +147,7 @@ export function pushReleaseBranch(version: string, remote: string): void {
     throw new Error(`Check out the release branch ${branch} before pushing it.`);
   }
   validateReleaseRemote(remote);
-  execFileSync('git', ['push', '--set-upstream', '--', remote, `refs/heads/${branch}:refs/heads/${branch}`], {
+  execFileSync('git', ['push', '--no-follow-tags', '--set-upstream', '--', remote, `refs/heads/${branch}:refs/heads/${branch}`], {
     stdio: 'inherit'
   });
 }
@@ -155,7 +156,7 @@ export function pushReleaseBranch(version: string, remote: string): void {
 export function pushTag(version: string, object: string, remote: string): void {
   if (!isValidVersion(version)) throw new Error(`Invalid release version "${version}".`);
   validateReleaseRemote(remote);
-  execFileSync('git', ['push', '--', remote, `${object}:refs/tags/v${version}`], { stdio: 'inherit' });
+  execFileSync('git', ['push', '--no-follow-tags', '--', remote, `${object}:refs/tags/v${version}`], { stdio: 'inherit' });
 }
 
 export function branchExists(branchName: string): boolean {

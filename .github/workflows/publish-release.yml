@@ -40,9 +40,9 @@ jobs:
       actions: write
     steps:
       - name: Require publication from main
-        if: github.ref != 'refs/heads/main' || github.repository != 'kubernetes-sigs/headlamp'
+        if: github.ref != 'refs/heads/main'
         run: |
-          echo "::error::Publish releases only from kubernetes-sigs/headlamp main."
+          echo "::error::Publish releases only from this repository's main branch."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,7 +67,7 @@ jobs:
 
       # Releases made with GITHUB_TOKEN do not trigger release.published workflows.
       - name: Dispatch stable distribution updates
-        if: steps.publish.outputs.latest == 'true'
+        if: github.repository == 'kubernetes-sigs/headlamp' && steps.publish.outputs.latest == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: v${{ inputs.release_name }}

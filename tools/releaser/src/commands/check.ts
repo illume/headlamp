@@ -25,6 +25,7 @@ import {
   evaluateReleaseTag,
 } from '../utils/github.js';
 import { sanitizeVersion, isValidVersion, isPrereleaseVersion } from '../utils/version.js';
+import { isPractice } from '../utils/repository.js';
 
 /**
  * Check release metadata, required files and tag signing status. Drafts may
@@ -110,6 +111,8 @@ export async function checkRelease(releaseVersion: string): Promise<void> {
 
     if (release.draft) {
       console.log(chalk.green(`\nDraft v${version} has all required files. Publish verifies their signatures and source commit.`));
+    } else if (isPractice()) {
+      console.log(chalk.blue('Practice release: skipping production container and distribution checks.'));
     } else if (release.prerelease) {
       const containerImageAvailable = await checkPrereleaseContainerImage(version);
       if (containerImageAvailable) {

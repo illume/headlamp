@@ -21,6 +21,7 @@ env:
   IMAGE_NAME: headlamp-k8s/headlamp
 jobs:
   push_to_registry:
+    if: github.repository == 'kubernetes-sigs/headlamp'
     name: Build and sign versioned image
     runs-on: ubuntu-latest
     permissions:

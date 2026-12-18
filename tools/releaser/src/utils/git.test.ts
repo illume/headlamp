@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createReleaseTag, isReleaseTagSigned, releaseTagTarget, validateReleaseRemote } from './git.js';
+import { selectRepository, upstream } from './repository.js';
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe' });
 
@@ -101,5 +102,25 @@ describe('release tag signing', () => {
     git('remote', 'set-url', '--add', '--push', 'upstream', 'git@github.com:example/headlamp.git');
     assert.throws(() => validateReleaseRemote('upstream'), /must fetch and push only/);
     assert.throws(() => validateReleaseRemote('--mirror'), /Invalid release remote/);
+  });
+
+  it('accepts only the selected fork, even with several configured push URLs', t => {
+    const context = process.env.GITHUB_REPOSITORY;
+    t.after(() => {
+      process.env.GITHUB_REPOSITORY = upstream;
+      selectRepository();
+      if (context === undefined) delete process.env.GITHUB_REPOSITORY;
+      else process.env.GITHUB_REPOSITORY = context;
+    });
+    process.env.GITHUB_REPOSITORY = 'illume/headlamp';
+    selectRepository();
+    git('remote', 'add', 'practice', 'https://github.com/illume/headlamp.git');
+    git('remote', 'add', 'production', 'git@github.com:kubernetes-sigs/headlamp.git');
+    assert.doesNotThrow(() => validateReleaseRemote('practice'));
+    assert.throws(() => validateReleaseRemote('production'), /only illume\/headlamp/);
+    git('remote', 'set-url', '--push', 'practice', 'ssh://git@github.com/illume/headlamp.git');
+    assert.doesNotThrow(() => validateReleaseRemote('practice'));
+    git('remote', 'set-url', '--add', '--push', 'practice', 'git@github.com:kubernetes-sigs/headlamp.git');
+    assert.throws(() => validateReleaseRemote('practice'), /only illume\/headlamp/);
   });
 });

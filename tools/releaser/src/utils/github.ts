@@ -19,9 +19,7 @@ import childProcess from 'node:child_process';
 import timers from 'node:timers/promises';
 import chalk from 'chalk';
 import * as semver from 'semver';
-
-const OWNER = 'kubernetes-sigs';
-const REPO = 'headlamp';
+import { isPractice, OWNER, REPO, repository } from './repository.js';
 
 // Constants
 const REQUEST_TIMEOUT_MS = 10000;
@@ -111,15 +109,16 @@ export function getOctokit(): Octokit {
 
   const octokit = new Octokit({ auth: token });
   octokit.hook.wrap('request', async (request, options) => {
-    // A dispatch or publication can take effect even if the response is lost.
-    if (options.method !== 'GET') return request(options);
+    // Octokit's inner hooks are already bound to this options object.
+    if (options.method !== 'GET') {
+      options.request = { ...options.request, redirect: 'error' };
+      return request(options);
+    }
     const runLookup = options.url.includes('/actions/runs/');
     for (let attempt = 0; ; attempt++) {
       try {
-        return await request({
-          ...options,
-          request: { ...options.request, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
-        });
+        options.request = { ...options.request, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) };
+        return await request(options);
       } catch (error) {
         const delay = retryDelay(error, attempt, runLookup);
         if (delay === undefined) throw error;
@@ -129,6 +128,21 @@ export function getOctokit(): Octokit {
     }
   });
   return octokit;
+}
+
+/** Stop before pushing a branch or tag to a fork that cannot run the queued publisher. */
+export async function requirePracticePublisher(): Promise<void> {
+  if (!isPractice()) return;
+  try {
+    const { data } = await getOctokit().actions.getWorkflow({
+      owner: OWNER, repo: REPO, workflow_id: 'publish-release.yml',
+      request: { redirect: 'error' }
+    });
+    if (data.state === 'active' && data.path === '.github/workflows/publish-release.yml') return;
+  } catch (error) {
+    if (!(error instanceof Error && 'status' in error && error.status === 404)) throw error;
+  }
+  throw new Error(`Install and enable publish-release.yml on ${repository()} main and check token access before practicing.`);
 }
 
 /**
@@ -557,7 +571,7 @@ export function evaluateReleaseTag(
 export function imageVerificationArgs(tag: string, commit: string): string[] {
   return [
     'verify', `ghcr.io/headlamp-k8s/headlamp:${tag}`,
-    '--certificate-identity', `https://github.com/${OWNER}/${REPO}/.github/workflows/container-publish.yml@refs/tags/${tag}`,
+    '--certificate-identity', `https://github.com/${repository()}/.github/workflows/container-publish.yml@refs/tags/${tag}`,
     '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
     '--certificate-github-workflow-sha', commit
   ];
@@ -1176,7 +1190,7 @@ export async function waitForWorkflows(runs: ReleaseWorkflowRun[]): Promise<void
 
 /**
  * Select platform workflows and build the ref they run from. Request macOS
- * notarization and keep Windows Authenticode signing disabled.
+ * notarization only upstream and keep Windows Authenticode signing disabled.
  */
 export function releaseWorkflowConfigs(
   gitRef: string,
@@ -1195,7 +1209,7 @@ export function releaseWorkflowConfigs(
     workflows.push({
       name: 'Mac',
       workflowId: 'app-artifacts-mac.yml',
-      inputs: { buildBranch: gitRef, signBinaries: 'true' }
+      inputs: { buildBranch: gitRef, signBinaries: String(!isPractice()) }
     });
   }
   if (platform === 'all' || platform === 'linux') {

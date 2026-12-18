@@ -271,6 +271,7 @@ describe('workflow dispatch correlation', () => {
     t.mock.method(console, 'error', () => {});
     const delay = t.mock.method(timers, 'setTimeout', async () => {});
     const calls: string[] = [];
+    const signals = new Set<AbortSignal>();
     const responses = [
       Response.json({}, { status: 429, headers: { 'Retry-After': '4' } }),
       Response.json({ id: 42, tag_name: 'v1.2.3' }),
@@ -279,6 +280,9 @@ describe('workflow dispatch correlation', () => {
     ];
     t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
       calls.push(String(init.method));
+      assert.ok(init.signal);
+      signals.add(init.signal);
+      if (init.method === 'POST') assert.equal(init.redirect, 'error');
       return responses.shift();
     });
     assert.equal((await getRelease('1.2.3', '42'))?.id, 42);
@@ -288,6 +292,7 @@ describe('workflow dispatch correlation', () => {
     }, 'main'), /may already have started/);
     assert.deepEqual(delay.mock.calls.map(call => call.arguments[0]), [4000]);
     assert.deepEqual(calls, ['GET', 'GET', 'GET', 'POST']);
+    assert.equal(signals.size, calls.length);
   });
 
   it('prints the accepted ID before retrying status GETs without replaying the POST', async t => {

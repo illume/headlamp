@@ -23,11 +23,12 @@ jobs:
       group: headlamp-stable-chart-pr
       queue: max
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.repository == 'kubernetes-sigs/headlamp' &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')) ||
       (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
-      !contains(github.event.workflow_run.head_branch, '-'))
+      !contains(github.event.workflow_run.head_branch, '-')))
     name: Create PR to update Headlamp's version in the Helm Chart
     runs-on: ubuntu-latest
     permissions:

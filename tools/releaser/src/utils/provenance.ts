@@ -25,10 +25,9 @@ import {
   releaseVersionFromRelease,
 } from './github.js';
 
-const repository = 'https://github.com/kubernetes-sigs/headlamp';
+import { repository } from './repository.js';
+
 const issuer = 'https://token.actions.githubusercontent.com';
-const builder =
-  '^https://github\\.com/kubernetes-sigs/headlamp/\\.github/workflows/app-artifacts-(linux|mac|win)\\.yml@';
 
 /** Fields authenticated by the app build workflow's SLSA v1 statement. */
 interface BuildStatement {
@@ -123,7 +122,7 @@ export async function verifyReleaseIntegrity(
       '--bundle',
       bundle,
       '--certificate-identity',
-      `${repository}/.github/workflows/push-release-assets.yml@refs/heads/main`,
+      `https://github.com/${repository()}/.github/workflows/push-release-assets.yml@refs/heads/main`,
       '--certificate-oidc-issuer',
       issuer,
     ]);
@@ -159,7 +158,7 @@ export function verifyBuildProvenance(
     if (!covered.length) continue;
     // Partial replacements can leave older, unrelated bundles in the JSONL file.
     const matchesSource = statement.predicate.buildDefinition.resolvedDependencies.some(
-      dep => dep.uri.startsWith(`git+${repository}@`) && dep.digest.gitCommit === commit
+      dep => dep.uri.startsWith(`git+https://github.com/${repository()}@`) && dep.digest.gitCommit === commit
     );
     if (!matchesSource) {
       console.warn(`Build statement does not identify source ${commit}; skipping.`);
@@ -174,7 +173,7 @@ export function verifyBuildProvenance(
       '--type',
       'https://slsa.dev/provenance/v1',
       '--certificate-identity-regexp',
-      builder,
+      `^https://github\\.com/${repository().replace(/\./g, '\\.')}/\\.github/workflows/app-artifacts-(linux|mac|win)\\.yml@`,
       '--certificate-oidc-issuer',
       issuer,
       '--digest',

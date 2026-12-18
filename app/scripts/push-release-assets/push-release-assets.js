@@ -32,8 +32,17 @@ import process from 'process';
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 
-const owner = 'kubernetes-sigs';
-const repo = 'headlamp';
+// Never infer the upload destination from a fork's parent or a Git remote.
+const repository =
+  process.env.GITHUB_REPOSITORY ??
+  (process.env.GITHUB_ACTIONS === 'true' ? '' : 'kubernetes-sigs/headlamp');
+if (
+  !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/i.test(repository) ||
+  /\/\.{1,2}$|\.git$/i.test(repository)
+) {
+  throw new Error('Expected GITHUB_REPOSITORY to be owner/name.');
+}
+const [owner, repo] = repository.split('/');
 const retryRateLimitedRead = (seconds, options, _client, count) =>
   options.method === 'GET' && count === 0 && seconds <= 60;
 const client = new Octokit({
@@ -50,7 +59,10 @@ const client = new Octokit({
 // Instead, read back the pinned release to determine whether the write took effect.
 client.hook.before('request', options => {
   const read = options.method === 'GET';
-  if (!read) options.request.retries = 0;
+  if (!read) {
+    options.request.retries = 0;
+    options.request.redirect = 'error';
+  }
   options.request.signal = AbortSignal.timeout(read ? 120000 : 10 * 60 * 1000);
 });
 

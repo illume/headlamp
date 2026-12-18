@@ -25,6 +25,7 @@ import {
   requiredReleaseAssetNames, TagVerification
 } from '../utils/github.js';
 import { checkUploadedManifest, verifyReleaseIntegrity } from '../utils/provenance.js';
+import { selectRepository, upstream } from '../utils/repository.js';
 import {
   publishQueuedDraft, releaseAssetFingerprint, releaseDraftError, shouldStopPublishing
 } from './publish.js';
@@ -111,11 +112,11 @@ describe('release draft validation', () => {
     const secondDigest = '2'.repeat(64);
 
     /** Model a signed build statement covering one or more release payloads. */
-    function bundle(source: string, digests: string[]) {
+    function bundle(source: string, digests: string[], repo = upstream) {
       const statement = {
         subject: digests.map(sha256 => ({ digest: { sha256 } })),
         predicate: { buildDefinition: { resolvedDependencies: [{
-          uri: 'git+https://github.com/kubernetes-sigs/headlamp@refs/heads/hl-rc-0.47.0',
+          uri: `git+https://github.com/${repo}@refs/heads/hl-rc-0.47.0`,
           digest: { gitCommit: source }
         }] } }
       };
@@ -125,7 +126,7 @@ describe('release draft validation', () => {
     }
 
     /** Exercise the real Octokit downloads and publication request without contacting GitHub. */
-    function draftFixture(t: TestContext, version: string, trustedBuild = true) {
+    function draftFixture(t: TestContext, version: string, trustedBuild = true, repo = upstream) {
       const previousToken = process.env.GITHUB_TOKEN;
       process.env.GITHUB_TOKEN = 'test';
       t.after(() => {
@@ -146,12 +147,14 @@ describe('release draft validation', () => {
       };
       const files = [
         names.slice(3).map((name, i) => `${i === 0 ? digest : secondDigest}  ${name}\n`).join(''),
-        'signature', bundle(commit, [digest, secondDigest])
+        'signature', bundle(commit, [digest, secondDigest], repo)
       ];
       const current = structuredClone(release);
       const updates: unknown[] = [];
       t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
         const endpoint = decodeURIComponent(new URL(url).pathname);
+        assert.ok(endpoint.startsWith(`/repos/${repo}/`), `Wrong repository: ${endpoint}`);
+        if (init.method === 'PATCH') assert.equal(init.redirect, 'error');
         if (endpoint.endsWith('/releases/9')) {
           if (init.method === 'PATCH') updates.push(JSON.parse(String(init.body)));
           return Response.json(current);
@@ -176,11 +179,16 @@ describe('release draft validation', () => {
         const contents = readFileSync(args[args.indexOf('--bundle') + 1], 'utf8');
         if (args[0] === 'verify-blob') {
           assert.equal(readFileSync(args[1], 'utf8'), files[0]);
-          assert.match(args[args.indexOf('--certificate-identity') + 1], /push-release-assets\.yml@refs\/heads\/main$/);
+          assert.equal(args[args.indexOf('--certificate-identity') + 1],
+            `https://github.com/${repo}/.github/workflows/push-release-assets.yml@refs/heads/main`);
           if (contents !== 'signature') throw new Error('Invalid checksum signature');
         } else {
           assert.equal(args[0], 'verify-blob-attestation');
-          assert.ok(args.includes('--certificate-identity-regexp'));
+          const identity = new RegExp(args[args.indexOf('--certificate-identity-regexp') + 1]);
+          const builder = `https://github.com/${repo}/.github/workflows/app-artifacts-linux.yml@refs/heads/main`;
+          assert.match(builder, identity);
+          assert.doesNotMatch(builder.replace(repo, 'other/headlamp'), identity);
+          if (repo.includes('.')) assert.doesNotMatch(builder.replace(repo, repo.replace('.', 'x')), identity);
           assert.ok(files[2].split('\n').includes(contents));
           assert.equal(args[args.indexOf('--digest') + 1], digest);
           if (!trustedBuild) throw new Error('Untrusted build signature');
@@ -188,6 +196,37 @@ describe('release draft validation', () => {
       });
       return { release, files, current, updates, checks };
     }
+
+    it('binds fork publication to its workflow, API, signature and build source even at the same SHA', async t => {
+      const version = '0.47.0-rc.1';
+      const repo = 'example/practice.app';
+      const original = process.env;
+      process.env = { ...original };
+      const { release, files, updates } = draftFixture(t, version, true, repo);
+      const directory = mkdtempSync(join(tmpdir(), 'practice-queue-'));
+      t.after(() => {
+        process.env.GITHUB_REPOSITORY = upstream;
+        selectRepository();
+        process.env = original;
+        rmSync(directory, { recursive: true, force: true });
+      });
+      const workflow = '.github/workflows/publish-release.yml@refs/heads/main';
+      Object.assign(process.env, {
+        GITHUB_REPOSITORY: repo, GITHUB_WORKFLOW_REF: `${upstream}/${workflow}`,
+        GITHUB_OUTPUT: join(directory, 'output'), RELEASE_NAME: version, RELEASE_ID: String(release.id),
+        ASSET_FINGERPRINT: releaseAssetFingerprint(release), TAG_OBJECT: otherCommit, ALLOW_UNSIGNED: 'false'
+      });
+      selectRepository();
+      await assert.rejects(publishQueuedDraft(), /main release workflow/);
+      process.env.GITHUB_WORKFLOW_REF = `${repo}/${workflow}`;
+      const forkBundle = files[2];
+      files[2] = bundle(commit, [digest, secondDigest], upstream);
+      await assert.rejects(publishQueuedDraft(), /Missing verified provenance/);
+      assert.equal(updates.length, 0);
+      files[2] = forkBundle;
+      await publishQueuedDraft();
+      assert.equal(updates.length, 1);
+    });
 
     it('rechecks the pinned uploads and signed tag after acquiring the workflow queues', async t => {
       const version = '0.47.0-rc.1';

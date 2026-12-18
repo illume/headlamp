@@ -43,7 +43,7 @@ def digest(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
-def bundle(contents, trusted=True, source="source-a"):
+def bundle(contents, trusted=True, source="source-a", repository="kubernetes-sigs/headlamp"):
     """Build a test attestation with independent payload, source and trust controls."""
     statement = {
         "subject": [{"digest": {"sha256": digest(contents)}}],
@@ -51,7 +51,7 @@ def bundle(contents, trusted=True, source="source-a"):
             "buildDefinition": {
                 "resolvedDependencies": [
                     {
-                        "uri": "git+https://github.com/kubernetes-sigs/headlamp@refs/heads/main",
+                        "uri": f"git+https://github.com/{repository}@refs/heads/main",
                         "digest": {"gitCommit": source},
                     }
                 ]
@@ -350,14 +350,16 @@ class ReleaseProvenanceTests(unittest.TestCase):
         (self.root / "flattened-artifacts/new.exe").write_bytes(b"new")
         self.write_bundles("provenance/new.intoto.jsonl", [bundle(b"new")])
         self.write_tool("gh", """
-            import json, pathlib, shutil, sys
+            import json, os, pathlib, shutil, sys
             root = pathlib.Path.cwd()
             if sys.argv[1:3] == ["run", "download"]:
+                assert sys.argv[sys.argv.index("--repo") + 1] == os.environ["EXPECTED_REPOSITORY"]
                 shutil.copytree(root / ("run-" + sys.argv[3]), sys.argv[sys.argv.index("--dir") + 1])
                 sys.exit(0)
             failure_path = root / "api-failure.json"
             failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
             endpoint = next(arg for arg in sys.argv if arg.startswith("repos/"))
+            assert endpoint.startswith("repos/" + os.environ["GITHUB_REPOSITORY"] + "/")
             if endpoint == failure.get("endpoint") and "status" in failure:
                 assert sys.argv[1:4] == ["api", "--method", "GET"]
                 counter = root / "reads"
@@ -393,7 +395,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
         """)
         # Only external signing and verification are stubbed; hashing is real.
         self.write_tool("cosign", """
-            import hashlib, json, pathlib, sys
+            import hashlib, json, os, pathlib, sys
             args = sys.argv
             path = pathlib.Path(args[args.index("--bundle") + 1])
             if args[1] == "sign-blob":
@@ -402,7 +404,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             bundle = json.loads(path.read_text())
             required = {
                 "--type": "https://slsa.dev/provenance/v1",
-                "--certificate-identity-regexp": "^https://github\\\\.com/kubernetes-sigs/headlamp/\\\\.github/workflows/app-artifacts-(linux|mac|win)\\\\.yml@",
+                "--certificate-identity-regexp": "^https://github\\\\.com/" + os.environ["GITHUB_REPOSITORY"] + "/\\\\.github/workflows/app-artifacts-(linux|mac|win)\\\\.yml@",
                 "--certificate-oidc-issuer": "https://token.actions.githubusercontent.com",
                 "--digestAlg": "sha256",
             }
@@ -456,7 +458,48 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_cli_scopes_drafts_and_refuses_ambiguous_or_unready_targets(self):
+        fixture = Path(__file__).resolve().parent / "fixtures/release-api.mjs"
+        cli = ROOT / "tools/releaser/dist/index.js"
+        changes = self.root / "changes"
+        env = {**os.environ, "GITHUB_TOKEN": "test", "EXPECTED_REPOSITORY": "illume/headlamp"}
+        for key in ("GITHUB_ACTIONS", "GITHUB_REPOSITORY"):
+            env.pop(key, None)
+
+        def draft(*options, **context):
+            return subprocess.run(["node", "--import", fixture.as_uri(), cli, *options,
+                                   "draft", "1.2.3-rc.1", "--force"], cwd=self.root,
+                                  capture_output=True, text=True, env={**env, **context})
+
+        for invalid in ("illume", "illume/..", "illume/headlamp/other", "https://github.com/illume/headlamp"):
+            self.assertIn("Invalid release repository", draft("--repo", invalid).stderr)
+        self.assertIn("only once", draft("--repo", "illume/headlamp", "--repo", "kubernetes-sigs/headlamp").stderr)
+        self.assertIn("conflicts", draft("--repo", "kubernetes-sigs/headlamp",
+                                        GITHUB_REPOSITORY="illume/headlamp").stderr)
+        self.assertIn("Missing GITHUB_REPOSITORY", draft(GITHUB_ACTIONS="true").stderr)
+        missing = draft("--repo", "illume/headlamp", MISSING_PUBLISHER="1")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("Install and enable publish-release.yml", missing.stderr)
+        self.assertFalse(changes.exists())
+        result = draft("--repo", "illume/headlamp")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("https://github.com/illume/headlamp/actions/runs/321", result.stdout)
+        self.assertEqual(changes.read_text(), "dispatch /repos/illume/headlamp/actions/workflows/draft-release.yml/dispatches\n")
+        build = subprocess.run(
+            ["node", "--import", fixture.as_uri(), cli, "ci", "app", "--build", "hl-rc-1.2.3",
+             "--platform", "mac", "--repo", "illume/headlamp", "--force"],
+            cwd=self.root, capture_output=True, text=True, env=env)
+        self.assertEqual(build.returncode, 0, build.stderr)
+        self.assertIn("https://github.com/illume/headlamp/actions/runs/322", build.stdout)
+        self.assertNotIn("kubernetes-sigs", build.stdout)
+
     def test_builds_to_signed_draft_round_trip(self):
+        self.signed_draft("kubernetes-sigs/headlamp")
+
+    def test_fork_builds_to_signed_draft_without_upstream_access(self):
+        self.signed_draft("illume/headlamp")
+
+    def signed_draft(self, repository):
         """Exercise the real uploader and verify-assets CLI, using only local GitHub fixtures."""
         uploader = ROOT / "app/scripts/push-release-assets"
         self.assertTrue((uploader / "node_modules/octokit").exists(), "Install uploader dependencies first")
@@ -486,13 +529,15 @@ class ReleaseProvenanceTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / name).write_bytes(platform.encode())
             (folder / f"{name}.blockmap").write_bytes(b"not a release asset")
-            self.write_bundles(folder / f"{platform}.intoto.jsonl", [bundle(platform.encode())])
+            self.write_bundles(folder / f"{platform}.intoto.jsonl",
+                               [bundle(platform.encode(), repository=repository)])
 
         github_env = self.root / "env"
         preload = Path(__file__).resolve().parent / "fixtures/release-api.mjs"
         env = {
             **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-            "GITHUB_ENV": str(github_env), "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+            "GITHUB_ENV": str(github_env), "GITHUB_REPOSITORY": repository,
+            "EXPECTED_REPOSITORY": repository, "GITHUB_ACTIONS": "true",
             "GITHUB_TOKEN": "test", "NODE_OPTIONS": f"--import={preload.as_uri()}",
             "RELEASE_NAME": "1.2.3", "RUN_IDS": "1,2,3", "FORCE": "false",
         }
@@ -505,11 +550,12 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 env.update(line.split("=", 1) for line in github_env.read_text().splitlines())
             return result.stdout + result.stderr
 
-        jobs = self.root / "successful-jobs"
-        jobs.write_text("verify-notarization (x86)\n")
-        self.assertIn("notarization", execute("Validate source build runs", success=False))
-        self.assertFalse(github_env.exists())
-        jobs.write_text("verify-notarization (x86)\nverify-notarization (arm64)\n")
+        if repository == "kubernetes-sigs/headlamp":
+            jobs = self.root / "successful-jobs"
+            jobs.write_text("verify-notarization (x86)\n")
+            self.assertIn("notarization", execute("Validate source build runs", success=False))
+            self.assertFalse(github_env.exists())
+            jobs.write_text("verify-notarization (x86)\nverify-notarization (arm64)\n")
         for step in (
             "Validate source build runs", "Download artifacts from workflow runs",
             "Prepare artifacts for upload", "Collect build provenance", "Verify build provenance",
@@ -561,6 +607,42 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.assertEqual(publication["queue"], "max")
         self.assertNotIn("${{", publication["group"])
 
+    def test_distribution_workflows_gate_all_entry_jobs_on_upstream(self):
+        workflows = ["container-publish", "docker-extension-release", "helm-chart-release",
+                     "pr-to-update-chart", "pr-to-update-choco", "push-chocolatey-pkg",
+                     "trigger-flatpak-update"]
+        jobs = json.loads(subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e",
+            'puts JSON.generate(ARGV.map { |file| YAML.safe_load_file(file).fetch("jobs") })',
+            *(str(WORKFLOWS / f"{name}.yml") for name in workflows)
+        ], text=True))
+        for name, workflow in zip(workflows, jobs):
+            for job, config in workflow.items():
+                with self.subTest(workflow=name, job=job):
+                    if config.get("needs"):
+                        self.assertNotIn("always()", config.get("if", ""))
+                        continue
+                    condition = config.get("if", "").strip()
+                    guard = "github.repository == 'kubernetes-sigs/headlamp'"
+                    self.assertTrue(condition == guard or condition.startswith(guard + " &&"))
+                    # An ungrouped OR would allow one event to bypass the repository check.
+                    depth = 0
+                    for part in condition.split("||")[:-1]:
+                        depth += part.count("(") - part.count(")")
+                        self.assertGreater(depth, 0)
+
+    def test_practice_release_cannot_dispatch_distributions(self):
+        self.write_tool("gh", 'import pathlib; pathlib.Path("dispatched").touch()')
+        workflow = (WORKFLOWS / "publish-release.yml").read_text()
+        result = subprocess.run(step_command("Dispatch stable distribution updates", workflow),
+                                cwd=self.root, text=True, capture_output=True, env={
+                                    **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                                    "RELEASE_TAG": "v1.2.3", "GITHUB_REPOSITORY": "illume/headlamp",
+                                })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("disabled for practice releases", result.stdout)
+        self.assertFalse((self.root / "dispatched").exists())
+
     def test_stable_dispatches_pin_the_promoted_release(self):
         workflow = (WORKFLOWS / "publish-release.yml").read_text()
         self.write_tool("gh", """
@@ -571,10 +653,10 @@ class ReleaseProvenanceTests(unittest.TestCase):
             step_command("Dispatch stable distribution updates", workflow),
             cwd=self.root, text=True, env={
                 **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                "RELEASE_TAG": "v1.2.3",
+                "RELEASE_TAG": "v1.2.3", "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
             })
         self.assertEqual(calls.splitlines(), [
-            f"workflow run {name}.yml --ref main -f release_tag=v1.2.3"
+            f"workflow run {name}.yml --repo kubernetes-sigs/headlamp --ref main -f release_tag=v1.2.3"
             for name in ("pr-to-update-choco", "trigger-flatpak-update", "docker-extension-release",
                          "pr-to-update-chart")
         ])
@@ -590,7 +672,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             step_command("Dispatch stable distribution updates", workflow),
             cwd=self.root, text=True, capture_output=True, env={
                 **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                "RELEASE_TAG": "v1.2.3",
+                "RELEASE_TAG": "v1.2.3", "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
             })
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("pr-to-update-chart.yml", result.stdout.splitlines())

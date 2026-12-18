@@ -26,6 +26,7 @@ import {
   getOctokit,
   GitHubRelease,
   publishDraftRelease,
+  requirePracticePublisher,
   getTagVerification,
   evaluateReleaseTag,
   ReleaseTagCheck,
@@ -34,6 +35,7 @@ import {
 } from '../utils/github.js';
 import { isReleaseTagSigned, pushTag, releaseTagTarget } from '../utils/git.js';
 import { verifyReleaseIntegrity } from '../utils/provenance.js';
+import { OWNER, REPO, repository } from '../utils/repository.js';
 import { sanitizeVersion, isValidVersion, isPrereleaseVersion } from '../utils/version.js';
 
 interface PublishOptions {
@@ -113,6 +115,7 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
   console.log(chalk.blue(`Publishing release v${version}...`));
 
   try {
+    await requirePracticePublisher();
     const tag = releaseTagTarget(version);
     const releaseDraft = await getRelease(version);
     if (!releaseDraft) {
@@ -166,7 +169,7 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
         allow_unsigned: String(Boolean(options.allowUnsigned))
       }
     }, 'main');
-    const url = `https://github.com/kubernetes-sigs/headlamp/actions/runs/${runId}`;
+    const url = `https://github.com/${repository()}/actions/runs/${runId}`;
     console.log(chalk.blue(`Publication queued: ${url}. Closing this CLI will not cancel it.`));
     await waitForWorkflows([{ name, runId, url }]);
 
@@ -187,7 +190,7 @@ export async function publishQueuedDraft(): Promise<void> {
     GITHUB_WORKFLOW_REF, GITHUB_OUTPUT, RELEASE_NAME: version, RELEASE_ID: id,
     TAG_OBJECT: object, ASSET_FINGERPRINT: fingerprint, ALLOW_UNSIGNED
   } = process.env;
-  if (GITHUB_WORKFLOW_REF !== 'kubernetes-sigs/headlamp/.github/workflows/publish-release.yml@refs/heads/main' ||
+  if (GITHUB_WORKFLOW_REF !== `${repository()}/.github/workflows/publish-release.yml@refs/heads/main` ||
       !GITHUB_OUTPUT || !version || !isValidVersion(version) || !id || !object || !fingerprint) {
     throw new Error('Expected a pinned publication request from the main release workflow.');
   }
@@ -199,7 +202,7 @@ export async function publishQueuedDraft(): Promise<void> {
   const error = releaseDraftError(version, release, await checkArtifactsForRelease(release));
   if (error) throw new Error(error);
   const { data: commit } = await getOctokit().repos.getCommit({
-    owner: 'kubernetes-sigs', repo: 'headlamp', ref: `refs/tags/v${version}`
+    owner: OWNER, repo: REPO, ref: `refs/tags/v${version}`
   });
   await verifyReleaseIntegrity(release, commit.sha);
   if (!(await checkPushedTag(version, object, ALLOW_UNSIGNED === 'true'))) {
@@ -252,7 +255,7 @@ async function checkPushedTag(version: string, object: string, allowUnsigned: bo
     console.error(chalk.red(`The release for ${tag} was NOT published.`));
     if (!verification) {
       console.error(
-        chalk.red(`Check that ${tag} is visible on kubernetes-sigs/headlamp before retrying publication.`)
+        chalk.red(`Check that ${tag} is visible on ${repository()} before retrying publication.`)
       );
     } else {
       console.error(

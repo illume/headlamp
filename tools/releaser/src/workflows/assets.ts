@@ -20,6 +20,7 @@ import {
   verifyBuildProvenance,
 } from '../utils/provenance.js';
 import { isPrereleaseVersion } from '../utils/version.js';
+import { isPractice, selectRepository } from '../utils/repository.js';
 import { checkNotarization } from './checks.js';
 import { env, githubGet, githubText, output, read, releaseVersion, run, step } from './common.js';
 
@@ -93,7 +94,7 @@ function validateRuns(): void {
         `Run ${id} used ${build.head_sha}; expected ${commit || 'a matching remote release ref'}.`
       );
     }
-    if (build.path.endsWith('app-artifacts-mac.yml')) {
+    if (!isPractice() && build.path.endsWith('app-artifacts-mac.yml')) {
       const jobs = githubText(
         '--paginate',
         `${url}/jobs?per_page=100`,
@@ -284,11 +285,21 @@ async function checksums(): Promise<void> {
   writeFileSync(join(work, 'checksums.txt'), bytes);
 }
 
+selectRepository();
 await step({
   validate: validateRuns,
   download: () => {
     for (const id of env('VALIDATED_RUN_IDS').split(' '))
-      run('gh', 'run', 'download', id, '--dir', `artifacts/run-${id}`);
+      run(
+        'gh',
+        'run',
+        'download',
+        id,
+        '--repo',
+        env('GITHUB_REPOSITORY'),
+        '--dir',
+        `artifacts/run-${id}`
+      );
   },
   prepare,
   collect,

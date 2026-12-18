@@ -27,8 +27,15 @@ npm link
 You can then run the tool as:
 
 ```bash
-releaser <command>
+releaser [--repo owner/name] <command>
 ```
+
+The default is `kubernetes-sigs/headlamp`. For a [practice release on a
+fork](#practice-release-on-a-fork), select the fork explicitly. `--repo`
+chooses the GitHub repository; `--remote` selects a local Git remote for
+pushes, **not** the API destination. If `GITHUB_REPOSITORY` is set, the
+releaser uses it and rejects a conflicting `--repo`. Actions set it to
+the repository running the workflow.
 
 ## Typical Release Workflow
 
@@ -144,6 +151,47 @@ up-to-date `main` and run `releaser start 0.47.0`. Follow the
 [typical release workflow](#typical-release-workflow) on the new
 `hl-rc-0.47.0` branch. That is the branch to merge by PR after publishing.
 
+## Practice release on a fork
+
+Use a separate clone of your public fork. Install this revision on the
+fork's `main` and build the CLI from it **before creating the release
+branch**. A PR branch alone is not enough: draft creation, upload and
+publication run on `main`, while the desktop workflows run on the release
+branch. Enable Actions on the fork. The CLI checks for an active
+`publish-release.yml` before requesting a practice build or release.
+
+Use a token restricted to the fork with read/write access to Actions and
+Contents. Check that `origin` fetches and pushes only to the fork. Use a
+fresh practice version and the repository's exact spelling for Cosign.
+From the clone's `main`, with `GITHUB_TOKEN` set:
+
+```bash
+# Pin the destination for the whole rehearsal, including commands without --repo.
+export GITHUB_REPOSITORY=illume/headlamp
+releaser --repo illume/headlamp ci app --list
+releaser start 0.47.0-rc.99
+releaser prepare 0.47.0-rc.99 --remote origin
+releaser check 0.47.0-rc.99
+```
+
+Stop here for a draft-only exercise. This is **not a dry run**: the
+branch, builds and draft are real. To publish a real, public prerelease
+on the fork, review the draft, keep the same repository pin and run:
+
+```bash
+releaser tag
+releaser publish 0.47.0-rc.99 --remote origin
+releaser check 0.47.0-rc.99
+unset GITHUB_REPOSITORY
+```
+
+Do not merge the practice branch or push its tag upstream. Fork builds
+skip Apple notarization and Windows signing, but still require the fork's
+own signed checksums, build provenance and matching source commit.
+Production image publishing, Helm, Docker extension, Chocolatey and
+Flatpak workflows are disabled on forks, and `check` skips distribution
+checks there. No upstream publishing or signing credentials are needed.
+
 ## Usage
 
 ### `check` — Verify a release
@@ -200,7 +248,7 @@ releaser prepare <release-version> [--remote <name>] [--force]
 ```
 
 With `--remote`, check out `hl-rc-<version>` first; the command pushes it
-without force. Omit `--remote` if the branch is already on the canonical
+without force. Omit `--remote` if the branch is already on the selected
 repository. Leave the branch at the commit you intend to tag.
 The desktop workflows run on that branch; draft creation and upload run
 from `main`. `--force` skips the confirmation, not the success checks.

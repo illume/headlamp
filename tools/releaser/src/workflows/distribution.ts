@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { expectedReleaseName, imageVerificationArgs } from '../utils/github.js';
+import { upstream } from '../utils/repository.js';
 import { isPrereleaseVersion, isValidVersion } from '../utils/version.js';
 import { windowsInstallerHash } from './checks.js';
 import { env, githubText, output, read, releaseVersion, run, step } from './common.js';
@@ -103,11 +104,14 @@ function selectStable(image: boolean): void {
 
 /** Attempt every downstream dispatch, even if an earlier channel failed. */
 function dispatchUpdates(): void {
+  if (env('GITHUB_REPOSITORY') !== upstream) {
+    throw new Error('Distribution updates are disabled for practice releases.');
+  }
   const tag = env('RELEASE_TAG');
   const failed: string[] = [];
   for (const name of ['pr-to-update-choco', 'trigger-flatpak-update', 'docker-extension-release', 'pr-to-update-chart']) {
     try {
-      run('gh', 'workflow', 'run', `${name}.yml`, '--ref', 'main', '-f', `release_tag=${tag}`);
+      run('gh', 'workflow', 'run', `${name}.yml`, '--repo', upstream, '--ref', 'main', '-f', `release_tag=${tag}`);
     } catch (error) {
       console.error(error);
       failed.push(name);

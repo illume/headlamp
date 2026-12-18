@@ -19,11 +19,12 @@ import { Command, InvalidArgumentError } from 'commander';
 import inquirer from 'inquirer';
 import {
   checkArtifactsForRelease, dispatchWorkflow, getRelease, ReleaseWorkflowConfig, ReleaseWorkflowRun,
-  triggerBuildWorkflows, waitForWorkflows
+  requirePracticePublisher, triggerBuildWorkflows, waitForWorkflows
 } from '../utils/github.js';
 import { isValidVersion, sanitizeVersion } from '../utils/version.js';
 import { releaseDraftError } from './publish.js';
 import { pushReleaseBranch } from '../utils/git.js';
+import { repository } from '../utils/repository.js';
 
 /** Normalize an optional tag prefix and reject unsupported versions before dispatch. */
 function parseVersion(value: string): string {
@@ -71,7 +72,7 @@ async function confirm(message: string): Promise<boolean> {
 /** Dispatch on main and return the run to monitor, without waiting for completion. */
 async function dispatchMain(workflow: ReleaseWorkflowConfig): Promise<ReleaseWorkflowRun> {
   const runId = await dispatchWorkflow(workflow, 'main');
-  const url = `https://github.com/kubernetes-sigs/headlamp/actions/runs/${runId}`;
+  const url = `https://github.com/${repository()}/actions/runs/${runId}`;
   console.log(chalk.green(`Dispatched ${workflow.name}: ${url}`));
   return { name: workflow.name, runId, url };
 }
@@ -79,6 +80,7 @@ async function dispatchMain(workflow: ReleaseWorkflowConfig): Promise<ReleaseWor
 /** Dispatch a standalone draft or upload step. --force skips confirmation only. */
 async function dispatch(workflow: ReleaseWorkflowConfig, force: boolean): Promise<void> {
   if (!force && !await confirm(`Run "${workflow.name}" on main with ${JSON.stringify(workflow.inputs)}?`)) return;
+  await requirePracticePublisher();
   await dispatchMain(workflow);
   console.log('Wait for the workflow to succeed before continuing.');
 }
@@ -94,6 +96,7 @@ async function prepare(version: string, options: { force: boolean; remote?: stri
   if (!options.force && !await confirm(`${push}Build all desktop apps from ${branch}, create the draft and upload its assets?`)) {
     return;
   }
+  await requirePracticePublisher();
   if (await getRelease(version)) {
     throw new Error(`Release v${version} already exists. Use the individual build and upload commands for an existing draft.`);
   }

@@ -23,6 +23,7 @@ permissions:
 jobs:
   detect-prerelease:
     if: >-
+      github.repository == 'kubernetes-sigs/headlamp' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.event == 'push' &&

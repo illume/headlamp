@@ -17,9 +17,10 @@ permissions:
 jobs:
   choco-update:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.repository == 'kubernetes-sigs/headlamp' &&
+      (github.event_name == 'workflow_dispatch' ||
       (!github.event.release.prerelease &&
-      startsWith(github.event.release.tag_name, 'v'))
+      startsWith(github.event.release.tag_name, 'v')))
     permissions:
       contents: write # for Git to git push
       pull-requests: write # for creating PRs

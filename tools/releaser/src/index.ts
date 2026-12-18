@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -29,6 +29,7 @@ import { getAppRuns } from './commands/get-app-runs.js';
 import { securityCheck } from './commands/security-check.js';
 import { verifyAssets } from './commands/verify-assets.js';
 import { registerReleaseWorkflows } from './commands/release-workflows.js';
+import { repository, selectRepository } from './utils/repository.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -42,6 +43,15 @@ const program = new Command();
 
 program.name('releaser')
   .description('Headlamp release management tool')
+  .option('--repo <owner/name>', 'Release repository (defaults to kubernetes-sigs/headlamp locally)',
+    (value: string, previous?: string) => {
+      if (previous !== undefined) throw new InvalidArgumentError('Specify --repo only once.');
+      return value;
+    })
+  .hook('preAction', (_, command) => {
+    selectRepository(program.opts().repo);
+    if (command.opts().output !== 'json') console.error(`Release repository: ${repository()}`);
+  })
   .version(version, '-v, --version', 'display version number');
 
 program.command('check')
@@ -69,7 +79,7 @@ program.command('tag')
 program.command('publish')
   .description('Push tag, assign to release draft, and publish the release')
   .argument('<release-version>', 'Version to publish (e.g., 0.30.0)')
-  .option('--remote <name>', 'Verified kubernetes-sigs/headlamp remote for the tag push', 'origin')
+  .option('--remote <name>', 'Verified remote for the selected release repository', 'origin')
   .option('--force', 'Skip confirmation prompt')
   .option('--allow-unsigned', 'Publish even if the release tag is not signed or GitHub can\'t verify its signature')
   .action(publishRelease);
