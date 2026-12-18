@@ -20,6 +20,7 @@ import timers from 'node:timers/promises';
 import { describe, it } from 'node:test';
 import {
   compareAsset,
+  dispatchWorkflow,
   evaluateReleaseTag,
   expectedReleaseName,
   getRelease,
@@ -259,6 +260,36 @@ describe('release publication fields', () => {
 });
 
 describe('workflow dispatch correlation', () => {
+  it('honors short server delays on release reads but never retries ambiguous dispatches', async t => {
+    const token = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = 'test';
+    t.after(() => {
+      if (token === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = token;
+    });
+    t.mock.method(console, 'warn', () => {});
+    t.mock.method(console, 'error', () => {});
+    const delay = t.mock.method(timers, 'setTimeout', async () => {});
+    const calls: string[] = [];
+    const responses = [
+      Response.json({}, { status: 429, headers: { 'Retry-After': '4' } }),
+      Response.json({ id: 42, tag_name: 'v1.2.3' }),
+      Response.json({}, { status: 403, headers: { 'Retry-After': '3600' } }),
+      Response.json({}, { status: 502 })
+    ];
+    t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+      calls.push(String(init.method));
+      return responses.shift();
+    });
+    assert.equal((await getRelease('1.2.3', '42'))?.id, 42);
+    await assert.rejects(getRelease('1.2.3', '42'), { status: 403 });
+    await assert.rejects(dispatchWorkflow({
+      name: 'Draft', workflowId: 'draft-release.yml', inputs: { releaseName: '1.2.3' }
+    }, 'main'), /may already have started/);
+    assert.deepEqual(delay.mock.calls.map(call => call.arguments[0]), [4000]);
+    assert.deepEqual(calls, ['GET', 'GET', 'GET', 'POST']);
+  });
+
   it('prints the accepted ID before retrying status GETs without replaying the POST', async t => {
     const token = process.env.GITHUB_TOKEN;
     process.env.GITHUB_TOKEN = 'test';

@@ -221,6 +221,44 @@ describe('release draft validation', () => {
       assert.equal(readFileSync(output, 'utf8'), 'latest=false\n');
     });
 
+    it('confirms an ambiguous publication only by reading back the exact released assets and Latest', async t => {
+      const token = process.env.GITHUB_TOKEN;
+      process.env.GITHUB_TOKEN = 'test';
+      t.after(() => {
+        if (token === undefined) delete process.env.GITHUB_TOKEN;
+        else process.env.GITHUB_TOKEN = token;
+      });
+      t.mock.method(console, 'warn', () => {});
+      t.mock.method(console, 'error', () => {});
+      const draft = {
+        id: 42, name: '1.2.3', tag_name: 'v1.2.3', prerelease: false, draft: true,
+        created_at: '', published_at: null,
+        assets: [{id: 7, name: 'app.dmg', digest: 'sha256:abc', size: 1, state: 'uploaded',
+          content_type: '', browser_download_url: ''}]
+      };
+      let outcome = 'confirmed';
+      let writes = 0;
+      t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith('/releases')) return Response.json([draft]);
+        if (path.endsWith('/latest')) return Response.json({ id: outcome === 'not latest' ? 41 : 42 });
+        assert.ok(path.endsWith('/releases/42'));
+        if (init.method === 'PATCH') {
+          writes++;
+          return Response.json({ message: 'lost response' }, { status: 502 });
+        }
+        if (!writes || outcome === 'still draft') return Response.json(draft);
+        return Response.json({ ...draft, draft: false, assets: outcome === 'changed' ? [] : draft.assets });
+      });
+      for (outcome of ['confirmed', 'still draft', 'changed', 'not latest']) {
+        writes = 0;
+        const publish = publishDraftRelease(draft, draft.name);
+        if (outcome === 'confirmed') assert.equal(await publish, true);
+        else await assert.rejects(publish, /lost response/);
+        assert.equal(writes, 1);
+      }
+    });
+
     it('queues an overlapping maintenance publication until the newer release is visible', async t => {
       const workflow = readFileSync(new URL('../../../../.github/workflows/publish-release.yml', import.meta.url), 'utf8');
       const group = workflow.match(/^    concurrency:\n      group: (.+)$/m)?.[1] ?? '';

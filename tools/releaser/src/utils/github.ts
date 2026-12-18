@@ -69,6 +69,38 @@ export interface GitHubRelease {
   assets: ReleaseAsset[];
 }
 
+function transientFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const status = 'status' in error ? error.status : undefined;
+  return error.name === 'TimeoutError' || status === 408 || status === 429 ||
+    (typeof status === 'number' && status >= 500 && status < 600);
+}
+
+/** Bound the wait, but never retry sooner than the server's rate-limit instructions. */
+function retryDelay(error: unknown, attempt: number, runLookup: boolean): number | undefined {
+  if (attempt >= 3 || !(error instanceof Error)) return;
+  const status = 'status' in error ? error.status : undefined;
+  const response = 'response' in error ? error.response : undefined;
+  const headers = response && typeof response === 'object' && 'headers' in response ? response.headers : undefined;
+  let delay = 1000 * 2 ** attempt;
+  let limited = false;
+  if (headers && typeof headers === 'object') {
+    if ('retry-after' in headers) {
+      const value = String(headers['retry-after']);
+      const wait = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+      delay = Math.max(delay, wait);
+      limited = true;
+    }
+    if ('x-ratelimit-remaining' in headers && headers['x-ratelimit-remaining'] === '0' &&
+        'x-ratelimit-reset' in headers) {
+      delay = Math.max(delay, Number(headers['x-ratelimit-reset']) * 1000 - Date.now() + 1000);
+      limited = true;
+    }
+  }
+  if (!transientFailure(error) && !(status === 404 && runLookup) && !(status === 403 && limited)) return;
+  if (Number.isFinite(delay) && delay <= 60000) return delay;
+}
+
 export function getOctokit(): Octokit {
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
@@ -77,9 +109,26 @@ export function getOctokit(): Octokit {
     process.exit(1);
   }
 
-  return new Octokit({
-    auth: token
+  const octokit = new Octokit({ auth: token });
+  octokit.hook.wrap('request', async (request, options) => {
+    // A dispatch or publication can take effect even if the response is lost.
+    if (options.method !== 'GET') return request(options);
+    const runLookup = options.url.includes('/actions/runs/');
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await request({
+          ...options,
+          request: { ...options.request, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
+        });
+      } catch (error) {
+        const delay = retryDelay(error, attempt, runLookup);
+        if (delay === undefined) throw error;
+        console.warn(chalk.yellow(`Retrying GitHub GET ${options.url} in ${delay}ms.`));
+        await timers.setTimeout(delay);
+      }
+    }
   });
+  return octokit;
 }
 
 /**
@@ -291,25 +340,38 @@ export async function publishDraftRelease(release: GitHubRelease, version: strin
     repo: REPO,
     release_id: release.id
   });
-  const unchanged = release.assets.every(asset => {
-    const latest = current.assets.find(other => other.id === asset.id);
-    return latest && releaseAssetIsReady(latest) &&
-      latest.name === asset.name && latest.digest === asset.digest;
-  });
-  if (!current.draft || current.tag_name !== release.tag_name ||
-      current.assets.length !== release.assets.length || !unchanged) {
+  const assetsMatch = (candidate: GitHubRelease) =>
+    candidate.assets.length === release.assets.length && release.assets.every(asset => {
+      const latest = candidate.assets.find(other => other.id === asset.id);
+      return latest && releaseAssetIsReady(latest) &&
+        latest.name === asset.name && latest.digest === asset.digest;
+    });
+  if (!current.draft || current.tag_name !== release.tag_name || !assetsMatch(current)) {
     throw new Error('The draft or its assets changed during verification. Recheck the release.');
   }
   const releases = semver.prerelease(version) ? [] : await octokit.paginate(octokit.repos.listReleases, {
     owner: OWNER, repo: REPO, per_page: 100
   });
   const fields = releasePublicationFields(version, releases);
-  await octokit.repos.updateRelease({
-    owner: OWNER,
-    repo: REPO,
-    release_id: release.id,
-    ...fields
-  });
+  try {
+    await octokit.repos.updateRelease({
+      owner: OWNER, repo: REPO, release_id: release.id, ...fields,
+      request: { signal: AbortSignal.timeout(30000) }
+    });
+  } catch (error) {
+    if (!transientFailure(error)) throw error;
+    // Reconcile the write under the publication lock. Never issue a second PATCH.
+    const published = await getRelease(version, String(release.id));
+    if (!published || published.draft || published.name !== fields.name ||
+        published.prerelease !== fields.prerelease || !assetsMatch(published)) {
+      throw error;
+    }
+    if (fields.make_latest === 'true') {
+      const { data: latest } = await octokit.repos.getLatestRelease({ owner: OWNER, repo: REPO });
+      if (latest.id !== release.id) throw error;
+    }
+    console.warn(`Publication response lost. Confirmed v${version} on GitHub without resubmitting.`);
+  }
   return fields.make_latest === 'true';
 }
 
@@ -1075,28 +1137,15 @@ export interface ReleaseWorkflowRun {
   url: string;
 }
 
-/** Retry only status reads. A successful dispatch can precede visibility of its run. */
+/** Include the accepted run URL if all status reads fail. */
 async function readWorkflowRun(octokit: Octokit, runId: number) {
   const url = `https://github.com/${OWNER}/${REPO}/actions/runs/${runId}`;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const { data } = await octokit.actions.getWorkflowRun({
-        owner: OWNER, repo: REPO, run_id: runId,
-        request: { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }
-      });
-      return data;
-    } catch (error) {
-      const status = error instanceof Error && 'status' in error ? error.status : undefined;
-      const transient = status === 404 || status === 408 || status === 429 ||
-        (typeof status === 'number' && status >= 500 && status < 600) ||
-        (error instanceof Error && error.name === 'TimeoutError');
-      if (!transient || attempt >= 3) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Cannot read ${url}: ${message}. The run may still be active. Check Actions before retrying.`);
-      }
-      console.warn(chalk.yellow(`Retrying status read for ${url} (${status ?? 'timeout'}).`));
-      await timers.setTimeout(1000 * 2 ** attempt);
-    }
+  try {
+    const { data } = await octokit.actions.getWorkflowRun({ owner: OWNER, repo: REPO, run_id: runId });
+    return data;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cannot read ${url}: ${message}. The run may still be active. Check Actions before retrying.`);
   }
 }
 
@@ -1161,15 +1210,22 @@ export function releaseWorkflowConfigs(
 
 /** Return the exact run created by GitHub, never a guess based on recent runs. */
 export async function dispatchWorkflow(workflow: ReleaseWorkflowConfig, ref: string): Promise<number> {
-  const response = await getOctokit().request('POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
-    owner: OWNER,
-    repo: REPO,
-    workflow_id: workflow.workflowId,
-    ref,
-    inputs: workflow.inputs,
-    return_run_details: true
-  });
-  const details: unknown = response.data;
+  let details: unknown;
+  try {
+    const response = await getOctokit().request('POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
+      owner: OWNER,
+      repo: REPO,
+      workflow_id: workflow.workflowId,
+      ref,
+      inputs: workflow.inputs,
+      return_run_details: true,
+      request: { signal: AbortSignal.timeout(30000) }
+    });
+    details = response.data;
+  } catch (error) {
+    if (!transientFailure(error)) throw error;
+    throw new Error(`${workflow.name} may already have started: ${String(error)}. Check Actions before retrying.`);
+  }
   if (!details || typeof details !== 'object' || !('workflow_run_id' in details) ||
       typeof details.workflow_run_id !== 'number' || !Number.isSafeInteger(details.workflow_run_id) ||
       details.workflow_run_id <= 0) {

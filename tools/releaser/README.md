@@ -205,7 +205,10 @@ repository. Leave the branch at the commit you intend to tag.
 The desktop workflows run on that branch; draft creation and upload run
 from `main`. `--force` skips the confirmation, not the success checks.
 The command polls every 30 seconds and waits up to six hours per stage.
-It retries transient status reads up to three times, never the dispatch.
+The releaser retries transient GitHub reads up to three times with
+exponential backoff. It respects rate-limit delays of up to one minute
+and stops rather than retrying sooner if GitHub requires a longer wait.
+Workflow dispatches are never automatically resubmitted.
 If monitoring stops, check the printed run URLs before starting another build.
 It never creates a tag or publishes a release.
 
@@ -269,6 +272,12 @@ before deciding whether the release should become GitHub's latest.
 Stopping the CLI does not cancel a queued publication. Inspect the printed
 Actions URL before retrying. If only a distribution workflow dispatch fails,
 the app is already published; retry that distribution workflow separately.
+
+If the response to a write is lost, the uploader and publisher read back
+the pinned release instead of replaying the write. Uploads must match the
+expected size and SHA-256. Publication must match the verified assets,
+release status and intended Latest promotion. If the result cannot be
+confirmed, inspect the release and Actions run before retrying manually.
 
 Push the tag to the remote, associate it with the GitHub release draft, and publish the release. You will be prompted for confirmation unless `--force` is used. The release tag must exist locally and be signed (see `releaser tag`). After pushing the tag, it stops without publishing if GitHub reports the tag as missing, unsigned, or with an invalid signature (for example one made with an expired key), unless `--allow-unsigned` is passed; it only warns if GitHub can't attribute the signature to your account, for example because your signing key is not registered on your GitHub account, or couldn't check it right now.
 

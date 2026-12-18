@@ -15,6 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -105,3 +106,96 @@ test('a forced repair refuses a retagged release before deleting any assets', as
   ];
   await assert.rejects(import('./push-release-assets.js?repair'), /expected v0\.47\.0-rc\.1/);
 });
+
+for (const outcome of [
+  'complete',
+  'wrong digest',
+  'partial',
+  'missing',
+  'retained',
+  'published',
+  'rate limited',
+]) {
+  test(`lost asset response: ${outcome} readback never replays the write`, async t => {
+    const argv = process.argv;
+    const token = process.env.GITHUB_TOKEN;
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-readback-'));
+    t.after(() => {
+      process.argv = argv;
+      if (token === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = token;
+      fs.rmSync(temp, { recursive: true, force: true });
+    });
+    const name = 'app.exe';
+    const file = path.join(temp, name);
+    fs.writeFileSync(file, 'build');
+    const calls = [];
+    const assets = [{ id: 7, name }];
+    t.mock.method(globalThis, 'fetch', async (url, { method, body }) => {
+      const { pathname } = new URL(url);
+      if (method === 'GET' && pathname.endsWith('/headlamp')) return Response.json({});
+      calls.push(method);
+      if (method === 'GET') {
+        assert.ok(pathname.endsWith('/releases/42'));
+        const draft = outcome !== 'published' || calls.length === 1;
+        return Response.json({ id: 42, name: '1.2.3', draft, tag_name: 'v1.2.3', assets });
+      }
+      if (method === 'DELETE') {
+        assert.ok(pathname.endsWith('/assets/7'));
+        if (outcome === 'rate limited') {
+          return Response.json(
+            { message: 'secondary rate limit' },
+            {
+              status: 429,
+              headers: { 'retry-after': '1' },
+            }
+          );
+        }
+        if (outcome !== 'retained') assets.pop();
+        return Response.json({ message: 'lost deletion response' }, { status: 503 });
+      }
+      assert.equal(method, 'POST');
+      if (outcome !== 'missing') {
+        assets.push({
+          name,
+          id: 8,
+          state: outcome === 'partial' ? 'starter' : 'uploaded',
+          size: body.length,
+          digest:
+            'sha256:' +
+            createHash('sha256')
+              .update(outcome === 'wrong digest' ? 'other' : body)
+              .digest('hex'),
+        });
+      }
+      return Response.json({ message: 'lost upload response' }, { status: 502 });
+    });
+    process.env.GITHUB_TOKEN = 'test';
+    process.argv = [
+      process.execPath,
+      'push-release-assets.js',
+      '--release-id',
+      '42',
+      '--skip-checksums',
+      '1.2.3',
+      file,
+    ];
+    const attempt = import(`./push-release-assets.js?readback=${encodeURIComponent(outcome)}`);
+    if (outcome === 'rate limited') {
+      await assert.rejects(attempt, /secondary rate limit/);
+      assert.deepEqual(calls, ['GET', 'DELETE']);
+      return;
+    }
+    if (outcome === 'retained' || outcome === 'published') {
+      await assert.rejects(
+        attempt,
+        outcome === 'published' ? /status changed/ : /lost deletion response/
+      );
+      assert.deepEqual(calls, ['GET', 'DELETE', 'GET']);
+      return;
+    }
+    if (outcome === 'complete') await attempt;
+    else await assert.rejects(attempt, /Could not confirm upload/);
+    assert.deepEqual(calls, ['GET', 'DELETE', 'GET', 'POST', 'GET']);
+  });
+}
