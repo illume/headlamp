@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       containerTags:
-        description: 'Container tags (separated by a comma)'
+        description: 'Container tags (comma-separated; latest and other release versions are reserved)'
         type: string
 
 permissions:
@@ -21,9 +21,12 @@ env:
   IMAGE_NAME: headlamp-k8s/headlamp
 jobs:
   push_to_registry:
-    name: Test building container image
+    name: Build and sign versioned image
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     permissions:
+      contents: read
       packages: write # needed for publishing the container image
       id-token: write # needed for cosign keyless signing via GitHub OIDC
     steps:
@@ -70,14 +73,7 @@ jobs:
           exit 1
         fi
 
-        if [ -z "$CONTAINER_TAGS" ]; then
-          # Prerelease tags publish only their version; stable tags also advance latest.
-          if [ "$is_stable" = true ]; then
-            CONTAINER_TAGS="$BUILD_TAG,latest"
-          else
-            CONTAINER_TAGS="$BUILD_TAG"
-          fi
-        fi
+        CONTAINER_TAGS=${CONTAINER_TAGS:-$BUILD_TAG}
 
         if [ "$is_stable" = false ] && [ "$CONTAINER_TAGS" != "$BUILD_TAG" ]; then
           echo "::error::Prerelease build ${BUILD_TAG} may publish only its canonical tag."
@@ -91,7 +87,12 @@ jobs:
             echo "::error::Invalid container tag: $tag"
             exit 1
           fi
-          TAGS+="${TAGS:+,}${REGISTRY}/${IMAGE_NAME}:${BASH_REMATCH[1]}"
+          alias=${BASH_REMATCH[1]}
+          if [[ "$alias" == latest || ( "$alias" != "$BUILD_TAG" && ( "$alias" =~ $stable_tag || "$alias" =~ $prerelease_tag ) ) ]]; then
+            echo "::error::Container tag $alias is reserved for its own release."
+            exit 1
+          fi
+          TAGS+="${TAGS:+,}${REGISTRY}/${IMAGE_NAME}:${alias}"
         done
 
         echo "BUILD_TAG=$BUILD_TAG" >> "$GITHUB_ENV"
@@ -104,6 +105,10 @@ jobs:
       run: |
         git fetch --tags --force origin
         git checkout --detach "refs/tags/$BUILD_TAG"
+        if [[ "$GITHUB_EVENT_NAME" == push && "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+          echo "::error::The release tag moved after the push."
+          exit 1
+        fi
         echo "HEADLAMP_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
     - name: Log in to the Container registry
       uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -140,3 +145,38 @@ jobs:
         DIGEST: ${{ steps.build.outputs.digest }}
       run: |
         cosign sign --yes "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${DIGEST}"
+
+  promote_latest:
+    needs: push_to_registry
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: headlamp-container-latest
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Recheck newest stable tag
+        id: stable
+        env:
+          TRIGGERED_TAG: ${{ github.ref_name }}
+        run: |
+          git fetch --force --prune origin '+refs/tags/*:refs/tags/*'
+          if [[ "$(git rev-parse --verify "refs/tags/${TRIGGERED_TAG}^{commit}")" != "$GITHUB_SHA" ]]; then
+            echo "::error::The release tag no longer points to the built commit."
+            exit 1
+          fi
+          bash .github/scripts/select-stable-tag.sh
+      - name: Log in to the Container registry
+        if: steps.stable.outputs.tag != ''
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_IMAGES }}
+      - name: Promote the signed digest
+        if: steps.stable.outputs.tag != ''
+        env:
+          DIGEST: ${{ needs.push_to_registry.outputs.digest }}
+        run: |
+          image="${REGISTRY}/${IMAGE_NAME}"
+          docker buildx imagetools create --tag "$image:latest" "$image@$DIGEST"

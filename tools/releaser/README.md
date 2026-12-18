@@ -7,7 +7,7 @@ A CLI tool for managing Headlamp releases. It automates version bumping, tagging
 - **Node.js** >= 20.11.1
 - **npm** >= 10.0.0
 - **Git** (with push access to the repository)
-- **Cosign v3** on `PATH` for `releaser publish` (see [Verifying Releases](../../docs/installation/verify-releases.md))
+- **Cosign v3** on `PATH` for `releaser publish` and checking published releases (see [Verifying Releases](../../docs/installation/verify-releases.md))
 - **GitHub Personal Access Token** with `repo`, `workflow`, and `read:packages` scopes, set as the `GITHUB_TOKEN` environment variable
 
 ## Setup
@@ -116,6 +116,9 @@ prerelease publishes its versioned container image and release assets. The
 stable-only Homebrew, winget, Chocolatey, Flatpak, Helm chart, Docker extension,
 and Minikube updates. A prerelease does not advance the container's `latest`
 tag or overwrite another versioned image, even on manual dispatch.
+Stable builds also push the versioned image first. A separate queued job
+advances `latest` to the signed digest only for the newest stable tag.
+Manual aliases cannot target `latest` or another release version.
 MSI installers are not uploaded for prereleases because Windows Installer
 uses a numeric-only `ProductVersion` and cannot represent their ordering;
 Windows NSIS installers remain available. The final stable release uses the
@@ -141,8 +144,9 @@ releaser check <release-version>
 releaser check 0.42.0
 ```
 
-For published prereleases, this also checks the exact `v<version>` container
-tag. For stable releases it checks the other distribution channels as well.
+For published releases, this verifies the image at `v<version>` with Cosign
+against the tag's workflow identity and commit. Wait for the container build
+to finish first. For stable releases it checks other distribution channels as well.
 
 ### `start` — Start a new release
 

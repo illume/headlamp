@@ -98,13 +98,46 @@ class ContainerTagTests(unittest.TestCase):
                 for alias in ("v0.46.0", "latest", f"{tag}, v0.47.0"):
                     self.select_tags(tag, alias, success=False)
 
-    def test_only_stable_pushes_advance_latest_by_default(self):
-        """A manual build defaults to one tag; a stable tag push also publishes latest."""
+    def test_builds_cannot_write_latest_or_another_releases_tag(self):
         image = "ghcr.io/headlamp-k8s/headlamp"
-        self.assertEqual(self.select_tags("v0.47.0"), f"{image}:v0.47.0,{image}:latest")
+        self.assertEqual(self.select_tags("v0.47.0"), f"{image}:v0.47.0")
         self.assertEqual(self.select_tags("v0.47.0", ""), f"{image}:v0.47.0")
+        self.assertEqual(self.select_tags("v0.47.0", "test"), f"{image}:test")
+        for alias in ("latest", "v0.47.0-rc.1", "v0.46.0", "test, latest", "test, v0.47.0-beta.1"):
+            self.select_tags("v0.47.0", alias, success=False)
         for tag in ("vtest", "v0.47.0rc1", "v0.47.0-rc.01"):
             self.select_tags(tag, success=False)
+
+    def test_late_build_refreshes_tags_before_promoting_latest(self):
+        workflow = (Path(__file__).parents[1] / "workflows/container-publish.yml").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / ".github/scripts"
+            scripts.mkdir(parents=True)
+            shutil.copy(Path(__file__).with_name("select-stable-tag.sh"), scripts)
+
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args
+                ], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            git("commit", "--no-gpg-sign", "--allow-empty", "-qm", "fixture")
+            git("init", "--bare", "-q", "remote.git")
+            git("remote", "add", "origin", str(root / "remote.git"))
+            for tag in ("v0.46.1", "v0.47.0", "v0.48.0-alpha.1"):
+                git("push", "-q", "origin", f"HEAD:refs/tags/{tag}")
+            for tag, expected in (("v0.47.0", "tag=v0.47.0"), ("v0.46.1", "")):
+                if tag == "v0.46.1":
+                    git("tag", "-d", "v0.47.0")
+                output = root / "output"
+                output.write_text("")
+                subprocess.run(step_command("Recheck newest stable tag", workflow),
+                               cwd=root, check=True, capture_output=True, env={
+                                   **os.environ, "GITHUB_OUTPUT": str(output), "GITHUB_EVENT_NAME": "push",
+                                   "TRIGGERED_TAG": tag, "GITHUB_SHA": git("rev-parse", "HEAD"),
+                               })
+                self.assertEqual(output.read_text().strip(), expected)
 
 
 class ReleaseChannelTests(unittest.TestCase):

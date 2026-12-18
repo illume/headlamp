@@ -117,7 +117,7 @@ export async function checkRelease(releaseVersion: string): Promise<void> {
       } else {
         console.error(
           chalk.red(
-            `\nPrerelease v${version} is published, but its container image is not available.`
+            `\nPrerelease v${version} is published, but its container image could not be verified.`
           )
         );
         process.exit(1);
@@ -126,6 +126,10 @@ export async function checkRelease(releaseVersion: string): Promise<void> {
     } else {
       // For published stable releases, also check extended assets.
       const extendedAssetsStatus = await checkExtendedAssets(version);
+      if (!extendedAssetsStatus.containerImage.available) {
+        console.error(chalk.red(`Container image v${version} could not be verified.`));
+        process.exit(1);
+      }
 
       console.log(chalk.green(`\nRelease v${version} is published and complete!`));
 

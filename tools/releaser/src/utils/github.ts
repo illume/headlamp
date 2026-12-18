@@ -15,6 +15,7 @@
  */
 
 import { Octokit } from '@octokit/rest';
+import childProcess from 'node:child_process';
 import chalk from 'chalk';
 import * as semver from 'semver';
 
@@ -22,7 +23,6 @@ const OWNER = 'kubernetes-sigs';
 const REPO = 'headlamp';
 
 // Constants
-const MAX_PAGES_TO_CHECK = 5;
 const REQUEST_TIMEOUT_MS = 10000;
 
 /**
@@ -43,14 +43,6 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}): Promise
     clearTimeout(timeoutId);
     throw error;
   }
-}
-
-/** Checks a package version for the canonical v-prefixed release tag. */
-export function packageHasContainerTag(
-  pkg: { metadata?: { container?: { tags?: string[] } } },
-  version: string
-): boolean {
-  return Boolean(pkg.metadata?.container?.tags?.includes(`v${version}`));
 }
 
 // Interfaces for GitHub API responses
@@ -477,98 +469,20 @@ export function evaluateReleaseTag(
   };
 }
 
-/**
- * Look for the exact `v<version>` image tag in GHCR. A bare version, the
- * `latest` alias or a package name containing the version does not count.
- * Return false if the registry cannot confirm the tag.
- */
+/** Verify the image currently at the canonical tag against the exact release commit. */
 export async function checkContainerImage(version: string): Promise<boolean> {
-  const octokit = getOctokit();
-
-  try {
-    // Alternative approach: try to fetch package info and look for version in metadata
-    try {
-      const { data: packageInfo } = await octokit.rest.packages.getPackageForOrganization({
-        package_type: 'container',
-        package_name: 'headlamp',
-        org: 'headlamp-k8s'
-      });
-
-      // If we can get package info, try to list all versions with pagination
-      let page = 1;
-      const perPage = 100;
-      let foundVersion = false;
-
-      while (page <= MAX_PAGES_TO_CHECK && !foundVersion) { // Limit to MAX_PAGES_TO_CHECK pages to avoid infinite loops
-        try {
-          const { data: versions } = await octokit.rest.packages.getAllPackageVersionsForPackageOwnedByOrg({
-            package_type: 'container',
-            package_name: 'headlamp',
-            org: 'headlamp-k8s',
-            page: page,
-            per_page: perPage,
-            state: 'active'
-          });
-
-          console.log(chalk.blue(`   Checking page ${page}: found ${versions.length} package versions`));
-
-          for (const pkg of versions) {
-            const tags = pkg.metadata?.container?.tags || [];
-            if (packageHasContainerTag(pkg, version)) {
-              console.log(chalk.blue(`   Found matching package with tags: ${tags.join(', ')}`));
-              return true;
-            }
-          }
-
-          if (versions.length < perPage) {
-            // Last page
-            break;
-          }
-          page++;
-        } catch (pageError: any) {
-          console.log(chalk.yellow(`   Note: Error fetching page ${page}: ${pageError?.message || pageError}`));
-          break;
-        }
-      }
-    } catch (packageError: any) {
-      console.log(chalk.yellow(`   Note: Unable to fetch package info: ${packageError?.message || packageError}`));
-    }
-
-    // Final fallback: try a different API endpoint to get specific version
-    try {
-      // Try to list all versions without pagination limits
-      const { data: allVersions } = await octokit.rest.packages.getAllPackageVersionsForPackageOwnedByOrg({
-        package_type: 'container',
-        package_name: 'headlamp',
-        org: 'headlamp-k8s',
-        per_page: 100
-      });
-
-      console.log(chalk.blue(`   Total package versions found: ${allVersions.length}`));
-
-      // Look more thoroughly through all versions
-      for (const pkg of allVersions) {
-        const tags = pkg.metadata?.container?.tags || [];
-        const name = pkg.name || '';
-
-        if (packageHasContainerTag(pkg, version)) {
-          console.log(chalk.blue(`   Found package: name="${name}", tags=[${tags.join(', ')}]`));
-          return true;
-        }
-      }
-    } catch (fallbackError: any) {
-      console.log(chalk.yellow(`   Note: Fallback search failed: ${fallbackError?.message || fallbackError}`));
-    }
-
-    // Manual check suggestion
-    console.log(chalk.yellow(`   Note: Container package v${version} not found via API - check manually at:`));
-    console.log(chalk.yellow(`   https://github.com/orgs/headlamp-k8s/packages/container/headlamp`));
-
-    return false;
-  } catch (error: any) {
-    console.log(chalk.yellow(`   Note: Unable to verify container image: ${error?.message || error}`));
-    return false;
-  }
+  const tag = `v${version}`;
+  const { data: commit } = await getOctokit().repos.getCommit({
+    owner: OWNER, repo: REPO, ref: `refs/tags/${tag}`
+  });
+  const result = childProcess.spawnSync('cosign', [
+    'verify', `ghcr.io/headlamp-k8s/headlamp:${tag}`,
+    '--certificate-identity', `https://github.com/${OWNER}/${REPO}/.github/workflows/container-publish.yml@refs/tags/${tag}`,
+    '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
+    '--certificate-github-workflow-sha', commit.sha
+  ], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 60000 });
+  if (result.error) throw result.error;
+  return result.status === 0;
 }
 
 /**

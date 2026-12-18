@@ -15,6 +15,7 @@
  */
 
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
 import { describe, it } from 'node:test';
 import {
   compareAsset,
@@ -24,7 +25,7 @@ import {
   checkArtifactsForRelease,
   triggerBuildWorkflows,
   optionalReleaseAssetNames,
-  packageHasContainerTag,
+  checkContainerImage,
   releaseWorkflowConfigs,
   releaseAssetIsReady,
   releasePublicationFields,
@@ -146,22 +147,28 @@ describe('prerelease assets', () => {
 });
 
 describe('container image tags', () => {
-  it('requires the canonical v-prefixed version tag', () => {
+  it('requires a signature for the canonical tag and its commit, not just a registry alias', async t => {
     const version = '0.47.0-rc.1';
-    assert.equal(
-      packageHasContainerTag(
-        { metadata: { container: { tags: [`v${version}`] } } },
-        version
-      ),
-      true
-    );
-    assert.equal(
-      packageHasContainerTag(
-        { metadata: { container: { tags: [version, 'latest'] } } },
-        version
-      ),
-      false
-    );
+    const token = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = 'test';
+    t.after(() => {
+      if (token === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = token;
+    });
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      assert.ok(decodeURIComponent(url).endsWith(`/commits/refs/tags/v${version}`));
+      return Response.json({ sha: 'release-commit' });
+    });
+    let signedCommit = 'older-build';
+    t.mock.method(childProcess, 'spawnSync', (cmd: string, args: string[]) => {
+      assert.equal(cmd, 'cosign');
+      assert.deepEqual(args.slice(0, 2), ['verify', `ghcr.io/headlamp-k8s/headlamp:v${version}`]);
+      assert.ok(args[args.indexOf('--certificate-identity') + 1].endsWith(`/container-publish.yml@refs/tags/v${version}`));
+      return { status: args[args.indexOf('--certificate-github-workflow-sha') + 1] === signedCommit ? 0 : 1 };
+    });
+    assert.equal(await checkContainerImage(version), false);
+    signedCommit = 'release-commit';
+    assert.equal(await checkContainerImage(version), true);
   });
 });
 

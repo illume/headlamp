@@ -10,7 +10,9 @@ permissions:
   contents: read
 
 # Serialize selection and publication so overlapping builds cannot race on latest.
-concurrency: docker-extension-release
+concurrency:
+  group: docker-extension-release
+  queue: max
 
 env:
   REGISTRY: docker.io
