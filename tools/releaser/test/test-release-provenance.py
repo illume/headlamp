@@ -610,7 +610,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
     def test_distribution_workflows_gate_all_entry_jobs_on_upstream(self):
         workflows = ["container-publish", "docker-extension-release", "helm-chart-release",
                      "pr-to-update-chart", "pr-to-update-choco", "push-chocolatey-pkg",
-                     "trigger-flatpak-update"]
+                     "trigger-flatpak-update", "trigger-website-build"]
         jobs = json.loads(subprocess.check_output([
             "ruby", "-ryaml", "-rjson", "-e",
             'puts JSON.generate(ARGV.map { |file| YAML.safe_load_file(file).fetch("jobs") })',
