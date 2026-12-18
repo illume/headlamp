@@ -16,13 +16,18 @@
 
 import assert from 'node:assert/strict';
 import childProcess from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, TestContext } from 'node:test';
 import {
-  evaluateReleaseTag, getTagVerification, GitHubRelease, publishDraftRelease, TagVerification
+  evaluateReleaseTag, getTagVerification, GitHubRelease, publishDraftRelease,
+  requiredReleaseAssetNames, TagVerification
 } from '../utils/github.js';
 import { verifyReleaseIntegrity } from '../utils/provenance.js';
-import { releaseDraftError, shouldStopPublishing } from './publish.js';
+import {
+  publishQueuedDraft, releaseAssetFingerprint, releaseDraftError, shouldStopPublishing
+} from './publish.js';
 
 function stops(verification: TagVerification | null, allowUnsigned: boolean): boolean {
   return shouldStopPublishing(verification, evaluateReleaseTag('1.0.0', verification, false), allowUnsigned);
@@ -111,7 +116,7 @@ describe('release draft validation', () => {
       });
       const names = [
         'checksums.txt', 'checksums.txt.sigstore.json', `headlamp-${version}.intoto.jsonl`,
-        `Headlamp-${version}-mac-x64.dmg`, `Headlamp-${version}-mac-arm64.dmg`
+        ...requiredReleaseAssetNames(version).filter(name => !name.startsWith('checksums.') && !name.endsWith('.jsonl'))
       ];
       const release: GitHubRelease = {
         id: 9, name: `headlamp-${version}`, tag_name: `v${version}`, draft: true,
@@ -122,7 +127,7 @@ describe('release draft validation', () => {
         }))
       };
       const files = [
-        `${digest}  ${names[3]}\n${secondDigest}  ${names[4]}\n`,
+        names.slice(3).map((name, i) => `${i === 0 ? digest : secondDigest}  ${name}\n`).join(''),
         'signature', bundle(commit, [digest, secondDigest])
       ];
       const current = structuredClone(release);
@@ -136,6 +141,10 @@ describe('release draft validation', () => {
         if (endpoint.endsWith(`/git/ref/tags/v${version}`)) {
           return Response.json({ object: { sha: otherCommit, type: 'tag' } });
         }
+        if (endpoint.endsWith(`/git/tags/${otherCommit}`)) {
+          return Response.json({ verification: { verified: true, reason: 'valid' } });
+        }
+        if (endpoint.endsWith(`/commits/refs/tags/v${version}`)) return Response.json({ sha: commit });
         const asset = endpoint.match(/\/releases\/assets\/([012])$/);
         assert.ok(asset, `Unexpected request: ${endpoint}`);
         return new Response(files[Number(asset[1])], {
@@ -161,6 +170,95 @@ describe('release draft validation', () => {
       });
       return { release, files, current, updates, checks };
     }
+
+    it('rechecks the pinned uploads and signed tag after acquiring the workflow queues', async t => {
+      const version = '0.47.0-rc.1';
+      const original = { ...process.env };
+      const { release, current, updates, checks } = draftFixture(t, version);
+      const directory = mkdtempSync(join(tmpdir(), 'release-queue-'));
+      const output = join(directory, 'output');
+      const inputs = {
+        RELEASE_NAME: version, RELEASE_ID: String(release.id),
+        ASSET_FINGERPRINT: releaseAssetFingerprint(release), TAG_OBJECT: otherCommit,
+        GITHUB_OUTPUT: output, GITHUB_WORKFLOW_REF: '', ALLOW_UNSIGNED: 'false'
+      };
+      Object.assign(process.env, inputs);
+      t.after(() => {
+        for (const key of Object.keys(inputs)) {
+          if (original[key] === undefined) delete process.env[key];
+          else process.env[key] = original[key];
+        }
+        rmSync(directory, { recursive: true, force: true });
+      });
+      await assert.rejects(publishQueuedDraft(), /main release workflow/);
+      process.env.GITHUB_WORKFLOW_REF = 'kubernetes-sigs/headlamp/.github/workflows/publish-release.yml@refs/heads/main';
+      current.assets[1].id = 99;
+      await assert.rejects(publishQueuedDraft(), /changed while waiting/);
+      assert.equal(updates.length, 0);
+      current.assets[1].id = release.assets[1].id;
+      current.assets.reverse();
+      await publishQueuedDraft();
+      assert.deepEqual(checks, ['verify-blob', 'verify-blob-attestation']);
+      assert.equal(updates.length, 1);
+      assert.equal(readFileSync(output, 'utf8'), 'latest=false\n');
+    });
+
+    it('queues an overlapping maintenance publication until the newer release is visible', async t => {
+      const workflow = readFileSync(new URL('../../../../.github/workflows/publish-release.yml', import.meta.url), 'utf8');
+      const group = workflow.match(/^    concurrency:\n      group: (.+)$/m)?.[1] ?? '';
+      assert.ok(group, 'publication must run in a shared job queue');
+      const token = process.env.GITHUB_TOKEN;
+      process.env.GITHUB_TOKEN = 'test';
+      t.after(() => {
+        if (token === undefined) delete process.env.GITHUB_TOKEN;
+        else process.env.GITHUB_TOKEN = token;
+      });
+      const stable = (id: number, version: string) => ({
+        id, tag_name: `v${version}`, name: version, prerelease: false, draft: true,
+        assets: [], created_at: '', published_at: null
+      });
+      const drafts = [stable(1, '0.47.0'), stable(2, '0.46.1')];
+      const events: string[] = [];
+      let resume!: () => void;
+      const paused = new Promise<void>(resolve => { resume = resolve; });
+      let started!: () => void;
+      const publishing = new Promise<void>(resolve => { started = resolve; });
+      t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith('/releases')) {
+          events.push('list');
+          return Response.json(drafts);
+        }
+        const draft = drafts.find(item => path.endsWith(`/releases/${item.id}`));
+        assert.ok(draft);
+        if (init.method === 'PATCH') {
+          if (draft.id === 1) {
+            started();
+            await paused;
+          }
+          draft.draft = false;
+          events.push(`${draft.name}:${JSON.parse(String(init.body)).make_latest}`);
+        }
+        return Response.json(draft);
+      });
+
+      // Model Actions' per-group scheduling using the actual workflow's group key.
+      const queues = new Map<string, Promise<boolean>>();
+      function enqueue(draft: GitHubRelease) {
+        const version = draft.tag_name.slice(1);
+        const key = group.replace('${{ inputs.release_name }}', version);
+        const job = Promise.resolve(queues.get(key)).then(() => publishDraftRelease(draft, version));
+        queues.set(key, job);
+        return job;
+      }
+      const first = enqueue(drafts[0]);
+      await publishing;
+      const second = enqueue(drafts[1]);
+      await new Promise(resolve => setImmediate(resolve));
+      resume();
+      assert.deepEqual(await Promise.all([first, second]), [true, false]);
+      assert.deepEqual(events, ['list', '0.47.0:true', 'list', '0.46.1:false']);
+    });
 
     for (const channel of ['alpha', 'beta', 'rc']) {
       it(`verifies the ${channel} payloads and restores the protected name at publication`, async t => {

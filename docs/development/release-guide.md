@@ -202,8 +202,13 @@ happened with v0.44.0).
 
 Then publish with `releaser publish X.Y.Z`. Before pushing the tag, the tool
 uses Cosign v3 to verify the signed checksum manifest and signed build
-provenance against the tagged commit. It checks the remote tag and publishes
-the draft. Publishing in the GitHub UI bypasses these checks.
+provenance against the tagged commit. It checks the remote tag and queues
+**Publish Headlamp release** on `main`. This workflow excludes concurrent
+asset uploads for that version, repeats verification, and decides which
+stable release is latest while other publications wait. It dispatches the
+Chocolatey and Flatpak workflows explicitly for a new latest release.
+Wait for it to finish. If the CLI disconnects, inspect the Actions run
+before retrying. Publishing in the GitHub UI bypasses these safeguards.
 
 However you uploaded the assets, created the tag, or published the release, run
 `releaser check X.Y.Z` before publishing and again afterwards. It fails if the

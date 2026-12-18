@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: release-assets-${{ inputs.release_name }}
-      cancel-in-progress: false
+      queue: max
     permissions:
       actions: read # inspect source runs and download their artifacts
       contents: write # update the release

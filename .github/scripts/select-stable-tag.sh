@@ -2,7 +2,7 @@
 set -euo pipefail
 
 stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && ! "$TRIGGERED_TAG" =~ $stable_tag ]]; then
+if [[ ( "$GITHUB_EVENT_NAME" != workflow_dispatch || -n "$TRIGGERED_TAG" ) && ! "$TRIGGERED_TAG" =~ $stable_tag ]]; then
   echo "::error::${TRIGGERED_TAG} is not a strict stable Headlamp release tag."
   exit 1
 fi
@@ -11,7 +11,7 @@ fi
 tags=$(git tag --list --sort=-version:refname 'v*')
 while read -r tag; do
   [[ "$tag" =~ $stable_tag ]] || continue
-  if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$TRIGGERED_TAG" != "$tag" ]]; then
+  if [[ -n "$TRIGGERED_TAG" && "$TRIGGERED_TAG" != "$tag" ]]; then
     echo "Skipping ${TRIGGERED_TAG}; the newest stable tag is ${tag}."
     exit 0
   fi

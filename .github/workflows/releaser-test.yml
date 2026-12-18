@@ -24,6 +24,7 @@ on:
       - '.github/scripts/generate-release-issue-body.js'
       - '.github/workflows/helm-chart-release.yml'
       - '.github/workflows/push-release-assets.yml'
+      - '.github/workflows/publish-release.yml'
       - '.github/workflows/releaser-test.yml'
   push:
     branches:
@@ -50,6 +51,7 @@ on:
       - '.github/scripts/generate-release-issue-body.js'
       - '.github/workflows/helm-chart-release.yml'
       - '.github/workflows/push-release-assets.yml'
+      - '.github/workflows/publish-release.yml'
       - '.github/workflows/releaser-test.yml'
 
 permissions:

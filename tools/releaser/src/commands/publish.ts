@@ -16,15 +16,21 @@
 
 import chalk from 'chalk';
 import inquirer from 'inquirer';
+import { createHash } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import {
   getRelease,
   checkArtifactsForRelease,
+  dispatchWorkflow,
   expectedReleaseName,
+  getOctokit,
+  GitHubRelease,
   publishDraftRelease,
   getTagVerification,
   evaluateReleaseTag,
   ReleaseTagCheck,
   TagVerification,
+  waitForWorkflows,
 } from '../utils/github.js';
 import { isReleaseTagSigned, pushTag, releaseTagTarget } from '../utils/git.js';
 import { verifyReleaseIntegrity } from '../utils/provenance.js';
@@ -33,6 +39,13 @@ import { sanitizeVersion, isValidVersion, isPrereleaseVersion } from '../utils/v
 interface PublishOptions {
   force?: boolean;
   allowUnsigned?: boolean;
+}
+
+/** Pin the verified uploads across the delay between local confirmation and the queued job. */
+export function releaseAssetFingerprint(release: GitHubRelease): string {
+  const assets = [...release.assets].sort((a, b) => a.id - b.id)
+    .map(({ id, name, digest, size, state }) => [id, name, digest, size, state]);
+  return createHash('sha256').update(JSON.stringify(assets)).digest('hex');
 }
 
 /**
@@ -140,8 +153,21 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
       process.exit(1);
     }
 
-    console.log(chalk.blue('Publishing the release...'));
-    await publishDraftRelease(releaseDraft, version);
+    const name = 'Publish Headlamp release';
+    const runId = await dispatchWorkflow({
+      name,
+      workflowId: 'publish-release.yml',
+      inputs: {
+        release_name: version,
+        release_id: String(releaseDraft.id),
+        tag_object: tag.object,
+        asset_fingerprint: releaseAssetFingerprint(releaseDraft),
+        allow_unsigned: String(Boolean(options.allowUnsigned))
+      }
+    }, 'main');
+    const url = `https://github.com/kubernetes-sigs/headlamp/actions/runs/${runId}`;
+    console.log(chalk.blue(`Publication queued: ${url}. Closing this CLI will not cancel it.`));
+    await waitForWorkflows([{ name, runId, url }]);
 
     console.log(chalk.green(`\nRelease v${version} has been successfully published!`));
   } catch (error) {
@@ -149,6 +175,37 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
     console.error(error);
     process.exit(1);
   }
+}
+
+/**
+ * Finalize only in the main-branch workflow holding both Actions queues.
+ * Do not trust dispatch inputs as proof of the tag, signature or payloads.
+ */
+export async function publishQueuedDraft(): Promise<void> {
+  const {
+    GITHUB_WORKFLOW_REF, GITHUB_OUTPUT, RELEASE_NAME: version, RELEASE_ID: id,
+    TAG_OBJECT: object, ASSET_FINGERPRINT: fingerprint, ALLOW_UNSIGNED
+  } = process.env;
+  if (GITHUB_WORKFLOW_REF !== 'kubernetes-sigs/headlamp/.github/workflows/publish-release.yml@refs/heads/main' ||
+      !GITHUB_OUTPUT || !version || !isValidVersion(version) || !id || !object || !fingerprint) {
+    throw new Error('Expected a pinned publication request from the main release workflow.');
+  }
+
+  const release = await getRelease(version, id);
+  if (!release || releaseAssetFingerprint(release) !== fingerprint) {
+    throw new Error(`Release v${version} or its verified assets changed while waiting for publication.`);
+  }
+  const error = releaseDraftError(version, release, await checkArtifactsForRelease(release));
+  if (error) throw new Error(error);
+  const { data: commit } = await getOctokit().repos.getCommit({
+    owner: 'kubernetes-sigs', repo: 'headlamp', ref: `refs/tags/v${version}`
+  });
+  await verifyReleaseIntegrity(release, commit.sha);
+  if (!(await checkPushedTag(version, object, ALLOW_UNSIGNED === 'true'))) {
+    throw new Error(`Remote tag v${version} failed verification.`);
+  }
+  const latest = await publishDraftRelease(release, version);
+  appendFileSync(GITHUB_OUTPUT, `latest=${latest}\n`);
 }
 
 /**

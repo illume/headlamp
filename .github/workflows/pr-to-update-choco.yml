@@ -6,6 +6,10 @@ on:
     types:
       - published
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Expected latest app tag (optional)'
+        required: false
 
 permissions:
   contents: read
@@ -50,7 +54,7 @@ jobs:
       - name: Get headlamp latest tag
         id: stable
         env:
-          TRIGGERED_TAG: ${{ github.event.release.tag_name }}
+          TRIGGERED_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           REQUIRE_PUBLISHED: 'true'
           GH_TOKEN: ${{ github.token }}
         run: |

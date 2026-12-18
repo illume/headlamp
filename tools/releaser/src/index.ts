@@ -23,7 +23,7 @@ import { fileURLToPath } from 'url';
 import { checkRelease } from './commands/check.js';
 import { startRelease } from './commands/start.js';
 import { tagRelease } from './commands/tag.js';
-import { publishRelease } from './commands/publish.js';
+import { publishQueuedDraft, publishRelease } from './commands/publish.js';
 import { buildArtifacts } from './commands/build.js';
 import { getAppRuns } from './commands/get-app-runs.js';
 import { securityCheck } from './commands/security-check.js';
@@ -76,6 +76,9 @@ program.command('publish')
 // CI command with subcommands
 const ci = program.command('ci')
   .description('CI-related commands');
+
+ci.command('publish-draft', { hidden: true })
+  .action(publishQueuedDraft);
 
 ci.command('verify-assets')
   .description('Check that files are attached to a release and match the local copies')

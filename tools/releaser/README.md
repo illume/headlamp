@@ -248,6 +248,17 @@ provenance for the commit the local tag points to. `--force` and
 rebuild and upload all platforms together. Once the tag exists, repairs must
 use that tagged commit, even if the release branch has moved or been deleted.
 
+After confirming and pushing the tag, the CLI starts **Publish Headlamp
+release** on `main` and waits for the run. This workflow must be installed
+on `main` before using the command. It shares the upload queue for that
+version and serializes publication across versions. Inside the queue it
+rechecks the draft ID, verified asset metadata, signed contents and tag
+before deciding whether the release should become GitHub's latest.
+
+Stopping the CLI does not cancel a queued publication. Inspect the printed
+Actions URL before retrying. If only a Chocolatey or Flatpak dispatch fails,
+the app is already published; retry that distribution workflow separately.
+
 Push the tag to the remote, associate it with the GitHub release draft, and publish the release. You will be prompted for confirmation unless `--force` is used. The release tag must exist locally and be signed (see `releaser tag`). After pushing the tag, it stops without publishing if GitHub reports the tag as missing, unsigned, or with an invalid signature (for example one made with an expired key), unless `--allow-unsigned` is passed; it only warns if GitHub can't attribute the signature to your account, for example because your signing key is not registered on your GitHub account, or couldn't check it right now.
 
 ```bash

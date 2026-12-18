@@ -221,14 +221,16 @@ class ReleaseChannelTests(unittest.TestCase):
             gh.write_text('#!/bin/sh\necho "$LATEST"\n')
             gh.chmod(0o755)
             for workflow in ("pr-to-update-choco", "trigger-flatpak-update"):
-                for tag, latest, expected in (
-                    ("v0.46.1", "v0.47.0", ""),
-                    ("v0.47.0", "v0.46.1", ""),
-                    ("v0.47.0", "v0.47.0", "tag=v0.47.0"),
+                for event, tag, latest, expected in (
+                    ("release", "v0.46.1", "v0.47.0", ""),
+                    ("release", "v0.47.0", "v0.46.1", ""),
+                    ("release", "v0.47.0", "v0.47.0", "tag=v0.47.0"),
+                    ("workflow_dispatch", "v0.46.1", "v0.47.0", ""),
+                    ("workflow_dispatch", "v0.47.0", "v0.47.0", "tag=v0.47.0"),
                 ):
-                    with self.subTest(workflow=workflow, tag=tag, latest=latest):
+                    with self.subTest(workflow=workflow, event=event, tag=tag, latest=latest):
                         self.assertEqual(self.run_step(
-                            workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME="release",
+                            workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME=event,
                             TRIGGERED_TAG=tag, tags=["v0.46.1", "v0.47.0"], LATEST=latest,
                             REQUIRE_PUBLISHED="true", GITHUB_REPOSITORY="kubernetes-sigs/headlamp",
                             PATH=tools + os.pathsep + os.environ["PATH"],
@@ -373,13 +375,37 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
-    def test_publish_is_serialized_by_release(self):
-        publish = WORKFLOW.split("  publish:\n", 1)[1].split("    steps:\n", 1)[0]
-        self.assertIn(
-            "    concurrency:\n"
-            "      group: release-assets-${{ inputs.release_name }}\n"
-            "      cancel-in-progress: false\n", publish,
-        )
+    def test_uploads_and_publication_share_the_same_release_queue(self):
+        workflows = Path(__file__).parents[1] / "workflows"
+        queues = json.loads(subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e",
+            'upload, publish = ARGV.map { |file| YAML.safe_load_file(file) }; '
+            'puts JSON.generate([upload.dig("jobs", "publish", "concurrency"), '
+            'publish["concurrency"], publish.dig("jobs", "publish", "concurrency")])',
+            str(workflows / "push-release-assets.yml"), str(workflows / "publish-release.yml")
+        ], text=True))
+        upload, release, publication = queues
+        self.assertEqual(upload, {"group": "release-assets-${{ inputs.release_name }}", "queue": "max"})
+        self.assertEqual(release, upload)
+        self.assertEqual(publication["queue"], "max")
+        self.assertNotIn("${{", publication["group"])
+
+    def test_stable_dispatches_pin_the_promoted_release(self):
+        workflow = (Path(__file__).parents[1] / "workflows/publish-release.yml").read_text()
+        self.write_tool("gh", """
+            import sys
+            print(" ".join(sys.argv[1:]))
+        """)
+        calls = subprocess.check_output(
+            step_command("Dispatch stable distribution updates", workflow),
+            cwd=self.root, text=True, env={
+                **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                "RELEASE_TAG": "v1.2.3",
+            })
+        self.assertEqual(calls.splitlines(), [
+            f"workflow run {name}.yml --ref main -f release_tag=v1.2.3"
+            for name in ("pr-to-update-choco", "trigger-flatpak-update")
+        ])
 
     def test_annotated_tag_takes_precedence_over_moved_or_deleted_branch(self):
         """Repairs must follow the peeled tag commit even after the release branch changes."""

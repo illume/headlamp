@@ -275,12 +275,10 @@ export function releasePublicationFields(
  * Refuse to publish if the draft tag or verified assets changed. Set the
  * display name, tag, prerelease flag and latest policy in the same request
  * that publishes the draft, so a concurrent rename cannot expose an RC.
+ * Called inside the publication queue. Return whether to update stable channels.
  */
-export async function publishDraftRelease(release: GitHubRelease, version: string): Promise<void> {
+export async function publishDraftRelease(release: GitHubRelease, version: string): Promise<boolean> {
   const octokit = getOctokit();
-  const releases = semver.prerelease(version) ? [] : await octokit.paginate(octokit.repos.listReleases, {
-    owner: OWNER, repo: REPO, per_page: 100
-  });
   const { data: current }: { data: GitHubRelease } = await octokit.repos.getRelease({
     owner: OWNER,
     repo: REPO,
@@ -295,12 +293,17 @@ export async function publishDraftRelease(release: GitHubRelease, version: strin
       current.assets.length !== release.assets.length || !unchanged) {
     throw new Error('The draft or its assets changed during verification. Recheck the release.');
   }
+  const releases = semver.prerelease(version) ? [] : await octokit.paginate(octokit.repos.listReleases, {
+    owner: OWNER, repo: REPO, per_page: 100
+  });
+  const fields = releasePublicationFields(version, releases);
   await octokit.repos.updateRelease({
     owner: OWNER,
     repo: REPO,
     release_id: release.id,
-    ...releasePublicationFields(version, releases)
+    ...fields
   });
+  return fields.make_latest === 'true';
 }
 
 /** The result of comparing a local file with the copy attached to a release. */
