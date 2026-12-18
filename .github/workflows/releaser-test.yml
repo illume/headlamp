@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/releaser/**'
       - '.github/workflows/container-publish.yml'
+      - '.github/workflows/draft-release.yml'
       - '.github/workflows/docker-extension-release.yml'
       - '.github/workflows/pr-to-update-chart.yml'
       - '.github/workflows/pr-to-update-choco.yml'
@@ -28,6 +29,7 @@ on:
     paths:
       - 'tools/releaser/**'
       - '.github/workflows/container-publish.yml'
+      - '.github/workflows/draft-release.yml'
       - '.github/workflows/docker-extension-release.yml'
       - '.github/workflows/pr-to-update-chart.yml'
       - '.github/workflows/pr-to-update-choco.yml'

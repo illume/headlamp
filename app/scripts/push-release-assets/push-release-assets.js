@@ -60,12 +60,19 @@ const args = yargs(hideBin(process.argv))
   })
   .help().argv;
 
+/**
+ * Search all release pages for the plain version or its legacy-client-safe
+ * prerelease name. The workflow supplies the version without a leading `v`.
+ * @param {string} releaseName
+ * @returns The matching release, or null when neither name exists.
+ */
 async function getRelease(releaseName) {
-  const releases = await client.request('GET /repos/{owner}/{repo}/releases', {
+  const releases = await client.paginate(client.rest.repos.listReleases, {
     owner,
     repo,
+    per_page: 100,
   });
-  return releases.data.find(r => r.name === releaseName) || null;
+  return releases.find(r => r.name === releaseName || r.name === `headlamp-${releaseName}`) || null;
 }
 
 async function getChecksums(release) {

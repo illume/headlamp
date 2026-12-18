@@ -116,6 +116,20 @@ class ReleaseChannelTests(unittest.TestCase):
                 self.assertIn("::error::", result.stdout)
             return output.read_text().strip()
 
+    def test_draft_display_names(self):
+        """Only valid prereleases receive the prefix recognized by older desktop clients."""
+        for suffix in ("", "-alpha.1", "-beta.1", "-rc.0", "-rc.1"):
+            version = "0.47.0" + suffix
+            expected = "headlamp-" + version if suffix else version
+            with self.subTest(version=version):
+                self.assertEqual(self.run_step(
+                    "draft-release", "Select release display name", RELEASE_NAME=version
+                ), f"name={expected}")
+        for version in ("v0.47.0", "0.47.0rc1", "0.47.0-rc.01", "0.47.0-01", "0.47.0+build"):
+            with self.subTest(version=version):
+                self.run_step("draft-release", "Select release display name",
+                              success=False, RELEASE_NAME=version)
+
     def test_stable_distribution_tag_guards(self):
         """Reject prereleases and malformed tags even if the event classifies them as stable."""
         for workflow, step, event in (

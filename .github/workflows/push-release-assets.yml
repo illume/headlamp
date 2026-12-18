@@ -135,7 +135,7 @@ jobs:
         run: |
           mkdir -p ./temp-checksums
           release_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.name == env.RELEASE_NAME) | .id' | head -n 1)
+            --jq '.[] | select(.name == env.RELEASE_NAME or .name == "headlamp-" + env.RELEASE_NAME) | .id' | head -n 1)
           if [ -z "$release_id" ]; then
             echo "Release ${RELEASE_NAME} not found"
             exit 1
@@ -288,7 +288,7 @@ jobs:
           mkdir -p ./temp-checksums
 
           release_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.name == env.RELEASE_NAME) | .id' | head -n 1)
+            --jq '.[] | select(.name == env.RELEASE_NAME or .name == "headlamp-" + env.RELEASE_NAME) | .id' | head -n 1)
           if [ -z "$release_id" ]; then
             echo "Release ${RELEASE_NAME} not found"
             exit 1

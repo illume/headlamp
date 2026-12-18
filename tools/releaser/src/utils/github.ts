@@ -79,11 +79,17 @@ export function getOctokit(): Octokit {
   });
 }
 
+/**
+ * Search all GitHub release pages for `v<version>`, preferring an exact tag
+ * over a display-name match. Also recognize `headlamp-` prerelease drafts
+ * that have not been tagged yet. Return null when no release matches.
+ */
 export async function getRelease(version: string): Promise<GitHubRelease | null> {
   const octokit = getOctokit();
-  const { data: releases } = await octokit.repos.listReleases({
+  const releases = await octokit.paginate(octokit.repos.listReleases, {
     owner: OWNER,
-    repo: REPO
+    repo: REPO,
+    per_page: 100
   });
 
   // First try to find by tag name (v{version})
@@ -92,7 +98,13 @@ export async function getRelease(version: string): Promise<GitHubRelease | null>
 
   // If not found by tag, try to find by name
   if (!release) {
-    release = releases.find(rel => rel.name === version);
+    release = releases.find(
+      rel =>
+        rel.name === version ||
+        (rel.name === `headlamp-${version}` &&
+          rel.draft &&
+          (!rel.tag_name || rel.tag_name === `v${version}`))
+    );
   }
 
   return release || null;
