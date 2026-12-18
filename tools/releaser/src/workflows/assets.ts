@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import timers from 'node:timers/promises';
 import { checkUploadedManifest, parseChecksums, verifyBuildProvenance } from '../utils/provenance.js';
 import { isPrereleaseVersion } from '../utils/version.js';
+import { checkNotarization } from './checks.js';
 import { env, output, read, releaseVersion, run, step } from './common.js';
 
 interface BuildRun {
@@ -96,9 +97,7 @@ function validateRuns(): void {
         '--jq',
         '.jobs[] | select(.conclusion == "success") | .name'
       ).split('\n');
-      if (!['x86', 'arm64'].every(arch => jobs.includes(`verify-notarization (${arch})`))) {
-        throw new Error(`Mac run ${id} did not pass both notarization checks.`);
-      }
+      checkNotarization(id, jobs);
     }
   }
   if (!commit) throw new Error('No build source was validated.');

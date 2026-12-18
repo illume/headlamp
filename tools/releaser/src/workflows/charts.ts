@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import * as semver from 'semver';
 import { imageVerificationArgs } from '../utils/github.js';
 import { isPrereleaseVersion, isValidVersion } from '../utils/version.js';
+import { checkChartLayers } from './checks.js';
 import { env, output, read, run, step } from './common.js';
 
 interface Chart {
@@ -172,14 +173,7 @@ function alreadyPushed(ref: string, archive: string): boolean {
     throw new Error(`Could not inspect ${ref}: ${result.stderr}`);
   }
   const { layers }: { layers: { mediaType: string; digest: string }[] } = JSON.parse(result.stdout);
-  for (const [media, file] of [
-    ['application/vnd.cncf.helm.chart.content.v1.tar+gzip', archive],
-    ['application/vnd.cncf.helm.chart.provenance.v1.prov', `${archive}.prov`]
-  ]) {
-    if (!layers.some(layer => layer.mediaType === media && layer.digest === `sha256:${digest(file)}`)) {
-      throw new Error(`Refusing to overwrite ${ref}: ${file} differs from the published release.`);
-    }
-  }
+  checkChartLayers(ref, layers, digest(archive), digest(`${archive}.prov`));
   return true;
 }
 

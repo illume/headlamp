@@ -3,6 +3,7 @@
 
 import { expectedReleaseName, imageVerificationArgs } from '../utils/github.js';
 import { isPrereleaseVersion, isValidVersion } from '../utils/version.js';
+import { windowsInstallerHash } from './checks.js';
 import { env, output, read, releaseVersion, run, step } from './common.js';
 
 function releaseTag(tag: string): boolean {
@@ -119,18 +120,14 @@ function checkDraft(): void {
   if (ids) throw new Error(`A release for ${env('RELEASE_TAG')} already exists. Refusing to overwrite its notes.`);
 }
 
-/** Select exactly one Windows x64 payload, not a similarly named installer. */
+/** Supply the selected installer hash to the Chocolatey package update. */
 function chocolateyChecksum(): void {
   const version = env('TAG').slice(1);
-  const name = `Headlamp-${version}-win-x64.exe`;
   const checksums = read('curl', '-fsSL',
     `https://github.com/kubernetes-sigs/headlamp/releases/download/v${version}/checksums.txt`);
-  const matches = checksums.split(/\r?\n/).filter(line => line.slice(64) === `  ${name}`);
-  if (matches.length !== 1 || !/^[a-f0-9]{64}  /.test(matches[0])) {
-    throw new Error(`Expected one valid checksum for ${name}.`);
-  }
+  const hash = windowsInstallerHash(version, checksums);
   output('LATEST_HEADLAMP_TAG', version, 'GITHUB_ENV');
-  output('WIN_FILE_HASH', matches[0].slice(0, 64), 'GITHUB_ENV');
+  output('WIN_FILE_HASH', hash, 'GITHUB_ENV');
 }
 
 /** Dispatches from the publication workflow run as a bot, not an assignable maintainer. */
