@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the release workflow's pre-upload checks.
-
-Run with Python 3, Bash 4+, Git, Node.js, Ruby, jq, and sha256sum on PATH:
-    npm --prefix tools/releaser ci && npm --prefix tools/releaser run build
-    python3 .github/scripts/test-release-provenance.py
-"""
+"""Run the release workflows in temporary workspaces with `npm run test:integration`."""
 
 import base64
 import hashlib
@@ -20,7 +15,9 @@ import textwrap
 import unittest
 
 
-WORKFLOW = (Path(__file__).parents[1] / "workflows/push-release-assets.yml").read_text()
+ROOT = Path(__file__).resolve().parents[3]
+WORKFLOWS = ROOT / ".github/workflows"
+WORKFLOW = (WORKFLOWS / "push-release-assets.yml").read_text()
 
 
 def step_command(name, workflow=WORKFLOW, indent=6):
@@ -33,8 +30,9 @@ def step_command(name, workflow=WORKFLOW, indent=6):
     )
     script = textwrap.dedent("\n".join(lines))
     # Run the same compiled steps in the test's temporary Git and artifact directories.
-    dist = Path(__file__).resolve().parents[2] / "tools/releaser/dist"
-    script = script.replace("node tools/releaser/dist/", f"node {shlex.quote(str(dist))}/")
+    dist = ROOT / "tools/releaser/dist"
+    for path in ("tools/releaser/dist/", "./tools/releaser/dist/"):
+        script = script.replace(f"node {path}", f"node {shlex.quote(str(dist))}/")
     bash = shutil.which("bash")
     if f"{prefix}  shell: bash\n" in header:
         return [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script]
@@ -73,7 +71,7 @@ class ContainerTagTests(unittest.TestCase):
 
     def select_tags(self, tag, aliases=None, success=True):
         """Run the actual tag-selection step for a push or a manual build."""
-        workflow = (Path(__file__).parents[1] / "workflows/container-publish.yml").read_text()
+        workflow = (WORKFLOWS / "container-publish.yml").read_text()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "env"
             result = subprocess.run(
@@ -108,11 +106,41 @@ class ContainerTagTests(unittest.TestCase):
         self.assertEqual(self.select_tags("v0.47.0"), f"{image}:v0.47.0")
         self.assertEqual(self.select_tags("v0.47.0", ""), "")
         self.assertEqual(self.select_tags("v0.47.0", "test"), f"{image}:test")
-        for alias in ("latest", "v0.47.0", "v0.47.0-rc.1", "v0.46.0", "test, latest",
+        for alias in ("latest", "v0.47.0", "v0.47.0-rc.1", "v0.46.0", "test, latest", "bad tag",
                       "test, v0.47.0", "test, v0.47.0-beta.1"):
             self.select_tags("v0.47.0", alias, success=False)
         for tag in ("vtest", "v0.47.0rc1", "v0.47.0-rc.01"):
             self.select_tags(tag, success=False)
+
+    def test_checkout_pins_the_tag_and_rejects_a_different_push_commit(self):
+        workflow = (WORKFLOWS / "container-publish.yml").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                return subprocess.check_output([
+                    "git", "-c", "user.name=Fixture", "-c", "user.email=test@example.org", *args
+                ], cwd=directory, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            git("remote", "add", "origin", ".")
+            git("commit", "--no-gpg-sign", "-qm", "release", "--allow-empty")
+            git("tag", "--no-sign", "v1.2.3")
+            commit = git("rev-parse", "HEAD")
+            git("commit", "--no-gpg-sign", "-qm", "later", "--allow-empty")
+            output = Path(directory) / "env"
+            for sha in (git("rev-parse", "HEAD"), commit):
+                result = subprocess.run(
+                    step_command("checkout to build branch", workflow, indent=4),
+                    cwd=directory, text=True, capture_output=True, env={
+                        **os.environ, "GITHUB_ENV": str(output), "GITHUB_SHA": sha,
+                        "BUILD_TAG": "v1.2.3", "GITHUB_EVENT_NAME": "push",
+                    })
+                if sha != commit:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("release tag moved", result.stdout)
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(output.read_text().strip(), f"HEADLAMP_SOURCE_COMMIT={commit}")
 
 
 class ReleaseChannelTests(unittest.TestCase):
@@ -120,7 +148,7 @@ class ReleaseChannelTests(unittest.TestCase):
 
     def run_step(self, workflow, step, success=True, chart=None, tags=None, **inputs):
         """Return the GitHub outputs of one step in an isolated workspace."""
-        source = (Path(__file__).parents[1] / f"workflows/{workflow}.yml").read_text()
+        source = (WORKFLOWS / f"{workflow}.yml").read_text()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
             output.touch()
@@ -156,7 +184,7 @@ class ReleaseChannelTests(unittest.TestCase):
                 self.assertEqual(self.run_step(
                     "draft-release", "Select release display name", RELEASE_NAME=version
                 ), f"name={expected}")
-        for version in ("v0.47.0", "0.47.0rc1", "0.47.0-rc.01", "0.47.0-01", "0.47.0+build"):
+        for version in ("", "v0.47.0", "0.47.0rc1", "0.47.0-rc.01", "0.47.0-01", "0.47.0+build"):
             with self.subTest(version=version):
                 self.run_step("draft-release", "Select release display name",
                               success=False, RELEASE_NAME=version)
@@ -169,7 +197,7 @@ class ReleaseChannelTests(unittest.TestCase):
             ("pr-to-update-choco", "Get headlamp latest tag", "release"),
             ("trigger-flatpak-update", "Get headlamp latest tag", "release"),
         ):
-            for tag in ("v0.47.0-alpha.1", "v0.47.0-beta.1", "v0.47.0-rc.1", "v0.47.0rc1", "vtest"):
+            for tag in ("", "v0.47.0-alpha.1", "v0.47.0-beta.1", "v0.47.0-rc.1", "v0.47.0rc1", "vtest"):
                 with self.subTest(workflow=workflow, tag=tag):
                     self.run_step(workflow, step, success=False, GITHUB_EVENT_NAME=event,
                                   RELEASE_TAG=tag, TRIGGERED_TAG=tag)
@@ -180,7 +208,8 @@ class ReleaseChannelTests(unittest.TestCase):
             gh.write_text(textwrap.dedent("""\
                 #!/bin/sh
                 case "$*" in
-                  *releases/latest*) echo "$LATEST";;
+                  *releases/latest*)
+                    if [ -f verified ]; then echo "$AFTER_VERIFY"; else echo "$LATEST"; fi;;
                   *container-publish.yml/runs*branch=v0.47.0*head_sha=*status=success*) echo "$RUNS";;
                   *) exit 1;;
                 esac
@@ -189,21 +218,24 @@ class ReleaseChannelTests(unittest.TestCase):
             cosign = Path(tools) / "cosign"
             cosign.write_text(textwrap.dedent("""\
                 #!/usr/bin/env python3
-                import json, os, sys, subprocess
+                import json, os, pathlib, sys, subprocess
                 assert sys.argv[1:3] == ['verify', 'ghcr.io/headlamp-k8s/headlamp:v0.47.0']
                 sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
                 assert sys.argv[sys.argv.index('--certificate-github-workflow-sha') + 1] == sha
                 if os.environ['SIGNED'] == 'false': sys.exit(1)
-                print(json.dumps([{'critical':{'image':{'docker-manifest-digest':'sha256:'+'a'*64}}}]))
+                pathlib.Path('verified').touch()
+                print(json.dumps([{'critical':{'image':{'docker-manifest-digest':os.environ['DIGEST']}}}]))
             """))
             cosign.chmod(0o755)
             for workflow in ("pr-to-update-chart", "docker-extension-release"):
-                def select(event, latest, runs, signed=True):
+                def select(event, latest, runs, signed=True, after=None, image_digest=None):
                     return self.run_step(
                         workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME=event,
                         TRIGGERED_TAG="v0.47.0", tags=["v0.46.1", "v0.47.0", "v0.48.0"],
                         GITHUB_REPOSITORY="kubernetes-sigs/headlamp", LATEST=latest,
-                        RUNS=str(runs), SIGNED=str(signed).lower(), success=signed,
+                        RUNS=str(runs), SIGNED=str(signed).lower(), AFTER_VERIFY=after or latest,
+                        DIGEST=image_digest or "sha256:" + "a" * 64,
+                        success=signed and image_digest is None and runs != "invalid",
                         PATH=tools + os.pathsep + os.environ["PATH"],
                     )
                 ready = "digest=sha256:" + "a" * 64 + "\ntag=v0.47.0"
@@ -213,6 +245,9 @@ class ReleaseChannelTests(unittest.TestCase):
                     self.assertEqual(select("workflow_dispatch", "v0.47.0", 0), "")
                     self.assertEqual(select("workflow_run", "v0.47.0", 1), ready)
                     self.assertEqual(select("workflow_run", "v0.48.0", 1), "")
+                    self.assertEqual(select("workflow_run", "v0.47.0", 1, after="v0.48.0"), "")
+                    select("workflow_run", "v0.47.0", "invalid")
+                    select("workflow_run", "v0.47.0", 1, image_digest="sha256:short")
                     select("workflow_run", "v0.47.0", 1, signed=False)
 
     def test_package_updates_follow_published_latest_not_newer_unpublished_tags(self):
@@ -221,6 +256,9 @@ class ReleaseChannelTests(unittest.TestCase):
             gh.write_text('#!/bin/sh\necho "$LATEST"\n')
             gh.chmod(0o755)
             for workflow in ("pr-to-update-choco", "trigger-flatpak-update"):
+                self.run_step(workflow, "Get headlamp latest tag", success=False,
+                              GITHUB_EVENT_NAME="workflow_dispatch", TRIGGERED_TAG="",
+                              LATEST="v0.47.0-rc.1", PATH=tools + os.pathsep + os.environ["PATH"])
                 for event, tag, latest, expected in (
                     ("release", "v0.46.1", "v0.47.0", ""),
                     ("release", "v0.47.0", "v0.46.1", ""),
@@ -245,12 +283,21 @@ class ReleaseChannelTests(unittest.TestCase):
                     LATEST_HEADLAMP_TAG="v0.9.0", chart=f'version: "{chart}"\nappVersion: {app}\n',
                 )
 
+    def test_chart_update_rejects_invalid_targets_and_unrelated_prerelease_charts(self):
+        for tag in ("0.47.0", "v0.47.0-rc.1", "v0.48.0"):
+            with self.subTest(tag=tag):
+                self.run_step("pr-to-update-chart", "Update Headlamp version in charts",
+                              success=False, LATEST_HEADLAMP_TAG=tag,
+                              chart="version: 0.47.0-rc.1\nappVersion: 0.47.0-rc.1\n")
+
     def test_chart_waits_for_its_container_and_retries_on_completion(self):
         chart = 'version: 0.47.1\nappVersion: "0.47.0"\n'
         with tempfile.TemporaryDirectory() as tools:
             gh = Path(tools) / "gh"
             gh.write_text('#!/bin/sh\ncase "$*" in *branch=v0.47.0*) echo "$RUNS";; *) exit 1;; esac\n')
             gh.chmod(0o755)
+            self.run_step("helm-chart-release", "Check chart image build", success=False, chart=chart,
+                          PATH=tools + os.pathsep + os.environ["PATH"], RUNS="unknown", GITHUB_EVENT_NAME="push")
             for event, tag, runs, expected in (
                 ("push", "", "0", ""),
                 ("workflow_dispatch", "", "1", "ready=true"),
@@ -295,12 +342,20 @@ class ReleaseProvenanceTests(unittest.TestCase):
         (self.root / "flattened-artifacts/new.exe").write_bytes(b"new")
         self.write_bundles("provenance/new.intoto.jsonl", [bundle(b"new")])
         self.write_tool("gh", """
-            import json, pathlib, sys
+            import json, pathlib, shutil, sys
             root = pathlib.Path.cwd()
+            if sys.argv[1:3] == ["run", "download"]:
+                shutil.copytree(root / ("run-" + sys.argv[3]), sys.argv[sys.argv.index("--dir") + 1])
+                sys.exit(0)
             failure_path = root / "api-failure.json"
             failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
             endpoint = next(arg for arg in sys.argv if arg.startswith("repos/"))
-            if endpoint.endswith("/releases"):
+            if "/actions/runs/" in endpoint:
+                if "/jobs?" in endpoint:
+                    print((root / "successful-jobs").read_text())
+                else:
+                    print((root / (endpoint.split("/")[-1] + ".json")).read_text())
+            elif endpoint.endswith("/releases"):
                 print(json.dumps(failure.get("releases", [
                     {"id": 122, "name": "1.2.3", "tag_name": "v1.2.2"},
                     {"id": 123, "name": "1.2.3", "tag_name": "v1.2.3"},
@@ -315,11 +370,15 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 print("API request failed", file=sys.stderr)
                 sys.exit(1)
         """)
-        # Only external signature verification is stubbed; jq and hashing are real.
+        # Only external signing and verification are stubbed; hashing is real.
         self.write_tool("cosign", """
-            import json, pathlib, sys
+            import hashlib, json, pathlib, sys
             args = sys.argv
-            bundle = json.loads(pathlib.Path(args[args.index("--bundle") + 1]).read_text())
+            path = pathlib.Path(args[args.index("--bundle") + 1])
+            if args[1] == "sign-blob":
+                path.write_text(hashlib.sha256(pathlib.Path(args[-1]).read_bytes()).hexdigest())
+                sys.exit(0)
+            bundle = json.loads(path.read_text())
             required = {
                 "--type": "https://slsa.dev/provenance/v1",
                 "--certificate-identity-regexp": "^https://github\\\\.com/kubernetes-sigs/headlamp/\\\\.github/workflows/app-artifacts-(linux|mac|win)\\\\.yml@",
@@ -376,14 +435,85 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_builds_to_signed_draft_round_trip(self):
+        """Exercise the real uploader and verify-assets CLI, using only local GitHub fixtures."""
+        uploader = ROOT / "app/scripts/push-release-assets"
+        self.assertTrue((uploader / "node_modules/octokit").exists(), "Install uploader dependencies first")
+        (self.root / "app/scripts").mkdir(parents=True)
+        (self.root / "app/scripts/push-release-assets").symlink_to(uploader, target_is_directory=True)
+        (self.root / "flattened-artifacts/new.exe").unlink()
+        (self.root / "provenance/new.intoto.jsonl").unlink()
+        (self.root / "assets.json").write_text(json.dumps(self.assets))
+        self.write_tool("git", """
+            import sys
+            assert sys.argv[1] == "ls-remote"
+            if "refs/heads/hl-rc-1.2.3" in sys.argv:
+                print("source-a\\trefs/heads/hl-rc-1.2.3")
+        """)
+        payloads = {"mac": "app.dmg", "win": "app.exe", "linux": "app.tar.gz"}
+        for run_id, (platform, name) in enumerate(payloads.items(), 1):
+            (self.root / f"{run_id}.json").write_text(json.dumps({
+                "conclusion": "success", "event": "workflow_dispatch",
+                "path": f".github/workflows/app-artifacts-{platform}.yml",
+                "head_branch": "hl-rc-1.2.3", "head_sha": "source-a",
+            }))
+            folder = self.root / f"run-{run_id}/bundle"
+            folder.mkdir(parents=True)
+            (folder / name).write_bytes(platform.encode())
+            (folder / f"{name}.blockmap").write_bytes(b"not a release asset")
+            self.write_bundles(folder / f"{platform}.intoto.jsonl", [bundle(platform.encode())])
+
+        github_env = self.root / "env"
+        preload = Path(__file__).resolve().parent / "fixtures/release-api.mjs"
+        env = {
+            **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+            "GITHUB_ENV": str(github_env), "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+            "GITHUB_TOKEN": "test", "NODE_OPTIONS": f"--import={preload.as_uri()}",
+            "RELEASE_NAME": "1.2.3", "RUN_IDS": "1,2,3", "FORCE": "false",
+        }
+
+        def execute(step, success=True):
+            result = subprocess.run(step_command(step), cwd=self.root, env=env,
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode == 0, success, step + result.stdout + result.stderr)
+            if github_env.exists():
+                env.update(line.split("=", 1) for line in github_env.read_text().splitlines())
+            return result.stdout + result.stderr
+
+        jobs = self.root / "successful-jobs"
+        jobs.write_text("verify-notarization (x86)\n")
+        self.assertIn("notarization", execute("Validate source build runs", success=False))
+        self.assertFalse(github_env.exists())
+        jobs.write_text("verify-notarization (x86)\nverify-notarization (arm64)\n")
+        for step in (
+            "Validate source build runs", "Download artifacts from workflow runs",
+            "Prepare artifacts for upload", "Collect build provenance", "Verify build provenance",
+            "Upload assets to release", "Download checksums.txt",
+            "Sign checksums.txt with cosign (keyless)", "Upload signature and provenance to release",
+            "Verify signature and provenance were attached",
+        ):
+            execute(step)
+
+        changes = (self.root / "changes").read_text().splitlines()
+        self.assertEqual(changes[0], "delete checksums.txt.sigstore.json")
+        self.assertEqual(changes[-2:], ["upload headlamp-1.2.3.intoto.jsonl", "upload checksums.txt.sigstore.json"])
+        attached = {item["name"]: (self.root / "remote" / str(item["id"])).read_bytes()
+                    for item in json.loads((self.root / "assets.json").read_text())}
+        self.assertEqual(set(attached), set(payloads.values()) | {
+            "checksums.txt", "checksums.txt.sigstore.json", "headlamp-1.2.3.intoto.jsonl"
+        })
+        expected = sorted(f"{digest(data.encode())}  {name}" for data, name in payloads.items())
+        self.assertEqual(sorted(attached["checksums.txt"].decode().splitlines()), expected)
+        self.assertEqual(attached["checksums.txt.sigstore.json"].decode(), digest(attached["checksums.txt"]))
+        self.assertEqual(len(attached["headlamp-1.2.3.intoto.jsonl"].splitlines()), 3)
+
     def test_uploads_and_publication_share_the_same_release_queue(self):
-        workflows = Path(__file__).parents[1] / "workflows"
         queues = json.loads(subprocess.check_output([
             "ruby", "-ryaml", "-rjson", "-e",
             'upload, publish = ARGV.map { |file| YAML.safe_load_file(file) }; '
             'puts JSON.generate([upload.dig("jobs", "publish", "concurrency"), '
             'publish["concurrency"], publish.dig("jobs", "publish", "concurrency")])',
-            str(workflows / "push-release-assets.yml"), str(workflows / "publish-release.yml")
+            str(WORKFLOWS / "push-release-assets.yml"), str(WORKFLOWS / "publish-release.yml")
         ], text=True))
         upload, release, publication = queues
         self.assertEqual(upload, {"group": "release-assets-${{ inputs.release_name }}", "queue": "max"})
@@ -392,7 +522,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.assertNotIn("${{", publication["group"])
 
     def test_stable_dispatches_pin_the_promoted_release(self):
-        workflow = (Path(__file__).parents[1] / "workflows/publish-release.yml").read_text()
+        workflow = (WORKFLOWS / "publish-release.yml").read_text()
         self.write_tool("gh", """
             import sys
             print(" ".join(sys.argv[1:]))
@@ -409,8 +539,73 @@ class ReleaseProvenanceTests(unittest.TestCase):
                          "pr-to-update-chart")
         ])
 
+    def test_failed_dispatch_still_attempts_other_stable_channels(self):
+        self.write_tool("gh", """
+            import sys
+            print(sys.argv[3])
+            sys.exit(1 if sys.argv[3] == "trigger-flatpak-update.yml" else 0)
+        """)
+        workflow = (WORKFLOWS / "publish-release.yml").read_text()
+        result = subprocess.run(
+            step_command("Dispatch stable distribution updates", workflow),
+            cwd=self.root, text=True, capture_output=True, env={
+                **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                "RELEASE_TAG": "v1.2.3",
+            })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pr-to-update-chart.yml", result.stdout.splitlines())
+        self.assertIn("v1.2.3 was published. Retry these workflows separately: trigger-flatpak-update",
+                      result.stdout)
+
+    def test_existing_draft_is_not_overwritten(self):
+        workflow = (WORKFLOWS / "draft-release.yml").read_text()
+        self.write_tool("gh", """
+            import os, sys
+            assert '--paginate' in sys.argv
+            assert 'env.RELEASE_DISPLAY_NAME' in sys.argv[-1] and 'env.RELEASE_TAG' in sys.argv[-1]
+            print(os.environ['MATCH'])
+        """)
+        for match in ("", "123"):
+            result = subprocess.run(
+                step_command("Refuse to overwrite an existing release", workflow),
+                cwd=self.root, text=True, capture_output=True, env={
+                    **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                    "MATCH": match, "RELEASE_TAG": "v1.2.3", "RELEASE_DISPLAY_NAME": "1.2.3",
+                    "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+                })
+            self.assertEqual(result.returncode == 0, not match, result.stdout + result.stderr)
+            if match:
+                self.assertIn("Refusing to overwrite", result.stdout)
+
+    def test_chocolatey_receives_the_hash_of_the_published_installer(self):
+        workflow = (WORKFLOWS / "pr-to-update-choco.yml").read_text()
+        self.write_tool("curl", """
+            import sys
+            assert sys.argv[-1].endswith("/download/v1.2.3/checksums.txt")
+            print("a" * 64 + "  Headlamp-1.2.3-win-arm64.exe")
+            print("b" * 64 + "  Headlamp-1.2.3-win-x64.exe")
+        """)
+        output = self.root / "env"
+        subprocess.run(step_command("Download checksum / Set hash and checksum", workflow),
+                       cwd=self.root, check=True, capture_output=True, env={
+                           **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                           "TAG": "v1.2.3", "GITHUB_ENV": str(output),
+                       })
+        self.assertEqual(output.read_text().splitlines(), [
+            "LATEST_HEADLAMP_TAG=1.2.3", "WIN_FILE_HASH=" + "b" * 64
+        ])
+        output.unlink()
+        self.write_tool("curl", 'print("a" * 64 + "  Headlamp-1.2.3-win-arm64.exe")')
+        result = subprocess.run(step_command("Download checksum / Set hash and checksum", workflow),
+                                cwd=self.root, capture_output=True, env={
+                                    **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                                    "TAG": "v1.2.3", "GITHUB_ENV": str(output),
+                                })
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(output.exists())
+
     def test_chocolatey_pr_only_assigns_human_actors(self):
-        workflow = (Path(__file__).parents[1] / "workflows/pr-to-update-choco.yml").read_text()
+        workflow = (WORKFLOWS / "pr-to-update-choco.yml").read_text()
         self.write_tool("git", "pass")
         self.write_tool("gh", "import json, sys; print(json.dumps(sys.argv[1:]))")
         for actor in ("github-actions[bot]", "maintainer"):
@@ -478,6 +673,52 @@ class ReleaseProvenanceTests(unittest.TestCase):
         git("branch", "-m", "unrelated")
         validate(tested, force=True)
 
+    def test_rejected_build_metadata_never_exports_download_ids(self):
+        self.write_tool("git", 'print("source-a\\trefs/heads/hl-rc-1.2.3")')
+        build = {"event": "workflow_dispatch", "conclusion": "success", "head_sha": "source-a",
+                 "path": ".github/workflows/app-artifacts-linux.yml", "head_branch": "hl-rc-1.2.3"}
+        for ids, changes, error in (
+            ("1,2,3,4", {}, "numeric workflow run IDs"),
+            ("1,unknown", {}, "numeric workflow run IDs"),
+            ("1", {"event": "push"}, "successful workflow dispatch"),
+            ("1", {"conclusion": "failure"}, "successful workflow dispatch"),
+            ("1", {"path": ".github/workflows/app.yml"}, "Unexpected workflow"),
+            ("1", {"head_branch": "main"}, "same release ref"),
+            ("1", {"head_branch": "v1.2.3"}, "matching remote release ref"),
+            ("1,2", {"head_branch": "rc-1.2.3", "path": ".github/workflows/app-artifacts-win.yml"},
+             "same release ref"),
+        ):
+            with self.subTest(ids=ids, changes=changes):
+                (self.root / "1.json").write_text(json.dumps(build))
+                (self.root / f"{ids.split(',')[-1]}.json").write_text(json.dumps({**build, **changes}))
+                result = subprocess.run(step_command("Validate source build runs"), cwd=self.root,
+                                        capture_output=True, text=True, env={
+                                            **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                                            "GITHUB_ENV": str(self.root / "env"), "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+                                            "RELEASE_NAME": "1.2.3", "RUN_IDS": ids, "FORCE": "false",
+                                        })
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stdout)
+                self.assertFalse((self.root / "env").exists())
+
+    def test_prerelease_staging_excludes_msis_and_hidden_files_and_requires_a_payload(self):
+        folder = self.root / "artifacts/windows"
+        folder.mkdir(parents=True)
+        (self.root / "flattened-artifacts/new.exe").unlink()
+        (folder / "installer.MSI").touch()
+        (folder / ".metadata").touch()
+        (folder / ".hidden").mkdir()
+        (folder / ".hidden/extra.exe").touch()
+        for has_exe in (False, True):
+            if has_exe:
+                (folder / "installer.exe").touch()
+            result = subprocess.run(step_command("Prepare artifacts for upload"), cwd=self.root,
+                                    env={**os.environ, "RELEASE_NAME": "1.2.3-rc.1"},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, has_exe, result.stdout + result.stderr)
+            self.assertEqual([p.name for p in (self.root / "flattened-artifacts").iterdir()],
+                             ["installer.exe"] if has_exe else [])
+
     def test_duplicate_artifact_names_are_not_overwritten(self):
         for run in ("a", "b"):
             folder = self.root / "artifacts" / run
@@ -496,9 +737,13 @@ class ReleaseProvenanceTests(unittest.TestCase):
         self.add_asset("old.MSI", b"old")
         self.assertIn("Remove prerelease MSI", self.run_checks(False, "1.2.3-rc.1"))
 
-    def test_first_upload_ignores_release_metadata(self):
+    def test_first_upload_to_empty_draft(self):
+        self.assets.clear()
         self.run_checks()
         self.assertEqual((self.root / "env").read_text().strip(), "RELEASE_ID=123")
+
+    def test_first_upload_ignores_release_metadata(self):
+        self.run_checks()
 
     def test_missing_or_ambiguous_tag_stops_upload(self):
         for count in (0, 2):
@@ -597,9 +842,7 @@ class ChartVerificationTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "bin").mkdir()
-        self.workflow = (
-            Path(__file__).parents[1] / "workflows/helm-chart-release.yml"
-        ).read_text()
+        self.workflow = (WORKFLOWS / "helm-chart-release.yml").read_text()
         self.config = {
             "commit": "current",
             "package": "published-chart",
@@ -721,6 +964,135 @@ class ChartVerificationTests(unittest.TestCase):
         git("commit", "--no-gpg-sign", "--allow-empty", "-qm", "later")
         self.assertEqual(package("headlamp-helm-1.2.3"), ["pending=", "verify="])
         self.assertFalse(archive.exists())
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            package("")
+        self.assertIn(b"points to another commit", failure.exception.stdout)
+        self.assertFalse(archive.exists())
+
+    def test_chart_update_pushes_both_versions_and_opens_only_one_pr(self):
+        workflow = (WORKFLOWS / "pr-to-update-chart.yml").read_text()
+        chart = self.root / "charts/headlamp/Chart.yaml"
+        chart.parent.mkdir(parents=True)
+        chart.write_text("name: headlamp\nversion: 1.2.2\nappVersion: 1.2.2\n")
+        self.write_tool("make", """
+            import pathlib, sys
+            assert sys.argv[1:] == ["helm-update-template-version"]
+            pathlib.Path("charts/headlamp/generated").write_text("regenerated")
+        """)
+        self.write_tool("gh", """
+            import pathlib, sys
+            if sys.argv[1:3] == ["pr", "create"]:
+                assert "--base" in sys.argv and "main" in sys.argv
+                pathlib.Path("pr-created").write_text(sys.argv[sys.argv.index("--title") + 1])
+            else:
+                assert sys.argv[1:3] == ["pr", "list"]
+                if pathlib.Path("existing-pr").exists():
+                    print("42")
+        """)
+        def git(*args):
+            return subprocess.check_output([
+                "git", "-c", "user.name=Fixture", "-c", "user.email=test@example.org", *args
+            ], cwd=self.root, text=True).strip()
+
+        git("init", "-q", "-b", "main")
+        git("init", "-q", "--bare", "origin.git")
+        git("remote", "add", "origin", str(self.root / "origin.git"))
+        git("add", "charts")
+        git("commit", "--no-gpg-sign", "-qm", "initial")
+        (self.root / "existing-pr").touch()
+        for attempt in ("existing", "create", "up-to-date"):
+            result = subprocess.run(
+                step_command("Update Headlamp version in charts", workflow),
+                cwd=self.root, text=True, capture_output=True, env={
+                    **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                    "GITHUB_ACTOR": "fixture", "LATEST_HEADLAMP_TAG": "v1.2.3",
+                })
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            pr = self.root / "pr-created"
+            if attempt == "create":
+                self.assertIn("v1.2.3", pr.read_text())
+                pr.unlink()
+            else:
+                self.assertFalse(pr.exists())
+            if attempt == "existing":
+                (self.root / "existing-pr").unlink()
+        remote = "refs/heads/hl-ci-update_chart_headlamp_v1.2.3"
+        self.assertIn(remote, git("ls-remote", "origin", remote))
+        self.assertEqual(git("show", "HEAD:charts/headlamp/Chart.yaml"),
+                         "name: headlamp\nversion: 1.2.3\nappVersion: 1.2.3")
+        self.assertEqual(git("show", "HEAD:charts/headlamp/generated"), "regenerated")
+
+    def test_chart_tag_verification_precedes_upload_and_retry_skips_existing_tags(self):
+        chart = self.root / "charts/headlamp/Chart.yaml"
+        chart.parent.mkdir(parents=True)
+        chart.write_text("name: headlamp\nversion: 1.2.4\nappVersion: 1.2.3\n")
+        self.write_tool("git", """
+            import pathlib, sys
+            args = sys.argv[1:]
+            if args[0] == "rev-parse":
+                assert args[-1] == "refs/tags/v1.2.3^{commit}"
+                print("source")
+            elif args[:2] == ["tag", "--list"]:
+                if pathlib.Path("pushed").exists():
+                    print("headlamp-helm-1.2.4")
+            elif args[0] == "-c":
+                assert "user.signingkey=ABC123" in args
+                assert args[-5:-2] == ["tag", "-s", "headlamp-helm-1.2.4"]
+                pathlib.Path("signed").touch()
+            elif args[:2] == ["tag", "-v"]:
+                assert pathlib.Path("signed").exists()
+                pathlib.Path("verified-tag").touch()
+            else:
+                assert args == ["push", "origin", "refs/tags/headlamp-helm-1.2.4"]
+                assert pathlib.Path("verified-tag").exists()
+                pathlib.Path("pushed").touch(exist_ok=False)
+        """)
+        self.write_tool("gpg", """
+            import os, sys
+            if '--list-secret-keys' in sys.argv:
+                if os.environ["GPG_SIGNING_KEY_NAME"] == "fixture":
+                    print('fpr:::::::::ABC123:')
+            else:
+                assert '--import' in sys.argv
+        """)
+        self.write_tool("cosign", """
+            import sys
+            assert sys.argv[1:3] == ["verify", "ghcr.io/headlamp-k8s/headlamp:v1.2.3"]
+            assert sys.argv[sys.argv.index("--certificate-github-workflow-sha") + 1] == "source"
+        """)
+        self.write_tool("cr", """
+            import pathlib, sys
+            assert pathlib.Path("pushed").exists()
+            assert sys.argv[1] == "upload" and "--make-release-latest=false" in sys.argv
+            assert sys.argv[sys.argv.index("-c") + 1] == "current"
+            pathlib.Path("uploaded").touch()
+        """)
+        output = self.root / "output"
+        failure = subprocess.run(
+            step_command("Create signed chart tags", self.workflow), cwd=self.root,
+            capture_output=True, text=True, env={
+                **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                "PENDING": "charts/headlamp", "GITHUB_OUTPUT": str(output),
+                "CR_KEYRING": "fixture", "GPG_SIGNING_KEY_NAME": "missing",
+                "GNUPGHOME": str(self.root / "existing-home"),
+            })
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn("Failed to resolve GPG signing key", failure.stdout)
+        self.assertFalse((self.root / "pushed").exists())
+        output.unlink()
+        for step in ("Verify chart image revisions", "Create signed chart tags",
+                     "Publish new chart releases", "Create signed chart tags"):
+            result = subprocess.run(step_command(step, self.workflow), cwd=self.root,
+                                    capture_output=True, text=True, env={
+                                        **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                                        "PENDING": "charts/headlamp", "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+                                        "GITHUB_OUTPUT": str(output), "GITHUB_SHA": "current",
+                                        "CR_KEYRING": "fixture", "GPG_SIGNING_KEY_NAME": "fixture",
+                                    })
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.root / "uploaded").exists())
+        self.assertEqual(output.read_text().splitlines(), ["created_tags=headlamp-helm-1.2.4", "created_tags="])
 
     def test_retry_repairs_index_and_oci_independently_from_release_bytes(self):
         chart = self.root / "charts/headlamp/Chart.yaml"
@@ -767,6 +1139,7 @@ class ChartVerificationTests(unittest.TestCase):
             (sha, sha, ["verify"]),
             (sha, "error", None),
             (sha, "different", None),
+            ("different", sha, None),
         ):
             with self.subTest(index=index, oci=oci):
                 result = subprocess.run(
@@ -818,7 +1191,7 @@ class ChartVerificationTests(unittest.TestCase):
         self.assertFalse((self.root / "verified").exists())
 
     def test_release_checklist_requires_published_chart_verification(self):
-        generator = Path(__file__).with_name("generate-release-issue-body.js")
+        generator = ROOT / ".github/scripts/generate-release-issue-body.js"
         output = subprocess.check_output(
             ["node", str(generator), "issue", "1.2.3", "v1.2.2", "tester"], text=True
         )

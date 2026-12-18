@@ -366,6 +366,7 @@ Source code is in `src/` and is organized as follows:
 - `src/index.ts` — CLI entry point and command definitions
 - `src/commands/` — Individual command implementations (`check`, `start`, `tag`, `publish`, `build`, `get-app-runs`, `security-check`, `verify-assets`)
 - `src/utils/` — Shared utilities (`git`, `github`, `version`, `security`)
+- `src/workflows/` — Release workflow entry points and their TypeScript checks and tests
 
 To rebuild after making changes:
 
@@ -379,13 +380,25 @@ To run the unit tests (`src/**/*.test.ts`, using Node's built-in test runner):
 npm test
 ```
 
-`src/workflows/` contains the TypeScript entry points used by release
-workflows. The setup-releaser action compiles them with this same package.
-After `npm test`, run the integration tests from the repository root:
+`npm test` includes the workflow unit tests for macOS notarization, Windows
+installer selection and Helm OCI delivery. To rerun just these tests after
+building, run `node --test "dist/workflows/*.test.js"` from `tools/releaser`.
+
+### Workflow integration tests
+
+Run these from `tools/releaser` using Node.js 22 (as in CI), Python 3,
+Bash, Git and Ruby with `YAML.safe_load_file` support. Install both the
+releaser and the upload script's locked dependencies first:
 
 ```bash
-python3 .github/scripts/test-release-provenance.py
+npm ci
+npm --prefix ../../app/scripts/push-release-assets ci --ignore-scripts
+npm run test:integration
 ```
 
-These run the workflow steps in temporary directories with simulated
-GitHub and signing operations. They do not publish releases or images.
+The suite in `test/` runs the YAML steps against temporary workspaces,
+local Git remotes and simulated external services. The upload scenario
+passes fixture artifacts through staging, checksum generation, the uploader
+and `ci verify-assets` without publishing anything. Node measures the
+compiled workflow helpers separately from unit tests. CI requires at
+least 95% line and function coverage and 90% branch coverage in this suite.

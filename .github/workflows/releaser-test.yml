@@ -12,7 +12,6 @@ on:
       - '.github/workflows/pr-to-update-chart.yml'
       - '.github/workflows/pr-to-update-choco.yml'
       - '.github/workflows/trigger-flatpak-update.yml'
-      - '.github/scripts/test-release-provenance.py'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'
       - '.github/scripts/start-package-release*.js'
@@ -39,7 +38,6 @@ on:
       - '.github/workflows/pr-to-update-chart.yml'
       - '.github/workflows/pr-to-update-choco.yml'
       - '.github/workflows/trigger-flatpak-update.yml'
-      - '.github/scripts/test-release-provenance.py'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'
       - '.github/scripts/start-package-release*.js'
@@ -79,15 +77,14 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Test release verification gates
-        working-directory: .
-        run: python3 .github/scripts/test-release-provenance.py
-
       - name: Test release asset replacement
         working-directory: app/scripts/push-release-assets
         run: |
           npm ci --ignore-scripts
           node --test push-release-assets.test.js
+
+      - name: Test release workflows and enforce integration coverage
+        run: npm run test:integration
 
       - name: Test SDK publication guards
         working-directory: .
