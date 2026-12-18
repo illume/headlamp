@@ -3,7 +3,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as semver from 'semver';
@@ -63,8 +63,22 @@ function updateChart(): void {
   run('git', '-c', `user.name=${actor}`, '-c', `user.email=${actor}@users.noreply.github.com`,
     'commit', '--signoff', '-m', `charts: Bump Headlamp version to ${tag}`);
   run('git', 'push', '--force-with-lease', 'origin', branch);
-  run('gh', 'pr', 'create', '--title', `chart: Bump Headlamp version to ${tag}`, '--base', 'main',
-    '--assignee', 'joaquimrocha', '--body', 'Automatically opened by CI.');
+  const result = spawnSync('gh', ['pr', 'create', '--title', `chart: Bump Headlamp version to ${tag}`,
+    '--base', 'main', '--head', branch, '--assignee', 'joaquimrocha', '--body', 'Automatically opened by CI.'],
+    { encoding: 'utf8', stdio: ['ignore', 'inherit', 'pipe'] });
+  if (result.error) throw result.error;
+  if (result.status === 0) {
+    if (result.stderr) process.stderr.write(result.stderr);
+    return;
+  }
+  if (!result.stderr.includes('GitHub Actions is not permitted to create or approve pull requests')) {
+    const reason = result.stderr.trim() || result.signal || `exit code ${result.status}`;
+    throw new Error(`Could not create chart PR for ${tag}: ${reason}`);
+  }
+  const compare = `https://github.com/${env('GITHUB_REPOSITORY')}/compare/main...${branch}`;
+  const message = `GitHub Actions cannot open pull requests. Open the chart update PR for ${tag} from ${compare}`;
+  console.log(`::warning::${message}`);
+  appendFileSync(env('GITHUB_STEP_SUMMARY'), `${message}\n`);
 }
 
 /** Keep the exact tag and release state; a pushed tag or a draft is not a published app. */

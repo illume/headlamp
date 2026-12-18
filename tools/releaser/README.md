@@ -87,6 +87,9 @@ For a maintenance release on an older line, do not downgrade `main`.
 **Release Charts** waits for both the signed image and a published stable
 GitHub release matching the chart's `appVersion`. The queued publisher and
 the image build each trigger a recheck, whichever finishes last.
+If GitHub policy prevents **PR to update Charts** from opening a pull
+request, the workflow keeps the pushed branch. Follow the compare link
+in the job summary to open the PR manually.
 
 ## Prerelease Workflow
 

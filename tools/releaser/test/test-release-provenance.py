@@ -1199,6 +1199,31 @@ class ChartVerificationTests(unittest.TestCase):
         self.assertFalse(archive.exists())
 
     def test_chart_update_pushes_both_versions_and_opens_only_one_pr(self):
+        self.run_chart_update()
+
+    def test_chart_update_keeps_branch_and_reports_compare_link_when_actions_cannot_open_prs(self):
+        error = ("pull request create failed: GraphQL: GitHub Actions is not permitted to create "
+                 "or approve pull requests (createPullRequest)")
+        result = self.run_chart_update(error)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        compare = "https://github.com/kubernetes-sigs/headlamp/compare/main...hl-ci-update_chart_headlamp_v1.2.3"
+        self.assertIn(compare, (self.root / "summary").read_text())
+        self.assertTrue(any(line.startswith("::warning::") and compare in line
+                            for line in result.stdout.splitlines()), result.stdout)
+
+    def test_chart_update_propagates_unrelated_pr_failures(self):
+        result = self.run_chart_update("GraphQL: Resource not accessible by integration (createPullRequest)")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Resource not accessible by integration", result.stdout)
+        self.assertFalse((self.root / "summary").exists())
+
+    def test_chart_update_fails_if_pr_creation_exits_without_diagnostics(self):
+        result = self.run_chart_update("silent")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exit code 2", result.stdout)
+        self.assertFalse((self.root / "summary").exists())
+
+    def run_chart_update(self, error=""):
         workflow = (WORKFLOWS / "pr-to-update-chart.yml").read_text()
         chart = self.root / "charts/headlamp/Chart.yaml"
         chart.parent.mkdir(parents=True)
@@ -1209,9 +1234,14 @@ class ChartVerificationTests(unittest.TestCase):
             pathlib.Path("charts/headlamp/generated").write_text("regenerated")
         """)
         self.write_tool("gh", """
-            import pathlib, sys
+            import os, pathlib, sys
             if sys.argv[1:3] == ["pr", "create"]:
                 assert "--base" in sys.argv and "main" in sys.argv
+                assert sys.argv[sys.argv.index("--head") + 1] == "hl-ci-update_chart_headlamp_v1.2.3"
+                if os.environ["PR_ERROR"] == "silent":
+                    sys.exit(2)
+                if os.environ["PR_ERROR"]:
+                    sys.exit(os.environ["PR_ERROR"])
                 pathlib.Path("pr-created").write_text(sys.argv[sys.argv.index("--title") + 1])
             else:
                 assert sys.argv[1:3] == ["pr", "list"]
@@ -1236,7 +1266,12 @@ class ChartVerificationTests(unittest.TestCase):
                     **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
                     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
                     "GITHUB_ACTOR": "fixture", "LATEST_HEADLAMP_TAG": "v1.2.3",
+                    "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp", "PR_ERROR": error,
+                    "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
                 })
+            if error and attempt == "create":
+                self.assertFalse((self.root / "pr-created").exists())
+                break
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             pr = self.root / "pr-created"
             if attempt == "create":
@@ -1251,6 +1286,7 @@ class ChartVerificationTests(unittest.TestCase):
         self.assertEqual(git("show", "HEAD:charts/headlamp/Chart.yaml"),
                          "name: headlamp\nversion: 1.2.3\nappVersion: 1.2.3")
         self.assertEqual(git("show", "HEAD:charts/headlamp/generated"), "regenerated")
+        return result
 
     def test_chart_tag_verification_precedes_upload_and_retry_skips_existing_tags(self):
         chart = self.root / "charts/headlamp/Chart.yaml"
