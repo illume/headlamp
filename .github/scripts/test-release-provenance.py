@@ -94,16 +94,17 @@ class ContainerTagTests(unittest.TestCase):
             with self.subTest(tag=tag):
                 expected = f"ghcr.io/headlamp-k8s/headlamp:{tag}"
                 self.assertEqual(self.select_tags(tag), expected)
-                self.assertEqual(self.select_tags(tag, tag), expected)
-                for alias in ("v0.46.0", "latest", f"{tag}, v0.47.0"):
+                self.assertEqual(self.select_tags(tag, ""), "")
+                for alias in (tag, "v0.46.0", "latest", "test", f"{tag}, v0.47.0"):
                     self.select_tags(tag, alias, success=False)
 
     def test_builds_cannot_write_latest_or_another_releases_tag(self):
         image = "ghcr.io/headlamp-k8s/headlamp"
         self.assertEqual(self.select_tags("v0.47.0"), f"{image}:v0.47.0")
-        self.assertEqual(self.select_tags("v0.47.0", ""), f"{image}:v0.47.0")
+        self.assertEqual(self.select_tags("v0.47.0", ""), "")
         self.assertEqual(self.select_tags("v0.47.0", "test"), f"{image}:test")
-        for alias in ("latest", "v0.47.0-rc.1", "v0.46.0", "test, latest", "test, v0.47.0-beta.1"):
+        for alias in ("latest", "v0.47.0", "v0.47.0-rc.1", "v0.46.0", "test, latest",
+                      "test, v0.47.0", "test, v0.47.0-beta.1"):
             self.select_tags("v0.47.0", alias, success=False)
         for tag in ("vtest", "v0.47.0rc1", "v0.47.0-rc.01"):
             self.select_tags(tag, success=False)

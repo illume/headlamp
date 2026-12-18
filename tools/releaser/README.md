@@ -106,7 +106,9 @@ and Minikube updates. A prerelease does not advance the container's `latest`
 tag or overwrite another versioned image, even on manual dispatch.
 Stable builds also push the versioned image first. A separate queued job
 advances `latest` to the signed digest only for the newest stable tag.
-Manual aliases cannot target `latest` or another release version.
+Manual container builds do not push by default. A manual stable build may
+push non-release aliases only. To rebuild a signed canonical image, rerun
+the original tag-triggered workflow rather than dispatching a manual build.
 MSI installers are not uploaded for prereleases because Windows Installer
 uses a numeric-only `ProductVersion` and cannot represent their ordering;
 Windows NSIS installers remain available. The final stable release uses the

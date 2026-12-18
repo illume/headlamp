@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       containerTags:
-        description: 'Container tags (comma-separated; latest and other release versions are reserved)'
+        description: 'Optional non-release aliases for stable builds (comma-separated). Leave blank to build without pushing.'
         type: string
 
 permissions:
@@ -42,16 +42,14 @@ jobs:
         INPUT_BUILD_TAG: ${{ github.event.inputs.buildTag }}
         INPUT_CONTAINER_TAGS: ${{ github.event.inputs.containerTags }}
       run: |
-        CONTAINER_TAGS="$INPUT_CONTAINER_TAGS"
         if [ "$TRIGGER" == "workflow_dispatch" ]; then
           echo "TRIGGERED_BY_WORKFLOW_DISPATCH with build tag ${INPUT_BUILD_TAG}"
           BUILD_TAG="$INPUT_BUILD_TAG"
-          if [ -z "$CONTAINER_TAGS" ]; then
-            CONTAINER_TAGS="$BUILD_TAG"
-          fi
+          CONTAINER_TAGS="$INPUT_CONTAINER_TAGS"
         else
           # On push to a tag, build the tag that triggered this run.
           BUILD_TAG="$GITHUB_REF_NAME"
+          CONTAINER_TAGS="$BUILD_TAG"
         fi
 
         stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -73,10 +71,8 @@ jobs:
           exit 1
         fi
 
-        CONTAINER_TAGS=${CONTAINER_TAGS:-$BUILD_TAG}
-
-        if [ "$is_stable" = false ] && [ "$CONTAINER_TAGS" != "$BUILD_TAG" ]; then
-          echo "::error::Prerelease build ${BUILD_TAG} may publish only its canonical tag."
+        if [[ "$TRIGGER" == workflow_dispatch && "$is_stable" == false && -n "$CONTAINER_TAGS" ]]; then
+          echo "::error::Manual prerelease builds cannot push images."
           exit 1
         fi
 
@@ -88,8 +84,8 @@ jobs:
             exit 1
           fi
           alias=${BASH_REMATCH[1]}
-          if [[ "$alias" == latest || ( "$alias" != "$BUILD_TAG" && ( "$alias" =~ $stable_tag || "$alias" =~ $prerelease_tag ) ) ]]; then
-            echo "::error::Container tag $alias is reserved for its own release."
+          if [[ "$TRIGGER" == workflow_dispatch && ( "$alias" == latest || "$alias" =~ $stable_tag || "$alias" =~ $prerelease_tag ) ]]; then
+            echo "::error::Container tag $alias is reserved for signed release builds."
             exit 1
           fi
           TAGS+="${TAGS:+,}${REGISTRY}/${IMAGE_NAME}:${alias}"
@@ -111,6 +107,7 @@ jobs:
         fi
         echo "HEADLAMP_SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
     - name: Log in to the Container registry
+      if: env.CONTAINER_TAGS != ''
       uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
       with:
         registry: ${{ env.REGISTRY }}
@@ -123,7 +120,7 @@ jobs:
         context: .
         build-args: |
           HEADLAMP_SOURCE_COMMIT=${{ env.HEADLAMP_SOURCE_COMMIT }}
-        push: true
+        push: ${{ env.CONTAINER_TAGS != '' }}
         pull: true
         platforms: linux/amd64,linux/arm64,linux/s390x,linux/ppc64le
         tags: ${{ env.CONTAINER_TAGS }}
