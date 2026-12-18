@@ -457,6 +457,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 env={
                     **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
                     "GITHUB_ENV": str(output), "RELEASE_NAME": "0.47.0-rc.1", "RUN_IDS": runs,
+                    "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
                     "BUILD_BRANCH": branch, "BUILD_SHA": sha, "FORCE": str(force).lower(),
                 },
                 capture_output=True, text=True,
@@ -483,7 +484,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "payload.exe").write_text(run)
         result = subprocess.run(step_command("Prepare artifacts for upload"), cwd=self.root,
-                                text=True, capture_output=True)
+                                env={**os.environ, "RELEASE_NAME": "1.2.3"}, text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Duplicate artifact filename: payload.exe", result.stdout)
 

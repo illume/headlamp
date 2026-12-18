@@ -24,7 +24,7 @@ import {
   evaluateReleaseTag, getTagVerification, GitHubRelease, publishDraftRelease,
   requiredReleaseAssetNames, TagVerification
 } from '../utils/github.js';
-import { verifyReleaseIntegrity } from '../utils/provenance.js';
+import { checkUploadedManifest, verifyReleaseIntegrity } from '../utils/provenance.js';
 import {
   publishQueuedDraft, releaseAssetFingerprint, releaseDraftError, shouldStopPublishing
 } from './publish.js';
@@ -63,6 +63,24 @@ describe('shouldStopPublishing', () => {
   it('stops when the tag is not on GitHub, even with --allow-unsigned', () => {
     assert.equal(stops(null, false), true);
     assert.equal(stops(null, true), true);
+  });
+});
+
+describe('uploaded checksum verification', () => {
+  it('accepts reordered entries without a final newline and rejects changed, extra or omitted payloads', () => {
+    const mac = 'a'.repeat(64);
+    const linux = 'b'.repeat(64);
+    const verified = new Map([['app.dmg', mac], ['app.deb', linux]]);
+    const valid = `${linux}  app.deb\n${mac}  app.dmg`;
+    checkUploadedManifest(Buffer.from(valid), verified);
+    for (const manifest of [
+      `${mac}  app.dmg`,
+      valid.replace(mac, linux),
+      `${valid}\n${mac}  extra.exe`,
+      `${valid}\n${linux}  app.deb`
+    ]) {
+      assert.throws(() => checkUploadedManifest(Buffer.from(manifest), verified), /checksums/);
+    }
   });
 });
 

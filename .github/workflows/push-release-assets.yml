@@ -56,10 +56,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
+      - uses: ./.github/actions/setup-releaser
 
       - name: Create artifacts directory
         run: mkdir -p ./artifacts
@@ -72,115 +69,13 @@ jobs:
           RUN_IDS: ${{ inputs.run_ids }}
           FORCE: ${{ inputs.force }}
         run: |
-          if [ -z "$RUN_IDS" ]; then
-            echo "::error::At least one successful artifact build run ID is required."
-            exit 1
-          fi
-
-          # A release branch can move or disappear after tagging. Repairs must
-          # use the commit of the existing tag, not the tip of that branch.
-          tag="refs/tags/v${RELEASE_NAME}"
-          tag_refs=$(git ls-remote origin "$tag" "${tag}^{}")
-          expected_sha=$(awk -v tag="$tag" '$2 == tag "^{}" {print $1}' <<< "$tag_refs")
-          if [ -z "$expected_sha" ]; then
-            expected_sha=$(awk -v tag="$tag" '$2 == tag {print $1}' <<< "$tag_refs")
-          fi
-          if [ "$FORCE" = true ] && [ -z "$expected_sha" ]; then
-            echo "::error::A repair upload requires the existing tag v${RELEASE_NAME}."
-            exit 1
-          fi
-
-          release_branch=""
-          validated_ids=()
-          declare -A platforms
-          IFS=',' read -ra runs <<< "$RUN_IDS"
-          for run_id in "${runs[@]}"; do
-            run_id=$(echo "$run_id" | xargs)
-            [ -n "$run_id" ] || continue
-            if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
-              echo "::error::Invalid workflow run ID: ${run_id}"
-              exit 1
-            fi
-            run_details=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}")
-            conclusion=$(jq -r '.conclusion' <<< "$run_details")
-            event=$(jq -r '.event' <<< "$run_details")
-            head_branch=$(jq -r '.head_branch' <<< "$run_details")
-            head_sha=$(jq -r '.head_sha' <<< "$run_details")
-            workflow_path=$(jq -r '.path' <<< "$run_details")
-            if [ "$conclusion" != "success" ]; then
-              echo "::error::Artifact build run ${run_id} did not complete successfully (${conclusion})."
-              exit 1
-            fi
-            if [ "$event" != "workflow_dispatch" ]; then
-              echo "::error::Artifact build run ${run_id} was not a release workflow dispatch."
-              exit 1
-            fi
-            case "$workflow_path" in
-              .github/workflows/app-artifacts-linux.yml|\
-              .github/workflows/app-artifacts-mac.yml|\
-              .github/workflows/app-artifacts-win.yml) ;;
-              *)
-                echo "::error::Artifact build run ${run_id} used unexpected workflow ${workflow_path}."
-                exit 1
-                ;;
-            esac
-            if [[ -n "${platforms[$workflow_path]:-}" ]]; then
-              echo "::error::Supply only one run for ${workflow_path}: ${platforms[$workflow_path]} and ${run_id} conflict."
-              exit 1
-            fi
-            platforms["$workflow_path"]=$run_id
-            if [ "$head_branch" != "hl-rc-${RELEASE_NAME}" ] &&
-              [ "$head_branch" != "rc-${RELEASE_NAME}" ] &&
-              [ "$head_branch" != "v${RELEASE_NAME}" ]; then
-              echo "::error::Artifact build run ${run_id} came from ${head_branch}, not a release branch for ${RELEASE_NAME}."
-              exit 1
-            fi
-            if [ -z "$release_branch" ]; then
-              release_branch="$head_branch"
-              if [ -z "$expected_sha" ] && [ "$head_branch" != "v${RELEASE_NAME}" ]; then
-                expected_sha=$(git ls-remote --heads origin "refs/heads/${head_branch}" | cut -f1)
-              fi
-              if [ -z "$expected_sha" ]; then
-                echo "::error::No matching remote release ref for ${head_branch}."
-                exit 1
-              fi
-            elif [ "$head_branch" != "$release_branch" ]; then
-              echo "::error::Artifact runs do not all come from the same release branch."
-              exit 1
-            fi
-            if [ "$head_sha" != "$expected_sha" ]; then
-              echo "::error::Artifact build run ${run_id} used ${head_sha}, expected ${expected_sha} for ${RELEASE_NAME}."
-              exit 1
-            fi
-
-            if [ "$workflow_path" = ".github/workflows/app-artifacts-mac.yml" ]; then
-              jobs=$(gh api --paginate \
-                "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100")
-              notarized_jobs=$(jq \
-                '[.jobs[] | select((.name | startswith("verify-notarization")) and .conclusion == "success")] | length' \
-                <<< "$jobs")
-              if [ "$notarized_jobs" -lt 2 ]; then
-                echo "::error::Mac artifact run ${run_id} did not pass both notarization checks."
-                exit 1
-              fi
-            fi
-            validated_ids+=("$run_id")
-          done
-          if [ "${#validated_ids[@]}" -lt 1 ]; then
-            echo "::error::No workflow build runs were validated."
-            exit 1
-          fi
-          echo "EXPECTED_SOURCE_SHA=$expected_sha" >> "$GITHUB_ENV"
-          echo "VALIDATED_RUN_IDS=${validated_ids[*]}" >> "$GITHUB_ENV"
+          node tools/releaser/dist/workflows/assets.js validate
 
       - name: Download artifacts from workflow runs
-        run: |
-          read -ra runs <<< "$VALIDATED_RUN_IDS"
-          for run_id in "${runs[@]}"; do
-            gh run download "$run_id" --dir "./artifacts/run-$run_id"
-          done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node tools/releaser/dist/workflows/assets.js download
 
       - name: List artifacts
         run: |
@@ -193,40 +88,7 @@ jobs:
         env:
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
-          mkdir -p ./flattened-artifacts
-          find ./artifacts -type f -not -path "*/\.*" -print0 > artifact-paths
-          while IFS= read -r -d '' file; do
-            name=${file##*/}
-            if [[ -e "./flattened-artifacts/$name" ]]; then
-              echo "::error::Duplicate artifact filename: $name"
-              exit 1
-            fi
-            cp "$file" ./flattened-artifacts/
-          done < artifact-paths
-
-          # Remove blockmap files if they exist
-          find ./flattened-artifacts -type f -name "*.blockmap" -exec rm {} \;
-
-          # Prerelease MSIs cannot represent prerelease ordering in Windows
-          # Installer's numeric three-part ProductVersion. NSIS installers
-          # remain supported; MSI is optional for app releases.
-          if [[ "$RELEASE_NAME" == *-* ]]; then
-            find ./flattened-artifacts -type f -iname "*.msi" -delete
-          fi
-
-          # Build provenance from the app build workflows is not uploaded as is.
-          # It is combined into one file for the release later.
-          mkdir -p ./provenance
-          find ./flattened-artifacts -type f -name "*.intoto.jsonl" -exec mv {} ./provenance/ \;
-
-          echo "Files prepared for upload:"
-          ls -la ./flattened-artifacts/
-
-          # Exit if no files are found
-          if [ -z "$(ls -A ./flattened-artifacts)" ]; then
-            echo "No artifacts found to upload!"
-            exit 1
-          fi
+          node tools/releaser/dist/workflows/assets.js prepare
 
       # Combine the build provenance from the workflow runs with the provenance
       # already attached to the release, so a run that only replaces some
@@ -237,35 +99,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
-          mkdir -p ./temp-checksums
-          # List releases to include drafts whose git tag has not been pushed yet.
-          release_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" |
-            jq -r --arg tag "v${RELEASE_NAME}" '.[] | select(.tag_name == $tag) | .id')
-          if [[ ! "$release_id" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::Expected exactly one release with tag v${RELEASE_NAME}."
-            exit 1
-          fi
-          echo "RELEASE_ID=$release_id" >> "$GITHUB_ENV"
-
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets" \
-            --jq '.[]' > ./temp-checksums/release-assets.jsonl
-          jq -s . ./temp-checksums/release-assets.jsonl > ./temp-checksums/release-assets.json
-
-          # Prints a release asset, or nothing if the release doesn't have it.
-          download_asset() {
-            local asset_id
-            asset_id=$(jq -r --arg name "$1" \
-              '.[] | select(.name == $name) | .id' ./temp-checksums/release-assets.json | head -n 1)
-            if [ -n "$asset_id" ]; then
-              gh api -H "Accept: application/octet-stream" \
-                "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}"
-            fi
-          }
-
-          download_asset checksums.txt > ./temp-checksums/current-checksums.txt
-          download_asset "headlamp-${RELEASE_NAME}.intoto.jsonl" > ./temp-checksums/current.intoto.jsonl
-          cat ./temp-checksums/current.intoto.jsonl ./provenance/*.intoto.jsonl 2> /dev/null \
-            | awk 'NF && !seen[$0]++' > "./temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl"
+          node tools/releaser/dist/workflows/assets.js collect
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -284,96 +118,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
-          identity="^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/app-artifacts-(linux|mac|win)\.yml@"
-          mkdir -p ./temp-checksums/bundles
-          i=0
-          while IFS= read -r line; do
-            i=$((i + 1))
-            printf '%s\n' "$line" > "./temp-checksums/bundles/${i}.json"
-          done < "./temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl"
-
-          # Accept a digest only when the same signed build statement also
-          # identifies the expected Headlamp repository and source commit.
-          has_provenance() {
-            local digest="$1" bundle output
-            for bundle in ./temp-checksums/bundles/*.json; do
-              [ -f "$bundle" ] || continue
-              # Skip bundles that don't claim the digest. cosign checks the claim.
-              jq -e --arg digest "$digest" \
-                '.dsseEnvelope.payload | @base64d | fromjson | any(.subject[]; .digest.sha256 == $digest)' \
-                "$bundle" > /dev/null 2>&1 || continue
-              if output=$(cosign verify-blob-attestation --bundle "$bundle" \
-                --type https://slsa.dev/provenance/v1 \
-                --certificate-identity-regexp "$identity" \
-                --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-                --digest "$digest" --digestAlg sha256 2>&1); then
-                if jq -e --arg source "$EXPECTED_SOURCE_SHA" \
-                  --arg repository "git+https://github.com/${GITHUB_REPOSITORY}@" \
-                  '(.dsseEnvelope.payload | @base64d | fromjson
-                    | .predicate.buildDefinition.resolvedDependencies)
-                    | any(.digest.gitCommit == $source and
-                      (.uri | startswith($repository)))' \
-                  "$bundle" > /dev/null; then
-                  return 0
-                fi
-                echo "Verified bundle $bundle does not identify source ${EXPECTED_SOURCE_SHA}" >&2
-                continue
-              fi
-              echo "$output" >&2
-            done
-            return 1
-          }
-
-          # The release's checksums after this run: its current checksums.txt,
-          # updated with the files that this run uploads.
-          declare -A expected present
-          while read -r digest name || [[ -n "$digest" || -n "$name" ]]; do
-            if [ -n "$name" ]; then
-              expected["$name"]="$digest"
-            fi
-          done < ./temp-checksums/current-checksums.txt
-          for file in ./flattened-artifacts/*; do
-            [ -f "$file" ] || continue
-            name=$(basename "$file")
-            expected["$name"]=$(sha256sum "$file" | cut -d' ' -f1)
-            present["$name"]=1
-          done
-
-          # A failed manifest upload can leave payloads absent from checksums.txt.
-          # Check retained payload bytes, not just the manifest's claims.
-          while IFS=$'\t' read -r asset_id name; do
-            if [[ "$RELEASE_NAME" == *-* && "${name,,}" == *.msi ]]; then
-              echo "::error::Remove prerelease MSI ${name} and its checksum before retrying."
-              exit 1
-            fi
-            case "$name" in
-              checksums.txt|checksums.txt.sigstore.json|"headlamp-${RELEASE_NAME}.intoto.jsonl") continue ;;
-            esac
-            [ -f "./flattened-artifacts/$name" ] && continue
-            digest=$(gh api -H "Accept: application/octet-stream" \
-              "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" | sha256sum | cut -d' ' -f1)
-            if [ "${expected[$name]:-}" != "$digest" ]; then
-              echo "::error::Retained asset ${name} is missing from checksums.txt or has a different digest. Rerun with the build run IDs for all affected assets to replace them and repair the manifest."
-              exit 1
-            fi
-            present["$name"]=1
-          done < <(jq -r '.[] | [.id, .name] | @tsv' ./temp-checksums/release-assets.json)
-
-          missing=()
-          for name in "${!expected[@]}"; do
-            # A previous replacement may have deleted the file but left its signed provenance.
-            if [ -z "${present[$name]:-}" ]; then
-              echo "::error::Asset ${name} listed in checksums.txt is missing. Include its build run ID to repair the release."
-              exit 1
-            fi
-            if ! has_provenance "${expected[$name]}"; then
-              missing+=("$name")
-            fi
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error::No verified build provenance for ${missing[*]}. Build them with \`releaser ci app\` and rerun this workflow with those run IDs."
-            exit 1
-          fi
+          node tools/releaser/dist/workflows/assets.js verify
 
       - name: Install script dependencies
         working-directory: ./app/scripts/push-release-assets
@@ -385,23 +130,7 @@ jobs:
           RELEASE_NAME: ${{ inputs.release_name }}
           FORCE: ${{ inputs.force }}
         run: |
-          ARTIFACTS_PATH="$(pwd)/flattened-artifacts"
-          mapfile -d '' -t ASSETS < <(find "$ARTIFACTS_PATH" -type f -print0)
-
-          cd ./app/scripts/push-release-assets/
-          CMD=(node push-release-assets.js --release-id "$RELEASE_ID")
-          if [ "$FORCE" = "true" ]; then
-            CMD+=(--force)
-          fi
-          CMD+=("$RELEASE_NAME")
-          for asset in "${ASSETS[@]}"; do
-            CMD+=("$asset")
-          done
-
-          printf 'Executing:'
-          printf ' %q' "${CMD[@]}"
-          printf '\n'
-          "${CMD[@]}"
+          node tools/releaser/dist/workflows/assets.js upload
 
       - name: Download checksums.txt
         shell: bash
@@ -409,20 +138,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
-          # Wait a moment for the checksums.txt to be available
-          sleep 5
-
-          mkdir -p ./temp-checksums
-
-          asset_id=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
-            --jq '.[] | select(.name == "checksums.txt") | .id')
-          if [[ ! "$asset_id" =~ ^[1-9][0-9]*$ ]]; then
-            echo "checksums.txt not found in release ${RELEASE_NAME}"
-            exit 1
-          fi
-
-          gh api -H "Accept: application/octet-stream" \
-            "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" > ./temp-checksums/checksums.txt
+          node tools/releaser/dist/workflows/assets.js checksums
 
       - name: Sign checksums.txt with cosign (keyless)
         run: |
@@ -431,25 +147,12 @@ jobs:
             ./temp-checksums/checksums.txt
 
       - name: Upload signature and provenance to release
-        working-directory: ./app/scripts/push-release-assets
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_NAME: ${{ inputs.release_name }}
           FORCE: ${{ inputs.force }}
         run: |
-          FORCE_FLAG=""
-          if [ "$FORCE" == "true" ]; then
-            FORCE_FLAG="--force"
-          fi
-
-          # Restore the signature last, only after the new provenance is attached.
-          node push-release-assets.js $FORCE_FLAG --release-id "$RELEASE_ID" --skip-checksums "$RELEASE_NAME" \
-            "../../../temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl" \
-            ../../../temp-checksums/checksums.txt.sigstore.json
-
-      - name: Install releaser
-        working-directory: ./tools/releaser
-        run: npm ci && npm run build
+          node tools/releaser/dist/workflows/assets.js metadata
 
       - name: Verify signature and provenance were attached
         env:

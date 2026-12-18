@@ -378,3 +378,14 @@ To run the unit tests (`src/**/*.test.ts`, using Node's built-in test runner):
 ```bash
 npm test
 ```
+
+`src/workflows/` contains the TypeScript entry points used by release
+workflows. The setup-releaser action compiles them with this same package.
+After `npm test`, run the integration tests from the repository root:
+
+```bash
+python3 .github/scripts/test-release-provenance.py
+```
+
+These run the workflow steps in temporary directories with simulated
+GitHub and signing operations. They do not publish releases or images.
