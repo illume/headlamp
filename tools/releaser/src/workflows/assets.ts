@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import timers from 'node:timers/promises';
+import { optionalReleaseAssetNames, requiredDesktopAssetNames } from '../utils/github.js';
 import { checkUploadedManifest, parseChecksums, verifyBuildProvenance } from '../utils/provenance.js';
 import { isPrereleaseVersion } from '../utils/version.js';
 import { checkNotarization } from './checks.js';
@@ -107,7 +108,9 @@ function validateRuns(): void {
 
 /** Flatten regular files only. Colliding basenames would hide which build supplied a payload. */
 function prepare(): void {
-  const prerelease = isPrereleaseVersion(releaseVersion());
+  const version = releaseVersion();
+  const prerelease = isPrereleaseVersion(version);
+  const allowed = new Set([...requiredDesktopAssetNames(version), ...optionalReleaseAssetNames(version)]);
   const names = new Set<string>();
   mkdirSync(staging, { recursive: true });
   mkdirSync('provenance', { recursive: true });
@@ -123,6 +126,9 @@ function prepare(): void {
     names.add(name);
     if (name.endsWith('.blockmap') || (prerelease && /\.msi$/i.test(name))) continue;
     const destination = name.endsWith('.intoto.jsonl') ? 'provenance' : staging;
+    if (destination === staging && !allowed.has(name)) {
+      throw new Error(`Unexpected desktop artifact for v${version}: ${name}`);
+    }
     copyFileSync(join(entry.parentPath, name), join(destination, name));
   }
   if (!readdirSync(staging).length) throw new Error('No artifacts found to upload.');

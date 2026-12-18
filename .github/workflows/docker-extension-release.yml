@@ -38,6 +38,7 @@ jobs:
       actions: read
     outputs:
       tag: ${{ steps.stable.outputs.tag }}
+      commit: ${{ steps.stable.outputs.commit }}
       digest: ${{ steps.stable.outputs.digest }}
     steps:
       - name: Check out the repo
@@ -83,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.promote_latest.outputs.tag }}
+          ref: ${{ needs.promote_latest.outputs.commit }}
       - name: Login to DockerHub
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:

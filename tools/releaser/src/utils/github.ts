@@ -124,8 +124,8 @@ export async function getRelease(version: string, releaseId?: string): Promise<G
   return release || null;
 }
 
-/** Lists the release assets required before an app release can be published. */
-export function requiredReleaseAssetNames(releaseVersion: string): string[] {
+/** Canonical desktop filenames shared by incoming build validation and draft readiness. */
+export function requiredDesktopAssetNames(releaseVersion: string): string[] {
   return [
     `Headlamp-${releaseVersion}-mac-x64.dmg`,
     `Headlamp-${releaseVersion}-mac-arm64.dmg`,
@@ -137,7 +137,14 @@ export function requiredReleaseAssetNames(releaseVersion: string): string[] {
     `Headlamp-${releaseVersion}-linux-x64.tar.gz`,
     `Headlamp-${releaseVersion}-win-x64.exe`,
     `Headlamp-${releaseVersion}-win-arm64.exe`,
-    `headlamp_${releaseVersion}-1_amd64.deb`,
+    `headlamp_${releaseVersion}-1_amd64.deb`
+  ];
+}
+
+/** Lists the release assets required before an app release can be published. */
+export function requiredReleaseAssetNames(releaseVersion: string): string[] {
+  return [
+    ...requiredDesktopAssetNames(releaseVersion),
     `checksums.txt`,
     `checksums.txt.sigstore.json`,
     `headlamp-${releaseVersion}.intoto.jsonl`

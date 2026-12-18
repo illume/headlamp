@@ -54,7 +54,7 @@ function latestTag(): string {
 }
 
 /** Require a completed tag build for this commit and return the verified multi-arch digest. */
-function signedImage(tag: string): string | undefined {
+function signedImage(tag: string): { digest: string; commit: string } | undefined {
   const commit = read('git', 'rev-parse', '--verify', `refs/tags/${tag}^{commit}`);
   const count = read('gh', 'api', '--method', 'GET',
     `repos/${env('GITHUB_REPOSITORY')}/actions/workflows/container-publish.yml/runs`,
@@ -69,7 +69,9 @@ function signedImage(tag: string): string | undefined {
   if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
     throw new Error(`No verified image digest for ${tag}.`);
   }
-  return digest;
+  const current = read('gh', 'api', `repos/${env('GITHUB_REPOSITORY')}/commits/refs/tags/${tag}`, '--jq', '.sha');
+  if (current !== commit) throw new Error(`Tag ${tag} moved during image verification.`);
+  return { digest, commit };
 }
 
 /** Both build completion and publication re-enter this gate; either may finish first. */
@@ -87,13 +89,14 @@ function selectStable(image: boolean): void {
     return;
   }
   if (image) {
-    const digest = signedImage(tag);
-    if (!digest) return;
+    const verified = signedImage(tag);
+    if (!verified) return;
     if (latestTag() !== tag) {
       console.log(`Skipping ${tag}; Latest changed during verification.`);
       return;
     }
-    output('digest', digest);
+    output('commit', verified.commit);
+    output('digest', verified.digest);
   }
   output('tag', tag);
 }

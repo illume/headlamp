@@ -211,6 +211,8 @@ class ReleaseChannelTests(unittest.TestCase):
                   *releases/latest*)
                     if [ -f verified ]; then echo "$AFTER_VERIFY"; else echo "$LATEST"; fi;;
                   *container-publish.yml/runs*branch=v0.47.0*head_sha=*status=success*) echo "$RUNS";;
+                  *commits/refs/tags/v0.47.0*)
+                    if [ "$MOVED" = true ]; then echo changed; else git rev-parse HEAD; fi;;
                   *) exit 1;;
                 esac
             """))
@@ -228,16 +230,21 @@ class ReleaseChannelTests(unittest.TestCase):
             """))
             cosign.chmod(0o755)
             for workflow in ("pr-to-update-chart", "docker-extension-release"):
-                def select(event, latest, runs, signed=True, after=None, image_digest=None):
-                    return self.run_step(
+                def select(event, latest, runs, signed=True, after=None, image_digest=None, moved=False):
+                    result = self.run_step(
                         workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME=event,
                         TRIGGERED_TAG="v0.47.0", tags=["v0.46.1", "v0.47.0", "v0.48.0"],
                         GITHUB_REPOSITORY="kubernetes-sigs/headlamp", LATEST=latest,
                         RUNS=str(runs), SIGNED=str(signed).lower(), AFTER_VERIFY=after or latest,
                         DIGEST=image_digest or "sha256:" + "a" * 64,
-                        success=signed and image_digest is None and runs != "invalid",
+                        MOVED=str(moved).lower(),
+                        success=signed and not moved and image_digest is None and runs != "invalid",
                         PATH=tools + os.pathsep + os.environ["PATH"],
                     )
+                    if result:
+                        commit, result = result.split("\n", 1)
+                        self.assertRegex(commit, r"^commit=[0-9a-f]{40}$")
+                    return result
                 ready = "digest=sha256:" + "a" * 64 + "\ntag=v0.47.0"
                 with self.subTest(workflow=workflow):
                     self.assertEqual(select("workflow_run", "v0.46.1", 1), "")
@@ -249,6 +256,7 @@ class ReleaseChannelTests(unittest.TestCase):
                     select("workflow_run", "v0.47.0", "invalid")
                     select("workflow_run", "v0.47.0", 1, image_digest="sha256:short")
                     select("workflow_run", "v0.47.0", 1, signed=False)
+                    select("workflow_run", "v0.47.0", 1, moved=True)
 
     def test_package_updates_follow_published_latest_not_newer_unpublished_tags(self):
         with tempfile.TemporaryDirectory() as tools:
@@ -450,7 +458,11 @@ class ReleaseProvenanceTests(unittest.TestCase):
             if "refs/heads/hl-rc-1.2.3" in sys.argv:
                 print("source-a\\trefs/heads/hl-rc-1.2.3")
         """)
-        payloads = {"mac": "app.dmg", "win": "app.exe", "linux": "app.tar.gz"}
+        payloads = {
+            "mac": "Headlamp-1.2.3-mac-arm64.dmg",
+            "win": "Headlamp-1.2.3-win-x64.exe",
+            "linux": "Headlamp-1.2.3-linux-x64.tar.gz",
+        }
         for run_id, (platform, name) in enumerate(payloads.items(), 1):
             (self.root / f"{run_id}.json").write_text(json.dumps({
                 "conclusion": "success", "event": "workflow_dispatch",
@@ -709,25 +721,40 @@ class ReleaseProvenanceTests(unittest.TestCase):
         (folder / ".metadata").touch()
         (folder / ".hidden").mkdir()
         (folder / ".hidden/extra.exe").touch()
+        installer = "Headlamp-1.2.3-rc.1-win-x64.exe"
         for has_exe in (False, True):
             if has_exe:
-                (folder / "installer.exe").touch()
+                (folder / installer).touch()
             result = subprocess.run(step_command("Prepare artifacts for upload"), cwd=self.root,
                                     env={**os.environ, "RELEASE_NAME": "1.2.3-rc.1"},
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode == 0, has_exe, result.stdout + result.stderr)
             self.assertEqual([p.name for p in (self.root / "flattened-artifacts").iterdir()],
-                             ["installer.exe"] if has_exe else [])
+                             [installer] if has_exe else [])
+
+    def test_staging_refuses_the_wrong_release_and_reserved_metadata(self):
+        folder = self.root / "artifacts/linux"
+        folder.mkdir(parents=True)
+        for name in ("Headlamp-1.2.2-linux-x64.AppImage", "headlamp_1.2.3-1_amd64.deb", "checksums.txt"):
+            with self.subTest(name=name):
+                (folder / name).touch()
+                result = subprocess.run(step_command("Prepare artifacts for upload"), cwd=self.root,
+                                        env={**os.environ, "RELEASE_NAME": "1.2.3-rc.1"},
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"Unexpected desktop artifact for v1.2.3-rc.1: {name}", result.stdout)
+                self.assertFalse((self.root / "flattened-artifacts" / name).exists())
+                (folder / name).unlink()
 
     def test_duplicate_artifact_names_are_not_overwritten(self):
         for run in ("a", "b"):
             folder = self.root / "artifacts" / run
             folder.mkdir(parents=True)
-            (folder / "payload.exe").write_text(run)
+            (folder / "Headlamp-1.2.3-win-x64.exe").write_text(run)
         result = subprocess.run(step_command("Prepare artifacts for upload"), cwd=self.root,
                                 env={**os.environ, "RELEASE_NAME": "1.2.3"}, text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Duplicate artifact filename: payload.exe", result.stdout)
+        self.assertIn("Duplicate artifact filename: Headlamp-1.2.3-win-x64.exe", result.stdout)
 
     def test_retained_msi_blocks_prerelease_repair(self):
         (self.root / "api-failure.json").write_text(json.dumps({

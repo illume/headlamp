@@ -29,7 +29,8 @@ export function checkChartLayers(
     ['application/vnd.cncf.helm.chart.content.v1.tar+gzip', archiveDigest],
     ['application/vnd.cncf.helm.chart.provenance.v1.prov', provenanceDigest],
   ]) {
-    if (!layers.some(layer => layer.mediaType === mediaType && layer.digest === `sha256:${hash}`)) {
+    const matching = layers.filter(layer => layer.mediaType === mediaType);
+    if (matching.length !== 1 || matching[0].digest !== `sha256:${hash}`) {
       throw new Error(
         `Refusing to overwrite ${ref}: ${mediaType} differs from the published release.`
       );
