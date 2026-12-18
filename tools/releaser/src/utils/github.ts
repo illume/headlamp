@@ -45,6 +45,14 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}): Promise
   }
 }
 
+/** Checks a package version for the canonical v-prefixed release tag. */
+export function packageHasContainerTag(
+  pkg: { metadata?: { container?: { tags?: string[] } } },
+  version: string
+): boolean {
+  return Boolean(pkg.metadata?.container?.tags?.includes(`v${version}`));
+}
+
 // Interfaces for GitHub API responses
 interface ReleaseAsset {
   id: number;
@@ -110,15 +118,9 @@ export async function getRelease(version: string): Promise<GitHubRelease | null>
   return release || null;
 }
 
-export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Promise<boolean> {
-  // Check if we have artifacts for all platforms
-  const releaseVersion = releaseDraft.tag_name?.replace('v', '') || releaseDraft.name;
-  if (!releaseVersion) {
-    console.error(chalk.red('Error: Release draft does not have a version'));
-    return false;
-  }
-
-  const requiredAssets = [
+/** Lists the release assets required before an app release can be published. */
+export function requiredReleaseAssetNames(releaseVersion: string): string[] {
+  return [
     `Headlamp-${releaseVersion}-mac-x64.dmg`,
     `Headlamp-${releaseVersion}-mac-arm64.dmg`,
     `Headlamp-${releaseVersion}-linux-arm64.AppImage`,
@@ -134,14 +136,51 @@ export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Pro
     `checksums.txt.sigstore.json`,
     `headlamp-${releaseVersion}.intoto.jsonl`
   ];
+}
+
+/** Lists known app release assets that are valid but optional. */
+export function optionalReleaseAssetNames(releaseVersion: string): string[] {
+  return [
+    `Headlamp-${releaseVersion}-win-x64.msi`,
+    `Headlamp-${releaseVersion}-win-arm64.msi`
+  ];
+}
+
+/** Extracts the semver version from a release tag or protected draft name. */
+export function releaseVersionFromRelease(release: GitHubRelease): string | null {
+  const version = release.tag_name?.replace(/^v/, '') || release.name?.replace(/^headlamp-/, '');
+  return version || null;
+}
+
+/** Returns a release name that stable legacy desktop clients ignore for prereleases. */
+export function expectedReleaseName(version: string): string {
+  return version.includes('-') ? `headlamp-${version}` : version;
+}
+
+/** Requires release assets to be completely uploaded and nonempty. */
+export function releaseAssetIsReady(asset: ReleaseAsset): boolean {
+  return asset.state === 'uploaded' && asset.size > 0;
+}
+
+/**
+ * Report missing, optional and unexpected release files. Return true only if
+ * every required name has a completed, nonempty upload. This checks metadata;
+ * publication separately verifies the signed manifest and build provenance.
+ */
+export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Promise<boolean> {
+  // Check if we have artifacts for all platforms
+  const releaseVersion = releaseVersionFromRelease(releaseDraft);
+  if (!releaseVersion) {
+    console.error(chalk.red('Error: Release draft does not have a version'));
+    return false;
+  }
+
+  const requiredAssets = requiredReleaseAssetNames(releaseVersion);
 
   // Optional assets: known/expected but not required for a release to be considered ready.
   // Currently the MSI installer is built alongside the win-x64/arm64 .exe installers, but we
   // don't yet require it for every release, so it's tracked here instead of requiredAssets.
-  const optionalAssets = [
-    `Headlamp-${releaseVersion}-win-x64.msi`,
-    `Headlamp-${releaseVersion}-win-arm64.msi`
-  ];
+  const optionalAssets = optionalReleaseAssetNames(releaseVersion);
 
   const assets = releaseDraft.assets || [];
   const foundAssets: Record<string, boolean> = {};
@@ -155,6 +194,9 @@ export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Pro
   const unknownAssets: string[] = [];
 
   assets.forEach((asset: ReleaseAsset) => {
+    if (!releaseAssetIsReady(asset)) {
+      return;
+    }
     if (Object.prototype.hasOwnProperty.call(foundAssets, asset.name)) {
       foundAssets[asset.name] = true;
     } else if (Object.prototype.hasOwnProperty.call(foundOptionalAssets, asset.name)) {
@@ -400,7 +442,9 @@ export function evaluateReleaseTag(
 }
 
 /**
- * Check if container image exists for the version
+ * Look for the exact `v<version>` image tag in GHCR. A bare version, the
+ * `latest` alias or a package name containing the version does not count.
+ * Return false if the registry cannot confirm the tag.
  */
 export async function checkContainerImage(version: string): Promise<boolean> {
   const octokit = getOctokit();
@@ -434,7 +478,7 @@ export async function checkContainerImage(version: string): Promise<boolean> {
 
           for (const pkg of versions) {
             const tags = pkg.metadata?.container?.tags || [];
-            if (tags.includes(`v${version}`) || tags.includes(version)) {
+            if (packageHasContainerTag(pkg, version)) {
               console.log(chalk.blue(`   Found matching package with tags: ${tags.join(', ')}`));
               return true;
             }
@@ -471,7 +515,7 @@ export async function checkContainerImage(version: string): Promise<boolean> {
         const tags = pkg.metadata?.container?.tags || [];
         const name = pkg.name || '';
 
-        if (tags.includes(`v${version}`) || tags.includes(version) || name.includes(version)) {
+        if (packageHasContainerTag(pkg, version)) {
           console.log(chalk.blue(`   Found package: name="${name}", tags=[${tags.join(', ')}]`));
           return true;
         }

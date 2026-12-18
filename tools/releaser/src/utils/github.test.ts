@@ -19,8 +19,14 @@ import { describe, it } from 'node:test';
 import {
   compareAsset,
   evaluateReleaseTag,
+  expectedReleaseName,
   isMatchingTriggeredRun,
+  optionalReleaseAssetNames,
+  packageHasContainerTag,
   releaseWorkflowConfigs,
+  releaseAssetIsReady,
+  releaseVersionFromRelease,
+  requiredReleaseAssetNames,
 } from './github.js';
 
 describe('evaluateReleaseTag', () => {
@@ -90,6 +96,96 @@ describe('compareAsset', () => {
 
   it('rejects an attached copy that differs from the local file', () => {
     assert.equal(compareAsset(Buffer.from('signature'), Buffer.from('tampered')), 'mismatch');
+  });
+});
+
+describe('prerelease assets', () => {
+  for (const version of [
+    '0.47.0-alpha.1',
+    '0.47.0-beta.1',
+    '0.47.0-rc.1',
+  ]) {
+    it(`keeps ${version} in required desktop, signature, and provenance assets`, () => {
+      assert.deepEqual(requiredReleaseAssetNames(version), [
+        `Headlamp-${version}-mac-x64.dmg`,
+        `Headlamp-${version}-mac-arm64.dmg`,
+        `Headlamp-${version}-linux-arm64.AppImage`,
+        `Headlamp-${version}-linux-armv7l.AppImage`,
+        `Headlamp-${version}-linux-x64.AppImage`,
+        `Headlamp-${version}-linux-arm64.tar.gz`,
+        `Headlamp-${version}-linux-armv7l.tar.gz`,
+        `Headlamp-${version}-linux-x64.tar.gz`,
+        `Headlamp-${version}-win-x64.exe`,
+        `Headlamp-${version}-win-arm64.exe`,
+        `headlamp_${version}-1_amd64.deb`,
+        'checksums.txt',
+        'checksums.txt.sigstore.json',
+        `headlamp-${version}.intoto.jsonl`,
+      ]);
+      assert.deepEqual(optionalReleaseAssetNames(version), [
+        `Headlamp-${version}-win-x64.msi`,
+        `Headlamp-${version}-win-arm64.msi`,
+      ]);
+    });
+  }
+});
+
+describe('container image tags', () => {
+  it('requires the canonical v-prefixed version tag', () => {
+    const version = '0.47.0-rc.1';
+    assert.equal(
+      packageHasContainerTag(
+        { metadata: { container: { tags: [`v${version}`] } } },
+        version
+      ),
+      true
+    );
+    assert.equal(
+      packageHasContainerTag(
+        { metadata: { container: { tags: [version, 'latest'] } } },
+        version
+      ),
+      false
+    );
+  });
+});
+
+describe('release asset readiness', () => {
+  it('requires an uploaded, nonempty payload', () => {
+    const asset = {
+      id: 1,
+      name: 'Headlamp-0.47.0-rc.1-linux-x64.AppImage',
+      size: 10,
+      browser_download_url: 'https://example.com',
+      state: 'uploaded',
+      content_type: 'application/octet-stream',
+    };
+    assert.equal(releaseAssetIsReady(asset), true);
+    assert.equal(releaseAssetIsReady({ ...asset, state: 'starter' }), false);
+    assert.equal(releaseAssetIsReady({ ...asset, size: 0 }), false);
+  });
+
+  it('normalizes a prefixed prerelease display name', () => {
+    assert.equal(
+      releaseVersionFromRelease({
+        id: 1,
+        name: 'headlamp-0.47.0-rc.1',
+        tag_name: '',
+        draft: true,
+        prerelease: true,
+        created_at: '',
+        published_at: null,
+        assets: [],
+      }),
+      '0.47.0-rc.1'
+    );
+  });
+
+  it('uses a legacy-client-safe display name for prereleases', () => {
+    assert.equal(expectedReleaseName('0.47.0-alpha.1'), 'headlamp-0.47.0-alpha.1');
+    assert.equal(expectedReleaseName('0.47.0-beta.1'), 'headlamp-0.47.0-beta.1');
+    assert.equal(expectedReleaseName('0.47.0-rc.1'), 'headlamp-0.47.0-rc.1');
+    assert.equal(expectedReleaseName('0.47.0'), '0.47.0');
   });
 });
 
