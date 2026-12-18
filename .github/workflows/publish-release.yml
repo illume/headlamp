@@ -72,11 +72,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: v${{ inputs.release_name }}
         run: |
-          failed=0
-          for workflow in pr-to-update-choco.yml trigger-flatpak-update.yml; do
-            if ! gh workflow run "$workflow" --ref main -f release_tag="$RELEASE_TAG"; then
-              echo "::error::$RELEASE_TAG was published. Retry $workflow separately."
-              failed=1
-            fi
-          done
-          exit "$failed"
+          node tools/releaser/dist/workflows/distribution.js dispatch

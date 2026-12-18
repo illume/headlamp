@@ -484,18 +484,25 @@ export function evaluateReleaseTag(
   };
 }
 
+/** Bind a canonical container tag to the signing workflow and the exact tagged commit. */
+export function imageVerificationArgs(tag: string, commit: string): string[] {
+  return [
+    'verify', `ghcr.io/headlamp-k8s/headlamp:${tag}`,
+    '--certificate-identity', `https://github.com/${OWNER}/${REPO}/.github/workflows/container-publish.yml@refs/tags/${tag}`,
+    '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
+    '--certificate-github-workflow-sha', commit
+  ];
+}
+
 /** Verify the image currently at the canonical tag against the exact release commit. */
 export async function checkContainerImage(version: string): Promise<boolean> {
   const tag = `v${version}`;
   const { data: commit } = await getOctokit().repos.getCommit({
     owner: OWNER, repo: REPO, ref: `refs/tags/${tag}`
   });
-  const result = childProcess.spawnSync('cosign', [
-    'verify', `ghcr.io/headlamp-k8s/headlamp:${tag}`,
-    '--certificate-identity', `https://github.com/${OWNER}/${REPO}/.github/workflows/container-publish.yml@refs/tags/${tag}`,
-    '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
-    '--certificate-github-workflow-sha', commit.sha
-  ], { stdio: ['ignore', 'ignore', 'inherit'], timeout: 60000 });
+  const result = childProcess.spawnSync('cosign', imageVerificationArgs(tag, commit.sha), {
+    stdio: ['ignore', 'ignore', 'inherit'], timeout: 60000
+  });
   if (result.error) throw result.error;
   return result.status === 0;
 }

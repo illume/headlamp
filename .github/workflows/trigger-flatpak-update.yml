@@ -26,15 +26,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          fetch-depth: 0
+      - uses: ./.github/actions/setup-releaser
       - name: Get headlamp latest tag
         id: stable
         env:
           TRIGGERED_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-          REQUIRE_PUBLISHED: 'true'
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash .github/scripts/select-stable-tag.sh
+          node tools/releaser/dist/workflows/distribution.js select-stable
+
       - name: Trigger via gh
         if: steps.stable.outputs.tag != ''
         env:

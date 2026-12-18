@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'tools/releaser/**'
+      - '.github/actions/setup-releaser/**'
       - 'app/scripts/push-release-assets/**'
       - '.github/workflows/container-publish.yml'
       - '.github/workflows/draft-release.yml'
@@ -12,7 +13,6 @@ on:
       - '.github/workflows/pr-to-update-choco.yml'
       - '.github/workflows/trigger-flatpak-update.yml'
       - '.github/scripts/test-release-provenance.py'
-      - '.github/scripts/select-stable-tag.sh'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'
       - '.github/scripts/start-package-release*.js'
@@ -31,6 +31,7 @@ on:
       - main
     paths:
       - 'tools/releaser/**'
+      - '.github/actions/setup-releaser/**'
       - 'app/scripts/push-release-assets/**'
       - '.github/workflows/container-publish.yml'
       - '.github/workflows/draft-release.yml'
@@ -39,7 +40,6 @@ on:
       - '.github/workflows/pr-to-update-choco.yml'
       - '.github/workflows/trigger-flatpak-update.yml'
       - '.github/scripts/test-release-provenance.py'
-      - '.github/scripts/select-stable-tag.sh'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'
       - '.github/scripts/start-package-release*.js'

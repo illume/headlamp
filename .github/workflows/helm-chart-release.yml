@@ -34,24 +34,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-releaser
       - name: Validate stable chart versions
         id: versions
         run: |
-          has_unstable_version=false
-          stable_version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          for chart in charts/*/Chart.yaml; do
-            version=$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0])["version"]' "$chart")
-            app_version=$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0])["appVersion"]' "$chart")
-            if [[ ! "$version" =~ $stable_version ]]; then
-              echo "Chart $chart has non-stable version $version; skipping chart publication"
-              has_unstable_version=true
-            fi
-            if [[ ! "$app_version" =~ $stable_version ]]; then
-              echo "Chart $chart has non-stable appVersion $app_version; skipping chart publication"
-              has_unstable_version=true
-            fi
-          done
-          echo "has-unstable-version=$has_unstable_version" >> "$GITHUB_OUTPUT"
+          node tools/releaser/dist/workflows/charts.js validate
 
       - name: Check chart image build
         if: steps.versions.outputs.has-unstable-version == 'false'
@@ -61,23 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRIGGERED_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          for chart in charts/*/Chart.yaml; do
-            tag="v$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0]).fetch("appVersion")' "$chart")"
-            if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
-              if [[ "$TRIGGERED_TAG" != "$tag" ]]; then
-                echo "Ignoring container build for $TRIGGERED_TAG; $chart uses $tag."
-                exit 0
-              fi
-              continue
-            fi
-            runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/container-publish.yml/runs" \
-              -f event=push -f branch="$tag" -f status=success --jq '.total_count')
-            if [[ ! "$runs" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::notice::Waiting for a successful container build for $tag before releasing $chart."
-              exit 0
-            fi
-          done
-          echo "ready=true" >> "$GITHUB_OUTPUT"
+          node tools/releaser/dist/workflows/charts.js build
 
   release:
     # Users verify chart signatures and provenance against this workflow on
@@ -88,7 +59,7 @@ jobs:
       needs.detect-prerelease.outputs.ready == 'true'
     concurrency:
       group: helm-chart-release
-      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write # need to write a commit to the repo
       packages: write # need to push chart to ghcr
@@ -101,20 +72,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/setup-releaser
       - name: Install Cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
       - name: Verify chart image revisions
         shell: bash
         run: |
-          for chart in charts/*/Chart.yaml; do
-            tag="v$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0]).fetch("appVersion")' "$chart")"
-            commit=$(git rev-parse --verify "refs/tags/${tag}^{commit}")
-            cosign verify "ghcr.io/headlamp-k8s/headlamp:$tag" \
-              --certificate-identity "https://github.com/kubernetes-sigs/headlamp/.github/workflows/container-publish.yml@refs/tags/$tag" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-              --certificate-github-workflow-sha "$commit"
-          done
+          node tools/releaser/dist/workflows/charts.js verify-image
 
       - name: Configure Git
         run: |
@@ -171,37 +136,7 @@ jobs:
           CR_KEY: "${{ secrets.GPG_SIGNING_KEY_NAME }}"
           CR_SIGN: 'true'
         run: |
-          published=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq '.[] | select(.draft == false) | .tag_name')
-          mkdir -p .cr-release-packages
-          pending=()
-          verify=()
-          for chart in charts/*; do
-            [ -f "$chart/Chart.yaml" ] || continue
-            metadata=$(helm show chart "$chart")
-            name=$(awk '/^name:/ { print $2; exit }' <<< "$metadata")
-            version=$(awk '/^version:/ { print $2; exit }' <<< "$metadata")
-            tag="${name}-helm-${version}"
-            if grep -qxF "$tag" <<< "$published"; then
-              echo "$tag is already published; skipping packaging."
-              # Preserve same-commit retries of signing and attestation.
-              if [[ "$(git rev-parse --verify "refs/tags/${tag}^{commit}")" == "$GITHUB_SHA" ]]; then
-                verify+=("$chart")
-              fi
-              continue
-            fi
-            if git show-ref --verify --quiet "refs/tags/$tag" &&
-              [[ "$(git rev-parse "refs/tags/${tag}^{commit}")" != "$GITHUB_SHA" ]]; then
-              echo "::error::Unpublished $tag already points to another commit."
-              exit 1
-            fi
-            cr package "$chart" --package-path .cr-release-packages --config .github/cr.yaml
-            test -s ".cr-release-packages/${name}-${version}.tgz"
-            test -s ".cr-release-packages/${name}-${version}.tgz.prov"
-            pending+=("$chart")
-            verify+=("$chart")
-          done
-          (IFS=,; echo "pending=${pending[*]}"; echo "verify=${verify[*]}") >> "$GITHUB_OUTPUT"
+          node tools/releaser/dist/workflows/charts.js package
 
       - name: Create signed chart tags
         if: steps.packages.outputs.pending != ''
@@ -252,16 +187,13 @@ jobs:
             created_tags="${created_tags} ${tag}"
           done
 
-      - name: Publish packaged charts and update the index
+      - name: Publish new chart releases
         if: steps.packages.outputs.pending != ''
         shell: bash
         env:
           CR_TOKEN: "${{ github.token }}"
         run: |
-          mkdir -p .cr-index
-          cr upload -o "$GITHUB_REPOSITORY_OWNER" -r "${GITHUB_REPOSITORY#*/}" \
-            -c "$GITHUB_SHA" --config .github/cr.yaml --make-release-latest=false
-          cr index -o "$GITHUB_REPOSITORY_OWNER" -r "${GITHUB_REPOSITORY#*/}" --config .github/cr.yaml --push
+          node tools/releaser/dist/workflows/charts.js upload
 
       - name: Clean up orphaned chart tags on failure
         if: (failure() || cancelled()) && steps.sign_tags.outputs.created_tags != ''
@@ -282,13 +214,14 @@ jobs:
             fi
           done
 
-      - name: Push Charts to GHCR
-        if: steps.packages.outputs.pending != ''
+      - name: Deliver released charts to Pages and GHCR
+        if: steps.packages.outputs.verify != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CR_TOKEN: ${{ github.token }}
+          CHANGED_CHARTS: ${{ steps.packages.outputs.verify }}
         run: |
-          shopt -s failglob
-          for pkg in .cr-release-packages/*.tgz; do
-            helm push "${pkg}" oci://ghcr.io/${{ github.repository }}/charts
-          done
+          node tools/releaser/dist/workflows/charts.js deliver
 
       # Only sign releases created from this commit. A re-run
       # adds any signature or provenance the previous attempt didn't. The GPG

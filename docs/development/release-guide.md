@@ -163,16 +163,21 @@ Start the final stable branch from updated `main` after those fixes merge.
 See the
 [prerelease workflow](https://github.com/kubernetes-sigs/headlamp/tree/main/tools/releaser#prerelease-workflow).
 
-Only the newest stable tag is promoted to the Docker extension and chart
-update PR. Older container builds that finish late are skipped. The chart
+GHCR `latest`, the Docker extension and the chart update PR require both
+GitHub's published Latest release and a successful, signed image build for
+that tag and commit. Whichever finishes last triggers another check. The chart
 update also skips a downgrade of either version already on `main`.
 **Release Charts** waits for a successful tag-triggered container build for
 the chart's `appVersion`. If `main` arrives first, the matching successful
 container workflow triggers another check. Before creating any chart tag,
 the workflow verifies the image signature against the app tag and commit.
+If indexing or the OCI push fails after the GitHub chart release is created,
+rerun the same workflow on the same commit. It reuses the released archive
+and GPG provenance, repairs missing destinations independently, and refuses
+to overwrite conflicting digests.
 Publishing a maintenance release below an existing stable version does not
-make it GitHub's latest release. Chocolatey and Flatpak updates require the
-newest stable tag to match GitHub's latest published release.
+make it GitHub's latest release. Chocolatey and Flatpak use the published
+Latest release, even if a higher tag exists for an unpublished draft.
 Keep non-app display names prefixed with `headlamp-` (including
 `headlamp-pluginctl X.Y.Z`); older desktop clients parse other names as app versions.
 
@@ -206,8 +211,8 @@ uses Cosign v3 to verify the signed checksum manifest and signed build
 provenance against the tagged commit. It checks the remote tag and queues
 **Publish Headlamp release** on `main`. This workflow excludes concurrent
 asset uploads for that version, repeats verification, and decides which
-stable release is latest while other publications wait. It dispatches the
-Chocolatey and Flatpak workflows explicitly for a new latest release.
+stable release is latest while other publications wait. It dispatches
+Chocolatey, Flatpak, image promotion and chart updates for a new latest release.
 Wait for it to finish. If the CLI disconnects, inspect the Actions run
 before retrying. Publishing in the GitHub UI bypasses these safeguards.
 

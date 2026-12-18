@@ -120,8 +120,11 @@ prerelease publishes its versioned container image and release assets. The
 stable-only Homebrew, winget, Chocolatey, Flatpak, Helm chart, Docker extension,
 and Minikube updates. A prerelease does not advance the container's `latest`
 tag or overwrite another versioned image, even on manual dispatch.
-Stable builds also push the versioned image first. A separate queued job
-advances `latest` to the signed digest only for the newest stable tag.
+Stable builds also push the versioned image first. The Docker extension
+workflow promotes its signed digest to GHCR `latest` only when the same
+version is GitHub's published Latest release. Both publication and build
+completion recheck those conditions. Unpublished tags do not select or
+block a stable release.
 Manual container builds do not push by default. A manual stable build may
 push non-release aliases only. To rebuild a signed canonical image, rerun
 the original tag-triggered workflow rather than dispatching a manual build.
@@ -264,7 +267,7 @@ rechecks the draft ID, verified asset metadata, signed contents and tag
 before deciding whether the release should become GitHub's latest.
 
 Stopping the CLI does not cancel a queued publication. Inspect the printed
-Actions URL before retrying. If only a Chocolatey or Flatpak dispatch fails,
+Actions URL before retrying. If only a distribution workflow dispatch fails,
 the app is already published; retry that distribution workflow separately.
 
 Push the tag to the remote, associate it with the GitHub release draft, and publish the release. You will be prompted for confirmation unless `--force` is used. The release tag must exist locally and be signed (see `releaser tag`). After pushing the tag, it stops without publishing if GitHub reports the tag as missing, unsigned, or with an invalid signature (for example one made with an expired key), unless `--allow-unsigned` is passed; it only warns if GitHub can't attribute the signature to your account, for example because your signing key is not registered on your GitHub account, or couldn't check it right now.
