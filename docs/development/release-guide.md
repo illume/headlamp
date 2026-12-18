@@ -11,13 +11,15 @@ The idea is that we list the steps here as a guide and automate it along the way
 
 We follow the [semantic versioning](https://semver.org/) guide.
 
-## Steps to perform a Headlamp release  
+## Steps to perform a Headlamp release
 
 When ready to perform a release (changes worth releasing since last time is done, QA is done), then:
 
 ### 1. Create a new branch
 
-Create a new branch called "rc-X.Y.Z" where X.Y.Z is the new release version.
+The releaser creates `hl-rc-X.Y.Z` in step 2. If preparing the release
+manually, create that branch yourself. The upload workflow also accepts
+the older `rc-X.Y.Z` convention. Use the same branch for all platforms.
 
 ### 2. Bump the app “version”
 
@@ -48,8 +50,6 @@ Bug fix: make a branch off the tag, and cherry pick everything in. Or make a bra
 git log v0.25.0.. --oneline
 ```
 
-
-
 ### 3. Start a release draft
 
 Start a release draft by manually running the "Create release draft" action (it's important to give it the right release name as it creates links with that number in the draft):
@@ -68,15 +68,14 @@ Then go to the release draft created in the previous step and fill it accordingl
 
 Look at previous releases. Write for humans: no context part, like "frontend:". Put github user name in "(thanks @XXX )" at end of line for external contributors.
 
-
 ### 5. App signing
 
 The build scripts handle app signing.
 
 ### 6. Generate Apps
 
-Generate the apps for each the Linux, Windows, and Mac platforms by running the "Build and upload PLATFORM artifact" actions against the "rc-X.Y.Z".
-Use `releaser ci app --build rc-X.Y.Z`, or select `rc-X.Y.Z` both under **Use
+Push the release branch to `origin` and generate the Linux, Windows, and Mac apps from it.
+Use `releaser ci app --build hl-rc-X.Y.Z`, or select `hl-rc-X.Y.Z` both under **Use
 workflow from** and as the build branch. The workflows only generate the build
 provenance for the apps when they run from the branch they build, and the
 assets can't be uploaded to the release without it (see step 8).
@@ -112,6 +111,11 @@ so always use the workflow, and make sure it succeeded before publishing the
 release. `releaser check X.Y.Z` also reports a missing signature or provenance
 (see step 9).
 
+Replacing payloads invalidates the previous checksum signature until the
+upload finishes. If a run fails, repair the affected assets and wait for a
+successful upload before publishing. Once the tag exists, the build runs
+for a repair must match its commit, not a newer release branch tip.
+
 Do not upload assets manually with `app/scripts/push-release-assets/push-release-assets.js`,
 because that skips signing. If you need to add or replace an asset, re-run the
 workflow with the run ID of the build that produced it (set `force` if the
@@ -124,12 +128,24 @@ requested draft release by enabling **Allow non-main**; force uploads remain
 blocked outside `main`. Always rerun the workflow from `main` before publishing
 so `checksums.txt` receives the trusted Sigstore identity.
 
-
 ### 9. Push the new tag
 
-Go to the main branch and merge the rc-X.Y.Z in, then create a **signed** tag
-(notice the **v** before the version number). Use `releaser tag`, which signs
-the tag by default, or:
+For alpha, beta, and RC releases, **do not merge into `main`**: tag the
+tested release branch directly. See the
+[prerelease workflow](https://github.com/kubernetes-sigs/headlamp/tree/main/tools/releaser#prerelease-workflow).
+
+For a stable feature release only, fast-forward `main` to the exact commit
+built in step 6. If the merge changes the commit, rebuild and upload all
+platforms from the new release commit before tagging.
+
+```shell
+git checkout main
+git merge --ff-only hl-rc-X.Y.Z
+git push origin main
+```
+
+Create a **signed** tag (notice the **v** before the version number).
+Use `releaser tag`, which signs the tag by default, or:
 
 ```shell
 git tag -s vX.Y.Z -m "Release X.Y.Z"
@@ -153,24 +169,10 @@ latest commit on `main`. That commit may not be the release commit (this
 happened with v0.44.0).
 :::
 
-
-Push the new release commit and tags:
-
-Note: DO NOT RUN THIS BELOW EXCEPT ON NEW FEATURE RELEASES.
-
-```shell
-git checkout main
-
-git merge rc-X.Y.X \# (this should NOT create a merge commit since the bump commit is the only difference)
-
-git push origin main
-
-git push \--tags
-```
-
-Then publish the release with `releaser publish X.Y.Z`, which checks that the
-tag is signed, attaches it to the draft, and publishes the draft. If you publish
-the draft from the GitHub UI instead, select the existing `vX.Y.Z` tag.
+Then publish with `releaser publish X.Y.Z`. Before pushing the tag, the tool
+uses Cosign v3 to verify the signed checksum manifest and signed build
+provenance against the tagged commit. It checks the remote tag and publishes
+the draft. Publishing in the GitHub UI bypasses these checks.
 
 However you uploaded the assets, created the tag, or published the release, run
 `releaser check X.Y.Z` before publishing and again afterwards. It fails if the

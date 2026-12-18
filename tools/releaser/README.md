@@ -7,6 +7,7 @@ A CLI tool for managing Headlamp releases. It automates version bumping, tagging
 - **Node.js** >= 20.11.1
 - **npm** >= 10.0.0
 - **Git** (with push access to the repository)
+- **Cosign v3** on `PATH` for `releaser publish` (see [Verifying Releases](../../docs/installation/verify-releases.md))
 - **GitHub Personal Access Token** with `repo`, `workflow`, and `read:packages` scopes, set as the `GITHUB_TOKEN` environment variable
 
 ## Setup
@@ -43,8 +44,12 @@ releaser start 0.42.0
 #    Run the "Create Release Draft" workflow (.github/workflows/draft-release.yml)
 #    via the GitHub Actions UI with releaseName: 0.42.0
 
-# 3. Create the release tag (reads version from app/package.json,
-#    creates a signed, annotated git tag v0.42.0)
+# 3. Build and upload from the exact commit you will tag.
+git push --set-upstream origin hl-rc-0.42.0
+releaser ci app --build hl-rc-0.42.0
+# After all builds pass, run "Upload Release Assets" from main with
+# release_name: 0.42.0 and the comma-separated run IDs.
+# For stable releases, fast-forward main to the tested commit before tagging.
 releaser tag
 
 # 4. Verify the draft release and its required artifacts before publishing
@@ -59,6 +64,66 @@ releaser publish 0.42.0
 #    (also checks container images, Homebrew, winget, Chocolatey, Flatpak, etc.)
 releaser check 0.42.0
 ```
+
+## Prerelease Workflow
+
+Use strict semantic versions for prereleases. Pass the version to `releaser`
+without the leading `v`; the tool adds the prefix to the git tag automatically.
+Recommended forms are:
+
+- `0.47.0-alpha.1`
+- `0.47.0-beta.1`
+- `0.47.0-rc.1`
+
+Do not use `0.47.0rc1` (it has no prerelease separator) or
+`0.47.0+rc.1` (build metadata is not supported). `0.47.0-rc1` is valid
+SemVer, but the dotted form `0.47.0-rc.1` is preferred so numbered
+prereleases sort consistently.
+
+For example, to create the first 0.47 release candidate:
+
+```bash
+export GITHUB_TOKEN=your-token-here
+
+# Creates and commits on hl-rc-0.47.0-rc.1.
+releaser start 0.47.0-rc.1
+git push --set-upstream origin hl-rc-0.47.0-rc.1
+
+# Build all desktop platforms from the release branch.
+releaser ci app --build hl-rc-0.47.0-rc.1
+
+# Run "Create Release Draft" with releaseName: 0.47.0-rc.1.
+# Versions containing "-" are automatically marked as GitHub prereleases.
+# The draft display name is "headlamp-0.47.0-rc.1" so older stable clients
+# do not offer it as an update.
+# After the builds succeed, run "Upload Release Assets" from main with the same
+# release_name and the build workflow run IDs.
+
+# Create v0.47.0-rc.1 and verify the draft assets.
+releaser tag
+releaser check 0.47.0-rc.1
+
+# Push the signed tag, associate it with the draft, and publish it.
+releaser publish 0.47.0-rc.1
+
+# Wait for the "Publish container" workflow triggered by the tag to succeed.
+releaser check 0.47.0-rc.1
+```
+
+The same process works for `0.47.0-alpha.1` and `0.47.0-beta.1`. A
+prerelease publishes its versioned container image and release assets. The
+`releaser check` command verifies that image after publication, but it skips
+stable-only Homebrew, winget, Chocolatey, Flatpak, Helm chart, Docker extension,
+and Minikube updates. A prerelease does not advance the container's `latest`
+tag or overwrite another versioned image, even on manual dispatch.
+MSI installers are not uploaded for prereleases because Windows Installer
+uses a numeric-only `ProductVersion` and cannot represent their ordering;
+Windows NSIS installers remain available. The final stable release uses the
+normal version `0.47.0` and follows the standard workflow.
+
+Do **not** merge an `hl-rc-<prerelease>` branch into `main` before publishing
+it. Tag and release the prerelease directly from the release branch. The final
+stable release is merged/promoted separately.
 
 ## Usage
 
@@ -76,7 +141,8 @@ releaser check <release-version>
 releaser check 0.42.0
 ```
 
-For published releases, this also checks extended assets such as container images, Homebrew, winget, Chocolatey, Flatpak, Docker extension, Helm, and Minikube.
+For published prereleases, this also checks the exact `v<version>` container
+tag. For stable releases it checks the other distribution channels as well.
 
 ### `start` — Start a new release
 
@@ -97,6 +163,11 @@ releaser start <release-version> [options]
 ```bash
 # Create a release branch and bump version
 releaser start 0.42.0
+
+# Create an alpha, beta, or release-candidate branch
+releaser start 0.47.0-alpha.1
+releaser start 0.47.0-beta.1
+releaser start 0.47.0-rc.1
 
 # Bump version on the current branch
 releaser start 0.42.0 --no-branch
@@ -122,6 +193,14 @@ To check the signature of a tag:
 - **On GitHub**, after pushing it: open the tag on the [tags page](https://github.com/kubernetes-sigs/headlamp/tags) and look for the **Verified** label. `releaser check` and `releaser publish` check this too.
 
 ### `publish` — Publish a release
+
+Before pushing, `publish` uses Cosign to verify the checksum signature from
+the `main` upload workflow. It compares each payload's GitHub SHA-256 digest
+with the signed manifest and verifies that each payload has signed build
+provenance for the commit the local tag points to. `--force` and
+`--allow-unsigned` do not bypass these checks. If the release commit changes,
+rebuild and upload all platforms together. Once the tag exists, repairs must
+use that tagged commit, even if the release branch has moved or been deleted.
 
 Push the tag to the remote, associate it with the GitHub release draft, and publish the release. You will be prompted for confirmation unless `--force` is used. The release tag must exist locally and be signed (see `releaser tag`). After pushing the tag, it stops without publishing if GitHub reports the tag as missing, unsigned, or with an invalid signature (for example one made with an expired key), unless `--allow-unsigned` is passed; it only warns if GitHub can't attribute the signature to your account, for example because your signing key is not registered on your GitHub account, or couldn't check it right now.
 
