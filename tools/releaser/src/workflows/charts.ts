@@ -3,8 +3,9 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as semver from 'semver';
 import { imageVerificationArgs } from '../utils/github.js';
 import { isPrereleaseVersion, isValidVersion } from '../utils/version.js';
@@ -121,6 +122,38 @@ function packageCharts(): void {
   output('verify', verify.join(','));
 }
 
+/** Sign only new versions and report even a partial set of pushes for the cleanup step. */
+function signTags(): void {
+  const pending = env('PENDING').split(',');
+  const home = mkdtempSync(join(tmpdir(), 'hl-gpg-'));
+  const wrapper = join(home, 'sign');
+  const created: string[] = [];
+  const previous = process.env.GNUPGHOME;
+  try {
+    process.env.GNUPGHOME = home;
+    run('gpg', '--batch', '--import', env('CR_KEYRING'));
+    const keys = read('gpg', '--batch', '--list-secret-keys', '--with-colons', env('GPG_SIGNING_KEY_NAME'));
+    const fingerprint = keys.split('\n').find(line => line.startsWith('fpr:'))?.split(':')[9];
+    if (!fingerprint) throw new Error('Failed to resolve GPG signing key.');
+    writeFileSync(wrapper, '#!/bin/sh\nexec gpg --batch --yes --pinentry-mode loopback --passphrase-file "$CR_PASSPHRASE_FILE" "$@"\n', { mode: 0o700 });
+    for (const { directory, name, version } of charts()) {
+      if (!pending.includes(directory)) continue;
+      const tag = `${name}-helm-${version}`;
+      if (read('git', 'tag', '--list', tag)) continue;
+      run('git', '-c', `user.signingkey=${fingerprint}`, '-c', `gpg.program=${wrapper}`,
+        'tag', '-s', tag, '-m', `Release ${tag}`);
+      run('git', 'tag', '-v', tag);
+      run('git', 'push', 'origin', `refs/tags/${tag}`);
+      created.push(tag);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.GNUPGHOME;
+    else process.env.GNUPGHOME = previous;
+    rmSync(home, { recursive: true, force: true });
+    output('created_tags', created.join(' '));
+  }
+}
+
 function crArgs(): string[] {
   const [owner, repository] = env('GITHUB_REPOSITORY').split('/');
   return ['-o', owner, '-r', repository, '--config', '.github/cr.yaml'];
@@ -202,6 +235,7 @@ await step({
   build: checkBuild,
   'verify-image': verifyImages,
   package: packageCharts,
+  'sign-tags': signTags,
   upload: () => run('cr', 'upload', ...crArgs(), '-c', env('GITHUB_SHA'), '--make-release-latest=false'),
   deliver
 });
