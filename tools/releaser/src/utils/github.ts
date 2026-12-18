@@ -1085,6 +1085,25 @@ export function releaseWorkflowConfigs(
   return workflows;
 }
 
+/** Return the exact run created by GitHub, never a guess based on recent runs. */
+export async function dispatchWorkflow(workflow: ReleaseWorkflowConfig, ref: string): Promise<number> {
+  const response = await getOctokit().request('POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
+    owner: OWNER,
+    repo: REPO,
+    workflow_id: workflow.workflowId,
+    ref,
+    inputs: workflow.inputs,
+    return_run_details: true
+  });
+  const details: unknown = response.data;
+  if (!details || typeof details !== 'object' || !('workflow_run_id' in details) ||
+      typeof details.workflow_run_id !== 'number' || !Number.isSafeInteger(details.workflow_run_id) ||
+      details.workflow_run_id <= 0) {
+    throw new Error(`GitHub did not return the ${workflow.name} run ID. Check Actions before retrying.`);
+  }
+  return details.workflow_run_id;
+}
+
 /**
  * Verify each dispatch's own run against the requested commit. Concurrent
  * builds of the same commit cannot be distinguished by their timestamps.
@@ -1113,22 +1132,9 @@ export async function triggerBuildWorkflows(
   for (const workflow of workflows) {
     try {
       console.log(chalk.blue(`  Triggering ${workflow.name} build workflow...`));
-      const response = await octokit.request('POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
-        owner: OWNER,
-        repo: REPO,
-        workflow_id: workflow.workflowId,
-        ref: gitRef,
-        inputs: workflow.inputs,
-        return_run_details: true
-      });
-      const details: unknown = response.data;
-      if (!details || typeof details !== 'object' || !('workflow_run_id' in details) ||
-          typeof details.workflow_run_id !== 'number' || !Number.isSafeInteger(details.workflow_run_id) ||
-          details.workflow_run_id <= 0) {
-        throw new Error(`GitHub did not return the ${workflow.name} run ID. Check Actions before retrying.`);
-      }
+      const runId = await dispatchWorkflow(workflow, gitRef);
       const { data: run } = await octokit.actions.getWorkflowRun({
-        owner: OWNER, repo: REPO, run_id: details.workflow_run_id
+        owner: OWNER, repo: REPO, run_id: runId
       });
       if (run.head_sha !== requestedCommit.sha) {
         throw new Error(`Run ${run.id} built ${run.head_sha}; expected ${requestedCommit.sha} for ${gitRef}.`);

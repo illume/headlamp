@@ -52,7 +52,9 @@ git log v0.25.0.. --oneline
 
 ### 3. Start a release draft
 
-Start a release draft by manually running the "Create release draft" action (it's important to give it the right release name as it creates links with that number in the draft):
+Run `releaser draft X.Y.Z` and follow the printed workflow URL until it
+succeeds. Alternatively, run **Create Release Draft** from `main` in
+GitHub Actions with `releaseName` set to the version without a leading `v`:
 
 ![Release Version](release-version.png)
 
@@ -86,9 +88,10 @@ Download and test the artifacts from step 6. Once verified, proceed to step 8 to
 
 ### 8. Push Assets
 
-Upload the assets to the release by running the **Upload Release Assets**
-workflow (`.github/workflows/push-release-assets.yml`) from the GitHub Actions
-UI. The workflow selects exactly one release by its `vX.Y.Z` tag, not its
+Run `releaser upload X.Y.Z --run-ids 101,202,303`, substituting the IDs of
+the tested builds, and wait for the linked workflow to succeed. Alternatively,
+run **Upload Release Assets** from the GitHub Actions UI.
+The workflow selects exactly one release by its `vX.Y.Z` tag, not its
 display name, and uses that release ID through final verification.
 Run it from the `main` branch, not the release branch: users verify the
 signature against the workflow on `main`, so the workflow refuses to run from

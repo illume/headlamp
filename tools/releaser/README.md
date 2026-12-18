@@ -41,14 +41,14 @@ export GITHUB_TOKEN=your-token-here
 releaser start 0.42.0
 
 # 2. Create the GitHub draft release
-#    Run the "Create Release Draft" workflow (.github/workflows/draft-release.yml)
-#    via the GitHub Actions UI with releaseName: 0.42.0
+releaser draft 0.42.0
 
 # 3. Build and upload from the exact commit you will tag.
 git push --set-upstream origin hl-rc-0.42.0
 releaser ci app --build hl-rc-0.42.0
-# After all builds pass, run "Upload Release Assets" from main with
-# release_name: 0.42.0 and the comma-separated run IDs.
+# After the draft and builds succeed, substitute the IDs of the tested builds.
+releaser upload 0.42.0 --run-ids 101,202,303
+# Wait for the upload to succeed.
 # For stable releases, fast-forward main to the tested commit before tagging.
 releaser tag
 
@@ -92,14 +92,14 @@ git push --set-upstream origin hl-rc-0.47.0-rc.1
 # Build all desktop platforms from the release branch.
 releaser ci app --build hl-rc-0.47.0-rc.1
 
-# Run "Create Release Draft" with releaseName: 0.47.0-rc.1.
-# Versions containing "-" are automatically marked as GitHub prereleases.
-# The draft display name is "headlamp-0.47.0-rc.1" so older stable clients
-# do not offer it as an update.
-# After the builds succeed, run "Upload Release Assets" from main with the same
-# release_name and the build workflow run IDs.
+# Create a GitHub prerelease draft named headlamp-0.47.0-rc.1.
+releaser draft 0.47.0-rc.1
 
-# Create v0.47.0-rc.1 and verify the draft assets.
+# Once the draft and builds succeed, replace the example IDs with the
+# tested build run IDs printed by ci app (not the draft run ID).
+releaser upload 0.47.0-rc.1 --run-ids 101,202,303
+
+# After the upload succeeds, create v0.47.0-rc.1 and verify the draft assets.
 releaser tag
 releaser check 0.47.0-rc.1
 
@@ -176,6 +176,21 @@ releaser start 0.47.0-rc.1
 # Bump version on the current branch
 releaser start 0.42.0 --no-branch
 ```
+
+### `draft` and `upload` — Dispatch release workflows
+
+```bash
+releaser draft <release-version> [--force]
+releaser upload <release-version> --run-ids <id[,id,id]> [--force]
+```
+
+Both commands run the existing GitHub Actions workflows from `main` and
+print a run URL. Dispatch is asynchronous: wait for completion at that URL.
+`draft` uses the workflow's protected `headlamp-` name for prereleases so
+older clients ignore them. `upload` takes one tested run ID per platform
+and can also replace a subset of a draft's assets. Neither command publishes
+the release. `--force` skips confirmation only; it does not enable the
+workflow's force-upload option for published releases.
 
 ### `tag` — Create a release tag
 
