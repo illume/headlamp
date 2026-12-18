@@ -222,6 +222,25 @@ class ReleaseChannelTests(unittest.TestCase):
                     LATEST_HEADLAMP_TAG="v0.9.0", chart=f'version: "{chart}"\nappVersion: {app}\n',
                 )
 
+    def test_chart_waits_for_its_container_and_retries_on_completion(self):
+        chart = 'version: 0.47.1\nappVersion: "0.47.0"\n'
+        with tempfile.TemporaryDirectory() as tools:
+            gh = Path(tools) / "gh"
+            gh.write_text('#!/bin/sh\ncase "$*" in *branch=v0.47.0*) echo "$RUNS";; *) exit 1;; esac\n')
+            gh.chmod(0o755)
+            for event, tag, runs, expected in (
+                ("push", "", "0", ""),
+                ("workflow_dispatch", "", "1", "ready=true"),
+                ("workflow_run", "v0.46.1", "1", ""),
+                ("workflow_run", "v0.47.0", "0", "ready=true"),
+            ):
+                with self.subTest(event=event, tag=tag):
+                    self.assertEqual(self.run_step(
+                        "helm-chart-release", "Check chart image build", chart=chart,
+                        PATH=tools + os.pathsep + os.environ["PATH"], RUNS=runs,
+                        GITHUB_EVENT_NAME=event, TRIGGERED_TAG=tag,
+                    ), expected)
+
     def test_stable_chart_and_app_versions(self):
         """Check both YAML scalars, including quoted versions and embedded whitespace."""
         for version, app_version, blocked in (

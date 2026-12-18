@@ -148,6 +148,10 @@ platforms from the new release commit before tagging.
 Only the newest stable tag is promoted to the Docker extension and chart
 update PR. Older container builds that finish late are skipped. The chart
 update also skips a downgrade of either version already on `main`.
+**Release Charts** waits for a successful tag-triggered container build for
+the chart's `appVersion`. If `main` arrives first, the matching successful
+container workflow triggers another check. Before creating any chart tag,
+the workflow verifies the image signature against the app tag and commit.
 
 ```shell
 git checkout main
