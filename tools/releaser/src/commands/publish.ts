@@ -18,21 +18,64 @@ import chalk from 'chalk';
 import inquirer from 'inquirer';
 import {
   getRelease,
+  checkArtifactsForRelease,
+  expectedReleaseName,
   publishDraftRelease,
-  associateTagWithRelease,
   getTagVerification,
   evaluateReleaseTag,
   ReleaseTagCheck,
   TagVerification,
 } from '../utils/github.js';
-import { isReleaseTagSigned, pushTag } from '../utils/git.js';
-import { sanitizeVersion, isValidVersion } from '../utils/version.js';
+import { isReleaseTagSigned, pushTag, releaseTagTarget } from '../utils/git.js';
+import { verifyReleaseIntegrity } from '../utils/provenance.js';
+import { sanitizeVersion, isValidVersion, isPrereleaseVersion } from '../utils/version.js';
 
 interface PublishOptions {
   force?: boolean;
   allowUnsigned?: boolean;
 }
 
+/**
+ * Return the first mismatch in draft status, tag, prerelease classification,
+ * display name or required files, or null if publication may proceed to
+ * signature and provenance verification.
+ */
+export function releaseDraftError(
+  version: string,
+  release: { draft: boolean; name: string | null; tag_name: string; prerelease: boolean },
+  artifactsComplete: boolean
+): string | null {
+  if (!release.draft) {
+    return `Release v${version} is not a draft.`;
+  }
+  if (release.tag_name !== `v${version}`) {
+    return `Release draft is tagged ${release.tag_name || '(none)'}; expected v${version}.`;
+  }
+  const expectedPrerelease = isPrereleaseVersion(version);
+  if (release.prerelease !== expectedPrerelease) {
+    return (
+      `Release v${version} has prerelease=${release.prerelease}; ` +
+      `expected prerelease=${expectedPrerelease}.`
+    );
+  }
+  const expectedName = expectedReleaseName(version);
+  if (release.name !== expectedName) {
+    return `Release v${version} is named "${release.name}"; expected "${expectedName}".`;
+  }
+  if (!artifactsComplete) {
+    return `Release v${version} is missing required artifacts.`;
+  }
+  return null;
+}
+
+/**
+ * Verify the draft's signed checksums and build provenance against the local
+ * tag commit before pushing. After checking the remote tag, publish the
+ * verified assets with the version's canonical name and release status.
+ *
+ * `force` skips confirmation only. `allowUnsigned` relaxes tag signing, not
+ * the asset checks or the requirement that the remote tag match the local one.
+ */
 export async function publishRelease(releaseVersion: string, options: PublishOptions): Promise<void> {
   const version = sanitizeVersion(releaseVersion);
   if (!isValidVersion(version)) {
@@ -56,6 +99,21 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
   console.log(chalk.blue(`Publishing release v${version}...`));
 
   try {
+    const tag = releaseTagTarget(version);
+    const releaseDraft = await getRelease(version);
+    if (!releaseDraft) {
+      console.error(chalk.red(`Error: No release draft found for version ${version}`));
+      process.exit(1);
+    }
+    const artifactsComplete = await checkArtifactsForRelease(releaseDraft);
+    const readinessError = releaseDraftError(version, releaseDraft, artifactsComplete);
+    if (readinessError) {
+      console.error(chalk.red(`Error: ${readinessError}`));
+      process.exit(1);
+    }
+    console.log(chalk.blue(`Verifying signed checksums and build provenance for ${tag.commit}...`));
+    await verifyReleaseIntegrity(releaseDraft, tag.commit);
+
     // Confirm unless --force is used
     if (!options.force) {
       const { confirmed } = await inquirer.prompt([
@@ -75,29 +133,15 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
 
     // Push the tag
     console.log(chalk.blue(`Pushing tag v${version} to remote...`));
-    pushTag(version);
+    pushTag(version, tag.object);
     console.log(chalk.green(`✅ Pushed tag v${version} to remote`));
 
-    if (!(await checkPushedTag(version, Boolean(options.allowUnsigned)))) {
+    if (!(await checkPushedTag(version, tag.object, Boolean(options.allowUnsigned)))) {
       process.exit(1);
     }
 
-    // Get the release draft
-    const releaseDraft = await getRelease(version);
-    if (!releaseDraft) {
-      console.error(chalk.red(`Error: No release draft found for version ${version}`));
-      process.exit(1);
-    }
-
-    // Associate the tag with the release
-    console.log(chalk.blue(`Associating tag v${version} with the release...`));
-    await associateTagWithRelease(releaseDraft.id, version);
-    console.log(chalk.green(`✅ Associated tag v${version} with the release`));
-
-    // Publish the release
     console.log(chalk.blue('Publishing the release...'));
-    await publishDraftRelease(releaseDraft.id);
-    console.log(chalk.green(`✅ Published release v${version}`));
+    await publishDraftRelease(releaseDraft, version);
 
     console.log(chalk.green(`\nRelease v${version} has been successfully published!`));
   } catch (error) {
@@ -130,24 +174,18 @@ export function shouldStopPublishing(
 }
 
 /**
- * Checks GitHub's verification status of the pushed tag. Prints an error and
- * returns false if publishing must stop; otherwise warns if GitHub does not
- * show the tag as verified, e.g. because the signing key is not registered as
- * a signing key on the tagger's GitHub account, and returns true.
+ * Retry a missing GitHub ref briefly, then apply the tag signing policy.
+ * Return false when the tag is missing or its signature is unacceptable.
+ * A lookup failure or a different tag object aborts publication even when
+ * unsigned tags are allowed.
  */
-async function checkPushedTag(version: string, allowUnsigned: boolean): Promise<boolean> {
+async function checkPushedTag(version: string, object: string, allowUnsigned: boolean): Promise<boolean> {
   const tag = `v${version}`;
-  let verification: TagVerification | null;
-  try {
-    // Retry briefly in case GitHub's API doesn't show the just-pushed tag yet.
-    verification = await getTagVerification(version);
-    for (let attempt = 1; !verification && attempt < 3; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      verification = await getTagVerification(version);
-    }
-  } catch (error) {
-    console.warn(chalk.yellow(`Warning: Could not check the verification status of tag ${tag}: ${error}`));
-    return true;
+  // Retry briefly in case GitHub's API doesn't show the just-pushed tag yet.
+  let verification = await getTagVerification(version, object);
+  for (let attempt = 1; !verification && attempt < 3; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    verification = await getTagVerification(version, object);
   }
 
   const result = evaluateReleaseTag(version, verification, false);

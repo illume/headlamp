@@ -57,13 +57,15 @@ export function packageHasContainerTag(
 interface ReleaseAsset {
   id: number;
   name: string;
+  digest?: string | null;
   size: number;
   browser_download_url: string;
   state: string;
   content_type: string;
 }
 
-interface GitHubRelease {
+/** Release metadata and the attached assets at the time of verification. */
+export interface GitHubRelease {
   id: number;
   name: string | null;
   tag_name: string;
@@ -234,38 +236,51 @@ export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Pro
   return allFound;
 }
 
-export async function publishDraftRelease(releaseId: number): Promise<void> {
-  const octokit = getOctokit();
-  await octokit.repos.updateRelease({
-    owner: OWNER,
-    repo: REPO,
-    release_id: releaseId,
-    draft: false
-  });
+/** Builds the fields applied when atomically publishing a release draft. */
+export function releasePublicationFields(version: string): {
+  name: string;
+  tag_name: string;
+  draft: false;
+  prerelease: boolean;
+  make_latest: 'true' | 'false';
+} {
+  const prerelease = Boolean(semver.prerelease(version));
+  return {
+    name: expectedReleaseName(version),
+    tag_name: `v${version}`,
+    draft: false,
+    prerelease,
+    make_latest: prerelease ? 'false' : 'true'
+  };
 }
 
 /**
- * Associates a tag with a release in GitHub.
- *
- * @param releaseId The ID of the release
- * @param version The version to associate (without 'v' prefix)
+ * Refuse to publish if the draft tag or verified assets changed. Set the
+ * display name, tag, prerelease flag and latest policy in the same request
+ * that publishes the draft, so a concurrent rename cannot expose an RC.
  */
-export async function associateTagWithRelease(releaseId: number, version: string): Promise<void> {
+export async function publishDraftRelease(release: GitHubRelease, version: string): Promise<void> {
   const octokit = getOctokit();
-  const tagName = `v${version}`;
-
-  try {
-    await octokit.repos.updateRelease({
-      owner: OWNER,
-      repo: REPO,
-      release_id: releaseId,
-      tag_name: tagName
-    });
-  } catch (error) {
-    console.error(chalk.red(`Error associating tag ${tagName} with release:`));
-    console.error(error);
-    throw error;
+  const { data: current }: { data: GitHubRelease } = await octokit.repos.getRelease({
+    owner: OWNER,
+    repo: REPO,
+    release_id: release.id
+  });
+  const unchanged = release.assets.every(asset => {
+    const latest = current.assets.find(other => other.id === asset.id);
+    return latest && releaseAssetIsReady(latest) &&
+      latest.name === asset.name && latest.digest === asset.digest;
+  });
+  if (!current.draft || current.tag_name !== release.tag_name ||
+      current.assets.length !== release.assets.length || !unchanged) {
+    throw new Error('The draft or its assets changed during verification. Recheck the release.');
   }
+  await octokit.repos.updateRelease({
+    owner: OWNER,
+    repo: REPO,
+    release_id: release.id,
+    ...releasePublicationFields(version)
+  });
 }
 
 /** The result of comparing a local file with the copy attached to a release. */
@@ -325,8 +340,10 @@ export interface TagVerification {
  * signed, so they are reported as unverified.
  *
  * @param version The version of the tag (without 'v' prefix)
+ * @param expectedObject When publishing, the exact local tag object pushed to origin.
+ * @throws If the remote ref points to a different object or the lookup fails.
  */
-export async function getTagVerification(version: string): Promise<TagVerification | null> {
+export async function getTagVerification(version: string, expectedObject?: string): Promise<TagVerification | null> {
   const octokit = getOctokit();
   let ref;
   try {
@@ -342,6 +359,9 @@ export async function getTagVerification(version: string): Promise<TagVerificati
     throw error;
   }
 
+  if (expectedObject && ref.object.sha !== expectedObject) {
+    throw new Error(`Remote tag v${version} differs from the tag used to verify the release assets.`);
+  }
   if (ref.object.type !== 'tag') {
     return { verified: false, reason: 'lightweight' };
   }

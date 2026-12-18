@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createReleaseTag, isReleaseTagSigned } from './git.js';
+import { createReleaseTag, isReleaseTagSigned, releaseTagTarget } from './git.js';
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe' });
 
@@ -62,6 +62,12 @@ describe('release tag signing', () => {
     createReleaseTag('1.0.0');
     assert.equal(isReleaseTagSigned('1.0.0'), true);
     assert.doesNotThrow(() => git('tag', '-v', 'v1.0.0'));
+    const commit = git('rev-parse', 'HEAD').trim();
+    git('commit', '-q', '--allow-empty', '-m', 'after release');
+    assert.deepEqual(releaseTagTarget('1.0.0'), {
+      object: git('rev-parse', 'refs/tags/v1.0.0').trim(),
+      commit,
+    });
   });
 
   it('creates an unsigned annotated tag when signing is turned off', () => {

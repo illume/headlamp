@@ -114,14 +114,24 @@ export function isReleaseTagSigned(version: string): boolean {
   }
 }
 
-export function pushTag(version: string): void {
+/** Pin both the tag object to push and the commit its release binaries must come from. */
+export function releaseTagTarget(version: string): { object: string; commit: string } {
+  /** Resolve one exact Git object or fail rather than substituting the current checkout. */
+  const resolve = (ref: string) =>
+    execFileSync('git', ['rev-parse', '--verify', ref], { encoding: 'utf8' }).trim();
+  const object = resolve(`refs/tags/v${version}`);
+  return { object, commit: resolve(`${object}^{commit}`) };
+}
+
+/** Push the exact tag checked before publication even if the local ref moves. */
+export function pushTag(version: string, object: string): void {
   if (!isValidVersion(version)) {
     console.error(`Error: Invalid semantic version format "${version}".`);
     process.exit(1);
   }
 
   try {
-    execFileSync('git', ['push', 'origin', `v${version}`], { stdio: 'inherit' });
+    execFileSync('git', ['push', 'origin', `${object}:refs/tags/v${version}`], { stdio: 'inherit' });
   } catch (error) {
     console.error(`Error: Failed to push tag v${version} to origin`);
     console.error(error);
