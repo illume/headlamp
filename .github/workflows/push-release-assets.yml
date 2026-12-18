@@ -8,7 +8,7 @@ on:
         required: true
       run_ids:
         description: 'Comma-separated run IDs of workflows with artifacts to download'
-        required: false
+        required: true
       force:
         description: 'Force upload even if the release is no longer a draft'
         type: boolean
@@ -31,7 +31,8 @@ jobs:
       group: release-assets-${{ inputs.release_name }}
       cancel-in-progress: false
     permissions:
-      contents: write # need to write to releases and download artifacts
+      actions: read # inspect source runs and download their artifacts
+      contents: write # update the release
       id-token: write # needed for cosign keyless signing via GitHub OIDC
     steps:
       # Users verify the checksums signature against this workflow on main, so
@@ -63,26 +64,114 @@ jobs:
       - name: Create artifacts directory
         run: mkdir -p ./artifacts
 
-      - name: Download artifacts from workflow runs
-        if: ${{ inputs.run_ids != '' }}
+      - name: Validate source build runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NAME: ${{ inputs.release_name }}
+          RUN_IDS: ${{ inputs.run_ids }}
+          FORCE: ${{ inputs.force }}
         run: |
-          mkdir -p ./artifacts
+          if [ -z "$RUN_IDS" ]; then
+            echo "::error::At least one successful artifact build run ID is required."
+            exit 1
+          fi
 
-          # Split the run_ids input by comma and process each run ID
-          IFS=',' read -ra RUN_IDS <<< "${{ inputs.run_ids }}"
+          # A release branch can move or disappear after tagging. Repairs must
+          # use the commit of the existing tag, not the tip of that branch.
+          tag="refs/tags/v${RELEASE_NAME}"
+          tag_refs=$(git ls-remote origin "$tag" "${tag}^{}")
+          expected_sha=$(awk -v tag="$tag" '$2 == tag "^{}" {print $1}' <<< "$tag_refs")
+          if [ -z "$expected_sha" ]; then
+            expected_sha=$(awk -v tag="$tag" '$2 == tag {print $1}' <<< "$tag_refs")
+          fi
+          if [ "$FORCE" = true ] && [ -z "$expected_sha" ]; then
+            echo "::error::A repair upload requires the existing tag v${RELEASE_NAME}."
+            exit 1
+          fi
 
-          for run_id in "${RUN_IDS[@]}"; do
-            run_id=$(echo $run_id | xargs)  # Trim whitespace
-            if [ -n "$run_id" ]; then
-              echo "Downloading artifacts from run ID: $run_id"
-
-              # Create a subdirectory for this run
-              mkdir -p "./artifacts/run-$run_id"
-
-              # Download artifacts for this run ID
-              # Note: This action will automatically download all artifacts from the run
-              gh run download $run_id --dir "./artifacts/run-$run_id"
+          release_branch=""
+          validated_ids=()
+          IFS=',' read -ra runs <<< "$RUN_IDS"
+          for run_id in "${runs[@]}"; do
+            run_id=$(echo "$run_id" | xargs)
+            [ -n "$run_id" ] || continue
+            if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
+              echo "::error::Invalid workflow run ID: ${run_id}"
+              exit 1
             fi
+            run_details=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}")
+            conclusion=$(jq -r '.conclusion' <<< "$run_details")
+            event=$(jq -r '.event' <<< "$run_details")
+            head_branch=$(jq -r '.head_branch' <<< "$run_details")
+            head_sha=$(jq -r '.head_sha' <<< "$run_details")
+            workflow_path=$(jq -r '.path' <<< "$run_details")
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::Artifact build run ${run_id} did not complete successfully (${conclusion})."
+              exit 1
+            fi
+            if [ "$event" != "workflow_dispatch" ]; then
+              echo "::error::Artifact build run ${run_id} was not a release workflow dispatch."
+              exit 1
+            fi
+            case "$workflow_path" in
+              .github/workflows/app-artifacts-linux.yml|\
+              .github/workflows/app-artifacts-mac.yml|\
+              .github/workflows/app-artifacts-win.yml) ;;
+              *)
+                echo "::error::Artifact build run ${run_id} used unexpected workflow ${workflow_path}."
+                exit 1
+                ;;
+            esac
+            if [ "$head_branch" != "hl-rc-${RELEASE_NAME}" ] &&
+              [ "$head_branch" != "rc-${RELEASE_NAME}" ] &&
+              [ "$head_branch" != "v${RELEASE_NAME}" ]; then
+              echo "::error::Artifact build run ${run_id} came from ${head_branch}, not a release branch for ${RELEASE_NAME}."
+              exit 1
+            fi
+            if [ -z "$release_branch" ]; then
+              release_branch="$head_branch"
+              if [ -z "$expected_sha" ] && [ "$head_branch" != "v${RELEASE_NAME}" ]; then
+                expected_sha=$(git ls-remote --heads origin "refs/heads/${head_branch}" | cut -f1)
+              fi
+              if [ -z "$expected_sha" ]; then
+                echo "::error::No matching remote release ref for ${head_branch}."
+                exit 1
+              fi
+            elif [ "$head_branch" != "$release_branch" ]; then
+              echo "::error::Artifact runs do not all come from the same release branch."
+              exit 1
+            fi
+            if [ "$head_sha" != "$expected_sha" ]; then
+              echo "::error::Artifact build run ${run_id} used ${head_sha}, expected ${expected_sha} for ${RELEASE_NAME}."
+              exit 1
+            fi
+
+            if [ "$workflow_path" = ".github/workflows/app-artifacts-mac.yml" ]; then
+              jobs=$(gh api --paginate \
+                "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100")
+              notarized_jobs=$(jq \
+                '[.jobs[] | select((.name | startswith("verify-notarization")) and .conclusion == "success")] | length' \
+                <<< "$jobs")
+              if [ "$notarized_jobs" -lt 2 ]; then
+                echo "::error::Mac artifact run ${run_id} did not pass both notarization checks."
+                exit 1
+              fi
+            fi
+            validated_ids+=("$run_id")
+          done
+          if [ "${#validated_ids[@]}" -lt 1 ]; then
+            echo "::error::No workflow build runs were validated."
+            exit 1
+          fi
+          echo "EXPECTED_SOURCE_SHA=$expected_sha" >> "$GITHUB_ENV"
+          echo "VALIDATED_RUN_IDS=${validated_ids[*]}" >> "$GITHUB_ENV"
+
+      - name: Download artifacts from workflow runs
+        run: |
+          read -ra runs <<< "$VALIDATED_RUN_IDS"
+          for run_id in "${runs[@]}"; do
+            gh run download "$run_id" --dir "./artifacts/run-$run_id"
           done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -121,7 +210,7 @@ jobs:
           # Exit if no files are found
           if [ -z "$(ls -A ./flattened-artifacts)" ]; then
             echo "No artifacts found to upload!"
-            exit 0
+            exit 1
           fi
 
       # Combine the build provenance from the workflow runs with the provenance
@@ -186,8 +275,8 @@ jobs:
             printf '%s\n' "$line" > "./temp-checksums/bundles/${i}.json"
           done < "./temp-checksums/headlamp-${RELEASE_NAME}.intoto.jsonl"
 
-          # Succeeds if a bundle that verifies against the app build workflows
-          # has a statement for the digest.
+          # Accept a digest only when the same signed build statement also
+          # identifies the expected Headlamp repository and source commit.
           has_provenance() {
             local digest="$1" bundle output
             for bundle in ./temp-checksums/bundles/*.json; do
@@ -201,7 +290,17 @@ jobs:
                 --certificate-identity-regexp "$identity" \
                 --certificate-oidc-issuer https://token.actions.githubusercontent.com \
                 --digest "$digest" --digestAlg sha256 2>&1); then
-                return 0
+                if jq -e --arg source "$EXPECTED_SOURCE_SHA" \
+                  --arg repository "git+https://github.com/${GITHUB_REPOSITORY}@" \
+                  '(.dsseEnvelope.payload | @base64d | fromjson
+                    | .predicate.buildDefinition.resolvedDependencies)
+                    | any(.digest.gitCommit == $source and
+                      (.uri | startswith($repository)))' \
+                  "$bundle" > /dev/null; then
+                  return 0
+                fi
+                echo "Verified bundle $bundle does not identify source ${EXPECTED_SOURCE_SHA}" >&2
+                continue
               fi
               echo "$output" >&2
             done

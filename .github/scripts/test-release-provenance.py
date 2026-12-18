@@ -40,8 +40,21 @@ def digest(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
-def bundle(contents, trusted=True):
-    statement = {"subject": [{"digest": {"sha256": digest(contents)}}]}
+def bundle(contents, trusted=True, source="source-a"):
+    """Build a test attestation with independent payload, source and trust controls."""
+    statement = {
+        "subject": [{"digest": {"sha256": digest(contents)}}],
+        "predicate": {
+            "buildDefinition": {
+                "resolvedDependencies": [
+                    {
+                        "uri": "git+https://github.com/kubernetes-sigs/headlamp@refs/heads/main",
+                        "digest": {"gitCommit": source},
+                    }
+                ]
+            }
+        },
+    }
     return {
         "trusted": trusted,
         "dsseEnvelope": {
@@ -222,19 +235,24 @@ class ReleaseProvenanceTests(unittest.TestCase):
     def write_bundles(self, path, bundles):
         (self.root / path).write_text("".join(json.dumps(b) + "\n" for b in bundles))
 
-    def retained_asset(self, manifest=True, trusted=True, contents=b"retained"):
+    def retained_asset(
+        self, manifest=True, trusted=True, contents=b"retained", source="source-a"
+    ):
+        """Seed a retained DMG and its provenance, optionally omitting its checksum."""
         self.add_asset("retained.dmg", contents)
         if manifest:
             (self.root / "remote/1").write_text(f"{digest(b'retained')}  retained.dmg\n")
-        self.write_bundles("remote/2", [bundle(b"retained", trusted)])
+        self.write_bundles("remote/2", [bundle(b"retained", trusted, source)])
 
     def run_checks(self, success=True):
+        """Run collection and verification in order, returning diagnostics from the last step."""
         (self.root / "assets.json").write_text(json.dumps(self.assets))
         env = {
             **os.environ,
             "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
             "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
             "RELEASE_NAME": "1.2.3",
+            "EXPECTED_SOURCE_SHA": "source-a",
         }
         for name in ("Collect build provenance", "Verify build provenance"):
             result = subprocess.run(
@@ -253,6 +271,58 @@ class ReleaseProvenanceTests(unittest.TestCase):
             "      group: release-assets-${{ inputs.release_name }}\n"
             "      cancel-in-progress: false\n", publish,
         )
+
+    def test_annotated_tag_takes_precedence_over_moved_or_deleted_branch(self):
+        """Repairs must follow the peeled tag commit even after the release branch changes."""
+        branch = "hl-rc-0.47.0-rc.1"
+
+        def git(*args):
+            """Run Git in the isolated release repository, never against GitHub."""
+            return subprocess.check_output(
+                ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "-c", "commit.gpgsign=false", *args], cwd=self.root, text=True,
+            ).strip()
+
+        git("init", "-q", "-b", branch)
+        git("remote", "add", "origin", ".")
+        git("commit", "-q", "--allow-empty", "-m", "tested")
+        tested = git("rev-parse", "HEAD")
+        self.write_tool("gh", """
+            import json, os
+            print(json.dumps({
+                "conclusion": "success", "event": "workflow_dispatch",
+                "path": ".github/workflows/app-artifacts-linux.yml",
+                "head_branch": os.environ["BUILD_BRANCH"], "head_sha": os.environ["BUILD_SHA"],
+            }))
+        """)
+
+        def validate(sha, force=False, success=True):
+            """Check the selected source commit emitted for provenance verification."""
+            output = self.root / "env"
+            output.unlink(missing_ok=True)
+            result = subprocess.run(
+                step_command("Validate source build runs"), cwd=self.root,
+                env={
+                    **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                    "GITHUB_ENV": str(output), "RELEASE_NAME": "0.47.0-rc.1", "RUN_IDS": "27",
+                    "BUILD_BRANCH": branch, "BUILD_SHA": sha, "FORCE": str(force).lower(),
+                },
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+            if success:
+                self.assertIn(f"EXPECTED_SOURCE_SHA={tested}", output.read_text())
+            else:
+                self.assertFalse(output.exists())
+
+        validate(tested)
+        validate(tested, force=True, success=False)
+        git("tag", "-a", "v0.47.0-rc.1", "-m", "release")
+        git("commit", "-q", "--allow-empty", "-m", "later")
+        validate(git("rev-parse", "HEAD"), force=True, success=False)
+        validate(tested, force=True)
+        git("branch", "-m", "unrelated")
+        validate(tested, force=True)
 
     def test_first_upload_ignores_release_metadata(self):
         self.run_checks()
@@ -284,6 +354,11 @@ class ReleaseProvenanceTests(unittest.TestCase):
     def test_untrusted_retained_provenance_is_rejected(self):
         self.retained_asset(trusted=False)
         self.assertIn("No verified build provenance", self.run_checks(success=False))
+
+    def test_retained_asset_from_another_source_commit_is_rejected(self):
+        """A trusted signature alone cannot authorize payloads built from a different commit."""
+        self.retained_asset(source="source-b")
+        self.assertIn("does not identify source source-a", self.run_checks(success=False))
 
     def test_missing_new_provenance_is_rejected(self):
         (self.root / "provenance/new.intoto.jsonl").write_text("")
