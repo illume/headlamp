@@ -92,6 +92,7 @@ jobs:
 
           release_branch=""
           validated_ids=()
+          declare -A platforms
           IFS=',' read -ra runs <<< "$RUN_IDS"
           for run_id in "${runs[@]}"; do
             run_id=$(echo "$run_id" | xargs)
@@ -123,6 +124,11 @@ jobs:
                 exit 1
                 ;;
             esac
+            if [[ -n "${platforms[$workflow_path]:-}" ]]; then
+              echo "::error::Supply only one run for ${workflow_path}: ${platforms[$workflow_path]} and ${run_id} conflict."
+              exit 1
+            fi
+            platforms["$workflow_path"]=$run_id
             if [ "$head_branch" != "hl-rc-${RELEASE_NAME}" ] &&
               [ "$head_branch" != "rc-${RELEASE_NAME}" ] &&
               [ "$head_branch" != "v${RELEASE_NAME}" ]; then
@@ -183,11 +189,20 @@ jobs:
 
       # Flatten directory structure for easier upload
       - name: Prepare artifacts for upload
+        shell: bash
         env:
           RELEASE_NAME: ${{ inputs.release_name }}
         run: |
           mkdir -p ./flattened-artifacts
-          find ./artifacts -type f -not -path "*/\.*" -exec cp {} ./flattened-artifacts/ \;
+          find ./artifacts -type f -not -path "*/\.*" -print0 > artifact-paths
+          while IFS= read -r -d '' file; do
+            name=${file##*/}
+            if [[ -e "./flattened-artifacts/$name" ]]; then
+              echo "::error::Duplicate artifact filename: $name"
+              exit 1
+            fi
+            cp "$file" ./flattened-artifacts/
+          done < artifact-paths
 
           # Remove blockmap files if they exist
           find ./flattened-artifacts -type f -name "*.blockmap" -exec rm {} \;
@@ -196,7 +211,7 @@ jobs:
           # Installer's numeric three-part ProductVersion. NSIS installers
           # remain supported; MSI is optional for app releases.
           if [[ "$RELEASE_NAME" == *-* ]]; then
-            find ./flattened-artifacts -type f -name "*.msi" -delete
+            find ./flattened-artifacts -type f -iname "*.msi" -delete
           fi
 
           # Build provenance from the app build workflows is not uploaded as is.
@@ -312,7 +327,7 @@ jobs:
           # The release's checksums after this run: its current checksums.txt,
           # updated with the files that this run uploads.
           declare -A expected present
-          while read -r digest name; do
+          while read -r digest name || [[ -n "$digest" || -n "$name" ]]; do
             if [ -n "$name" ]; then
               expected["$name"]="$digest"
             fi
@@ -327,6 +342,10 @@ jobs:
           # A failed manifest upload can leave payloads absent from checksums.txt.
           # Check retained payload bytes, not just the manifest's claims.
           while IFS=$'\t' read -r asset_id name; do
+            if [[ "$RELEASE_NAME" == *-* && "${name,,}" == *.msi ]]; then
+              echo "::error::Remove prerelease MSI ${name} and its checksum before retrying."
+              exit 1
+            fi
             case "$name" in
               checksums.txt|checksums.txt.sigstore.json|"headlamp-${RELEASE_NAME}.intoto.jsonl") continue ;;
             esac

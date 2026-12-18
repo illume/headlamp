@@ -280,7 +280,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             (self.root / "remote/1").write_text(f"{digest(b'retained')}  retained.dmg\n")
         self.write_bundles("remote/2", [bundle(b"retained", trusted, source)])
 
-    def run_checks(self, success=True):
+    def run_checks(self, success=True, version="1.2.3"):
         """Run collection and verification in order, returning diagnostics from the last step."""
         (self.root / "assets.json").write_text(json.dumps(self.assets))
         env = {
@@ -288,7 +288,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
             "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
             "GITHUB_ENV": str(self.root / "env"),
-            "RELEASE_NAME": "1.2.3",
+            "RELEASE_NAME": version,
             "EXPECTED_SOURCE_SHA": "source-a",
         }
         for name in ("Collect build provenance", "Verify build provenance"):
@@ -333,7 +333,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
             }))
         """)
 
-        def validate(sha, force=False, success=True):
+        def validate(sha, force=False, success=True, runs="27"):
             """Check the selected source commit emitted for provenance verification."""
             output = self.root / "env"
             output.unlink(missing_ok=True)
@@ -341,7 +341,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 step_command("Validate source build runs"), cwd=self.root,
                 env={
                     **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                    "GITHUB_ENV": str(output), "RELEASE_NAME": "0.47.0-rc.1", "RUN_IDS": "27",
+                    "GITHUB_ENV": str(output), "RELEASE_NAME": "0.47.0-rc.1", "RUN_IDS": runs,
                     "BUILD_BRANCH": branch, "BUILD_SHA": sha, "FORCE": str(force).lower(),
                 },
                 capture_output=True, text=True,
@@ -353,6 +353,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
                 self.assertFalse(output.exists())
 
         validate(tested)
+        validate(tested, runs="27,28", success=False)
         validate(tested, force=True, success=False)
         git("tag", "-a", "v0.47.0-rc.1", "-m", "release")
         git("commit", "-q", "--allow-empty", "-m", "later")
@@ -360,6 +361,24 @@ class ReleaseProvenanceTests(unittest.TestCase):
         validate(tested, force=True)
         git("branch", "-m", "unrelated")
         validate(tested, force=True)
+
+    def test_duplicate_artifact_names_are_not_overwritten(self):
+        for run in ("a", "b"):
+            folder = self.root / "artifacts" / run
+            folder.mkdir(parents=True)
+            (folder / "payload.exe").write_text(run)
+        result = subprocess.run(step_command("Prepare artifacts for upload"), cwd=self.root,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Duplicate artifact filename: payload.exe", result.stdout)
+
+    def test_retained_msi_blocks_prerelease_repair(self):
+        (self.root / "api-failure.json").write_text(json.dumps({
+            "releases": [{"id": 123, "tag_name": "v1.2.3-rc.1"}]
+        }))
+        self.assets[1]["name"] = "headlamp-1.2.3-rc.1.intoto.jsonl"
+        self.add_asset("old.MSI", b"old")
+        self.assertIn("Remove prerelease MSI", self.run_checks(False, "1.2.3-rc.1"))
 
     def test_first_upload_ignores_release_metadata(self):
         self.run_checks()
@@ -390,7 +409,11 @@ class ReleaseProvenanceTests(unittest.TestCase):
             asset for asset in self.assets
             if asset["name"] not in ("retained.dmg", "checksums.txt.sigstore.json")
         ]
-        self.assertIn("retained.dmg listed in checksums.txt is missing", self.run_checks(success=False))
+        for ending in ("\n", ""):
+            with self.subTest(ending=ending):
+                (self.root / "remote/1").write_text(f"{digest(b'retained')}  retained.dmg{ending}")
+                self.assertIn("retained.dmg listed in checksums.txt is missing",
+                              self.run_checks(success=False))
 
         (self.root / "flattened-artifacts/retained.dmg").write_bytes(b"retained")
         self.run_checks()

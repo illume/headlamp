@@ -153,6 +153,7 @@ export function requiredReleaseAssetNames(releaseVersion: string): string[] {
 
 /** Lists known app release assets that are valid but optional. */
 export function optionalReleaseAssetNames(releaseVersion: string): string[] {
+  if (semver.prerelease(releaseVersion)) return [];
   return [
     `Headlamp-${releaseVersion}-win-x64.msi`,
     `Headlamp-${releaseVersion}-win-arm64.msi`
@@ -196,6 +197,10 @@ export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Pro
   const optionalAssets = optionalReleaseAssetNames(releaseVersion);
 
   const assets = releaseDraft.assets || [];
+  if (semver.prerelease(releaseVersion) && assets.some(asset => /\.msi$/i.test(asset.name))) {
+    console.error(chalk.red('Error: Prereleases must not include MSI installers.'));
+    return false;
+  }
   const foundAssets: Record<string, boolean> = {};
   requiredAssets.forEach(asset => {
     foundAssets[asset] = false;
@@ -1114,23 +1119,6 @@ function displayExtendedAssetsResults(results: ExtendedAssetsStatus, version: st
   });
 }
 
-/**
- * Exclude known run IDs and other commits. Allow five seconds of clock skew
- * when comparing GitHub's creation time with the local dispatch time.
- */
-export function isMatchingTriggeredRun(
-  run: { id: number; head_sha?: string; created_at: string },
-  commitSha: string,
-  dispatchedAt: number,
-  existingRunIds: Set<number>
-): boolean {
-  return (
-    !existingRunIds.has(run.id) &&
-    run.head_sha === commitSha &&
-    new Date(run.created_at).getTime() >= dispatchedAt - 5000
-  );
-}
-
 /** Inputs for one platform workflow used to build release artifacts. */
 export interface ReleaseWorkflowConfig {
   name: string;
@@ -1173,13 +1161,13 @@ export function releaseWorkflowConfigs(
 }
 
 /**
- * Dispatch desktop builds and correlate the returned run IDs with the ref's
- * commit and the runs already present before each dispatch.
+ * Verify each dispatch's own run against the requested commit. Concurrent
+ * builds of the same commit cannot be distinguished by their timestamps.
  *
  * @param gitRef The git ref/branch/tag to build from
  * @param platform The platform to build: 'all', 'windows', 'mac', or 'linux'
  * @returns Platform names, run IDs and URLs for the requested builds.
- * @throws If dispatch fails or no matching new run appears before the retry limit.
+ * @throws If GitHub omits the run ID or the ref changes during dispatch.
  */
 export async function triggerBuildWorkflows(
   gitRef: string,
@@ -1200,67 +1188,29 @@ export async function triggerBuildWorkflows(
   for (const workflow of workflows) {
     try {
       console.log(chalk.blue(`  Triggering ${workflow.name} build workflow...`));
-      const { data: existingRuns } = await octokit.actions.listWorkflowRuns({
-        owner: OWNER,
-        repo: REPO,
-        workflow_id: workflow.workflowId,
-        branch: gitRef,
-        event: 'workflow_dispatch',
-        per_page: 100
-      });
-      const existingRunIds = new Set(existingRuns.workflow_runs.map(run => run.id));
-      const dispatchedAt = Date.now();
-
-      // Trigger the workflow
-      await octokit.actions.createWorkflowDispatch({
+      const response = await octokit.request('POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
         owner: OWNER,
         repo: REPO,
         workflow_id: workflow.workflowId,
         ref: gitRef,
-        inputs: workflow.inputs
+        inputs: workflow.inputs,
+        return_run_details: true
       });
-
-      // Poll for the workflow run to be created with retry mechanism
-      let latestRun = null;
-      const maxRetries = 10;
-      const retryDelay = 1000; // Start with 1 second
-
-      for (let attempt = 0; attempt < maxRetries; attempt++) {
-        // Wait before checking (with exponential backoff)
-        const delay = retryDelay * Math.pow(1.5, attempt);
-        await new Promise(resolve => setTimeout(resolve, delay));
-
-        // Get the latest workflow run for this workflow
-        const { data: runs } = await octokit.actions.listWorkflowRuns({
-          owner: OWNER,
-          repo: REPO,
-          workflow_id: workflow.workflowId,
-          branch: gitRef,
-          event: 'workflow_dispatch',
-          per_page: 20
-        });
-
-        latestRun =
-          runs.workflow_runs.find(run =>
-            isMatchingTriggeredRun(run, requestedCommit.sha, dispatchedAt, existingRunIds)
-          ) || null;
-        if (latestRun) break;
+      const details: unknown = response.data;
+      if (!details || typeof details !== 'object' || !('workflow_run_id' in details) ||
+          typeof details.workflow_run_id !== 'number' || !Number.isSafeInteger(details.workflow_run_id) ||
+          details.workflow_run_id <= 0) {
+        throw new Error(`GitHub did not return the ${workflow.name} run ID. Check Actions before retrying.`);
       }
-
-      if (latestRun) {
-        triggeredRuns.push({
-          name: workflow.name,
-          runId: latestRun.id,
-          url: latestRun.html_url
-        });
-        console.log(chalk.green(`  ✅ ${workflow.name} workflow triggered`));
-        console.log(chalk.dim(`     Run ID: ${latestRun.id}`));
-      } else {
-        throw new Error(
-          `Could not identify the ${workflow.name} workflow run for ${gitRef} ` +
-          `at ${requestedCommit.sha}. Refusing to report an unrelated run ID.`
-        );
+      const { data: run } = await octokit.actions.getWorkflowRun({
+        owner: OWNER, repo: REPO, run_id: details.workflow_run_id
+      });
+      if (run.head_sha !== requestedCommit.sha) {
+        throw new Error(`Run ${run.id} built ${run.head_sha}; expected ${requestedCommit.sha} for ${gitRef}.`);
       }
+      triggeredRuns.push({ name: workflow.name, runId: run.id, url: run.html_url });
+      console.log(chalk.green(`  ✅ ${workflow.name} workflow triggered`));
+      console.log(chalk.dim(`     Run ID: ${run.id}`));
     } catch (error: any) {
       console.error(chalk.red(`  ❌ Failed to trigger ${workflow.name} workflow:`));
       console.error(chalk.red(`     ${error?.message || error}`));

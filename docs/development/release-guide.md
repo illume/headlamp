@@ -94,7 +94,10 @@ Run it from the `main` branch, not the release branch: users verify the
 signature against the workflow on `main`, so the workflow refuses to run from
 any other branch. Give it the release name (e.g. `0.42.0`) and the comma-separated run IDs of
 the "Build and upload PLATFORM artifact" workflows from step 6. You can list
-those runs with `releaser ci app --list`.
+those runs with `releaser ci app --list`. Use the exact IDs returned by the
+dispatch and tested in step 7. Supply at most one run per platform. The
+workflow rejects duplicate filenames and prerelease drafts with attached
+MSIs; remove any retained MSI and its stale checksum before retrying.
 
 The workflow uploads the assets, updates `checksums.txt`, and **signs it** with
 cosign keyless signing. It uploads the signature as `checksums.txt.sigstore.json`.

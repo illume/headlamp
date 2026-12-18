@@ -21,7 +21,8 @@ import {
   evaluateReleaseTag,
   expectedReleaseName,
   getRelease,
-  isMatchingTriggeredRun,
+  checkArtifactsForRelease,
+  triggerBuildWorkflows,
   optionalReleaseAssetNames,
   packageHasContainerTag,
   releaseWorkflowConfigs,
@@ -139,10 +140,7 @@ describe('prerelease assets', () => {
         'checksums.txt.sigstore.json',
         `headlamp-${version}.intoto.jsonl`,
       ]);
-      assert.deepEqual(optionalReleaseAssetNames(version), [
-        `Headlamp-${version}-win-x64.msi`,
-        `Headlamp-${version}-win-arm64.msi`,
-      ]);
+      assert.deepEqual(optionalReleaseAssetNames(version), []);
     });
   }
 });
@@ -168,6 +166,21 @@ describe('container image tags', () => {
 });
 
 describe('release asset readiness', () => {
+  it('rejects an otherwise complete prerelease with a retained MSI', async t => {
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'error', () => {});
+    const version = '0.47.0-rc.1';
+    const release = {
+      id: 1, tag_name: `v${version}`, name: `headlamp-${version}`, draft: true,
+      prerelease: true, created_at: '', published_at: null,
+      assets: [...requiredReleaseAssetNames(version), `Headlamp-${version}-win-x64.msi`]
+        .map((name, id) => ({ id, name, size: 1, state: 'uploaded', browser_download_url: '', content_type: '' }))
+    };
+    assert.equal(await checkArtifactsForRelease(release), false);
+    release.assets.pop();
+    assert.equal(await checkArtifactsForRelease(release), true);
+  });
+
   it('requires an uploaded, nonempty payload', () => {
     const asset = {
       id: 1,
@@ -226,45 +239,33 @@ describe('release publication fields', () => {
 });
 
 describe('workflow dispatch correlation', () => {
-  it('only accepts a run created from the requested commit after dispatch', () => {
-    const dispatchedAt = Date.parse('2026-12-18T14:00:00Z');
-    const existingRunIds = new Set([24]);
-    assert.equal(
-      isMatchingTriggeredRun(
-        { id: 27, head_sha: 'requested', created_at: '2026-12-18T14:00:01Z' },
-        'requested',
-        dispatchedAt,
-        existingRunIds
-      ),
-      true
-    );
-    assert.equal(
-      isMatchingTriggeredRun(
-        { id: 28, head_sha: 'previous', created_at: '2026-12-18T14:00:01Z' },
-        'requested',
-        dispatchedAt,
-        existingRunIds
-      ),
-      false
-    );
-    assert.equal(
-      isMatchingTriggeredRun(
-        { id: 29, head_sha: 'requested', created_at: '2026-12-18T13:59:00Z' },
-        'requested',
-        dispatchedAt,
-        existingRunIds
-      ),
-      false
-    );
-    assert.equal(
-      isMatchingTriggeredRun(
-        { id: 24, head_sha: 'requested', created_at: '2026-12-18T13:59:59Z' },
-        'requested',
-        dispatchedAt,
-        existingRunIds
-      ),
-      false
-    );
+  it('uses only the dispatched run ID and rejects missing details or a moved ref', async t => {
+    const token = process.env.GITHUB_TOKEN;
+    process.env.GITHUB_TOKEN = 'test';
+    t.after(() => {
+      if (token === undefined) delete process.env.GITHUB_TOKEN;
+      else process.env.GITHUB_TOKEN = token;
+    });
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'error', () => {});
+    let head = 'requested';
+    let returnDetails = true;
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path.includes('/commits/')) return Response.json({ sha: 'requested' });
+      if (path.endsWith('/dispatches')) {
+        assert.equal(JSON.parse(String(init.body)).return_run_details, true);
+        return returnDetails ? Response.json({ workflow_run_id: 27 }) : new Response(null, { status: 204 });
+      }
+      assert.ok(path.endsWith('/actions/runs/27'));
+      return Response.json({ id: 27, head_sha: head, html_url: 'run-url' });
+    });
+    const dispatch = () => triggerBuildWorkflows('hl-rc-1.2.3', 'linux');
+    assert.deepEqual(await dispatch(), [{ name: 'Linux', runId: 27, url: 'run-url' }]);
+    head = 'different';
+    await assert.rejects(dispatch(), /expected requested/);
+    returnDetails = false;
+    await assert.rejects(dispatch(), /did not return the Linux run ID/);
   });
 
   it('uses the supported signing policy for release builds', () => {
