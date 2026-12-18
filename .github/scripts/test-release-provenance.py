@@ -94,6 +94,58 @@ class ContainerTagTests(unittest.TestCase):
             self.select_tags(tag, success=False)
 
 
+class ReleaseChannelTests(unittest.TestCase):
+    """Run version selection steps in isolation, without dispatching a release."""
+
+    def run_step(self, workflow, step, success=True, chart=None, **inputs):
+        """Return the GitHub outputs of one step in an isolated workspace."""
+        source = (Path(__file__).parents[1] / f"workflows/{workflow}.yml").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            output.touch()
+            if chart is not None:
+                path = Path(directory) / "charts/headlamp/Chart.yaml"
+                path.parent.mkdir(parents=True)
+                path.write_text(chart)
+            result = subprocess.run(
+                step_command(step, source), cwd=directory, capture_output=True, text=True,
+                env={**os.environ, "GITHUB_ENV": str(output), "GITHUB_OUTPUT": str(output), **inputs},
+            )
+            self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+            if not success:
+                self.assertIn("::error::", result.stdout)
+            return output.read_text().strip()
+
+    def test_stable_distribution_tag_guards(self):
+        """Reject prereleases and malformed tags even if the event classifies them as stable."""
+        for workflow, step, event in (
+            ("pr-to-update-chart", "Get headlamp latest tag", "workflow_run"),
+            ("docker-extension-release", "Update docker image tags and digest", "workflow_run"),
+            ("pr-to-update-choco", "Set latest tag", "release"),
+            ("trigger-flatpak-update", "Validate stable application release", "release"),
+        ):
+            for tag in ("v0.47.0-alpha.1", "v0.47.0-beta.1", "v0.47.0-rc.1", "v0.47.0rc1", "vtest"):
+                with self.subTest(workflow=workflow, tag=tag):
+                    self.run_step(workflow, step, success=False, GITHUB_EVENT_NAME=event,
+                                  RELEASE_TAG=tag, TRIGGERED_TAG=tag)
+
+    def test_stable_chart_and_app_versions(self):
+        """Check both YAML scalars, including quoted versions and embedded whitespace."""
+        for version, app_version, blocked in (
+            ('"0.47.0"', "'0.47.0'", "false"),
+            ("0.47.0-beta.1", "0.47.0", "true"),
+            ("0.47.0", '"0.47.0-rc.1"', "true"),
+            ("0.47.0", '"0.47.0 candidate"', "true"),
+            ("0.47.0", "", "true"),
+        ):
+            with self.subTest(version=version, app_version=app_version):
+                result = self.run_step(
+                    "helm-chart-release", "Validate stable chart versions",
+                    chart=f"version: {version}\nappVersion: {app_version}\n",
+                )
+                self.assertEqual(result, f"has-unstable-version={blocked}")
+
+
 class ReleaseProvenanceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

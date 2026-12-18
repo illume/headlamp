@@ -5,6 +5,10 @@ on:
     paths:
       - 'tools/releaser/**'
       - '.github/workflows/container-publish.yml'
+      - '.github/workflows/docker-extension-release.yml'
+      - '.github/workflows/pr-to-update-chart.yml'
+      - '.github/workflows/pr-to-update-choco.yml'
+      - '.github/workflows/trigger-flatpak-update.yml'
       - '.github/scripts/test-release-provenance.py'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'
@@ -24,6 +28,10 @@ on:
     paths:
       - 'tools/releaser/**'
       - '.github/workflows/container-publish.yml'
+      - '.github/workflows/docker-extension-release.yml'
+      - '.github/workflows/pr-to-update-chart.yml'
+      - '.github/workflows/pr-to-update-choco.yml'
+      - '.github/workflows/trigger-flatpak-update.yml'
       - '.github/scripts/test-release-provenance.py'
       - '.github/scripts/sdk-release*.js'
       - '.github/scripts/package-release*.js'

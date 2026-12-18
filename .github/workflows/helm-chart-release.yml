@@ -16,10 +16,39 @@ permissions:
   contents: read
 
 jobs:
+  detect-prerelease:
+    runs-on: ubuntu-24.04
+    outputs:
+      has-unstable-version: ${{ steps.versions.outputs.has-unstable-version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate stable chart versions
+        id: versions
+        run: |
+          has_unstable_version=false
+          stable_version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          for chart in charts/*/Chart.yaml; do
+            version=$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0])["version"]' "$chart")
+            app_version=$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0])["appVersion"]' "$chart")
+            if [[ ! "$version" =~ $stable_version ]]; then
+              echo "Chart $chart has non-stable version $version; skipping chart publication"
+              has_unstable_version=true
+            fi
+            if [[ ! "$app_version" =~ $stable_version ]]; then
+              echo "Chart $chart has non-stable appVersion $app_version; skipping chart publication"
+              has_unstable_version=true
+            fi
+          done
+          echo "has-unstable-version=$has_unstable_version" >> "$GITHUB_OUTPUT"
+
   release:
     # Users verify chart signatures and provenance against this workflow on
     # main, so don't release charts from a manual run on another branch.
-    if: github.ref == 'refs/heads/main'
+    needs: detect-prerelease
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.detect-prerelease.outputs.has-unstable-version != 'true'
     concurrency:
       group: helm-chart-release
       cancel-in-progress: false

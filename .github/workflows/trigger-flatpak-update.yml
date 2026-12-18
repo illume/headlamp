@@ -2,9 +2,9 @@ name: Trigger Flatpak Headlamp version update
 
 # See https://github.com/flathub/io.kinvolk.Headlamp
 on:
-  push:
-    tags:
-    - 'v*'
+  release:
+    types:
+      - published
   workflow_dispatch:
 
 permissions:
@@ -12,9 +12,22 @@ permissions:
 
 jobs:
   trigger_flatpak_update:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.release.prerelease &&
+      startsWith(github.event.release.tag_name, 'v'))
     name: Trigger Flatpak Headlamp version update
     runs-on: ubuntu-latest
     steps:
+      - name: Validate stable application release
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::${RELEASE_TAG} is not a strict stable Headlamp release tag."
+            exit 1
+          fi
       - name: Trigger via gh
         env:
           GITHUB_TOKEN: ${{ secrets.FLATPAK_HEADLAMP_REPO_TOKEN }}

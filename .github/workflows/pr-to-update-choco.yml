@@ -1,10 +1,10 @@
 name: PR for updating Chocolatey
 
-# This action will run after a tag starting with "v" is published
+# This action runs after a stable Headlamp GitHub release is published.
 on:
-  push:
-    tags:
-      - 'v*'
+  release:
+    types:
+      - published
   workflow_dispatch:
 
 permissions:
@@ -12,6 +12,10 @@ permissions:
 
 jobs:
   choco-update:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.release.prerelease &&
+      startsWith(github.event.release.tag_name, 'v'))
     permissions:
       contents: write # for Git to git push
       pull-requests: write # for creating PRs
@@ -46,9 +50,26 @@ jobs:
       # We set the latest tag as an environment variable before we use it in the next steps
       # note that we have to echo the variable to the environment file to make it available in the next steps
       - name: Set latest tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           echo "Setting latest tag"
-          latestTag=$(git tag --list --sort=version:refname 'v*' | tail -1)
+          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            latestTag="$RELEASE_TAG"
+          else
+            latestTag=$(git tag --list --sort=version:refname 'v*' |
+              grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' |
+              tail -n 1)
+          fi
+          if [ -z "$latestTag" ]; then
+            echo "No stable Headlamp tags found"
+            exit 1
+          fi
+          stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$latestTag" =~ $stable_tag ]]; then
+            echo "::error::${latestTag} is not a strict stable Headlamp release tag."
+            exit 1
+          fi
           # Remove the 'v' from the tag
           latestTag=${latestTag#v}
           echo "LATEST_HEADLAMP_TAG=$latestTag" >> $GITHUB_ENV

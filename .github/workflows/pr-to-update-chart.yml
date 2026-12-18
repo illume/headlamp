@@ -15,6 +15,11 @@ env:
   LATEST_HEADLAMP_TAG: latest
 jobs:
   create_pr_to_upgrade_chart:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      !contains(github.event.workflow_run.head_branch, '-'))
     name: Create PR to update Headlamp's version in the Helm Chart
     runs-on: ubuntu-latest
     permissions:
@@ -34,8 +39,25 @@ jobs:
           git config --global user.name "$user"
           git config --global user.email "$user@users.noreply.github.com"
       - name: Get headlamp latest tag
+        env:
+          TRIGGERED_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          latestTag=$(git tag --list --sort=version:refname 'v*' | tail -1)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            latestTag="$TRIGGERED_TAG"
+          else
+            latestTag=$(git tag --list --sort=version:refname 'v*' |
+              grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' |
+              tail -n 1)
+          fi
+          if [ -z "$latestTag" ]; then
+            echo "No stable Headlamp tags found"
+            exit 1
+          fi
+          stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$latestTag" =~ $stable_tag ]]; then
+            echo "::error::${latestTag} is not a strict stable Headlamp release tag."
+            exit 1
+          fi
           echo "LATEST_HEADLAMP_TAG=$latestTag" >> $GITHUB_ENV
           echo $latestTag
       - name: Update Headlamp version in charts
@@ -47,7 +69,15 @@ jobs:
           fi
           # Extract current version
           CURRENT_CHART_VERSION=$(grep '^version:' ./charts/headlamp/Chart.yaml | cut -d' ' -f2)
-          CURRENT_CHART_VERSION=$(echo $CURRENT_CHART_VERSION | awk -F. -v OFS=. '{$(NF - 1) += 1 ; print}')
+          CURRENT_APP_VERSION=${LATEST_HEADLAMP_TAG#v}
+          if [[ "$CURRENT_CHART_VERSION" == *-* ]]; then
+            CHART_BASE_VERSION=${CURRENT_CHART_VERSION%%-*}
+            if [ "$CHART_BASE_VERSION" != "$CURRENT_APP_VERSION" ]; then
+              echo "Prerelease chart $CHART_BASE_VERSION does not match stable app version $CURRENT_APP_VERSION" >&2
+              exit 1
+            fi
+          fi
+          CURRENT_CHART_VERSION=$CURRENT_APP_VERSION
           # Create branch
           BRANCH=hl-ci-update_chart_headlamp_$LATEST_HEADLAMP_TAG
           if git branch -l | grep -q $BRANCH; then
@@ -62,12 +92,16 @@ jobs:
           git checkout -b $BRANCH
           sed -i "s/^version:\ .*/version: $CURRENT_CHART_VERSION/g" ./charts/headlamp/Chart.yaml
           # Replace the app version by the headlamp tag but discarding the first char (v)
-          sed -i "s/^appVersion:\ .*/appVersion: ${LATEST_HEADLAMP_TAG:1}/g" ./charts/headlamp/Chart.yaml
+          sed -i "s/^appVersion:\ .*/appVersion: ${CURRENT_APP_VERSION}/g" ./charts/headlamp/Chart.yaml
           git diff
           git status
           # Update Chart.yaml and test templates
           make helm-update-template-version
           git add ./charts/headlamp
+          if git diff --cached --quiet; then
+            echo "Chart already matches $LATEST_HEADLAMP_TAG; no update is needed."
+            exit 0
+          fi
           git commit --signoff -m "charts: Bump Headlamp version to $LATEST_HEADLAMP_TAG"
           git status
           git log -1
