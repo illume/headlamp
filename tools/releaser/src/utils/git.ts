@@ -140,16 +140,22 @@ export function validateReleaseRemote(remote: string): void {
   }
 }
 
-/** Push the current release branch without force, before dispatching builds on GitHub. */
-export function pushReleaseBranch(version: string, remote: string): void {
+/** Push the pinned local commit without force and return the SHA the builds must use. */
+export function pushReleaseBranch(version: string, remote: string): string {
   const branch = `hl-rc-${version}`;
   if (!isValidVersion(version) || getCurrentBranch() !== branch) {
     throw new Error(`Check out the release branch ${branch} before pushing it.`);
   }
   validateReleaseRemote(remote);
-  execFileSync('git', ['push', '--no-follow-tags', '--set-upstream', '--', remote, `refs/heads/${branch}:refs/heads/${branch}`], {
+  const ref = `refs/heads/${branch}`;
+  const commit = execFileSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], { encoding: 'utf8' }).trim();
+  execFileSync('git', ['push', '--no-follow-tags', '--', remote, `${commit}:${ref}`], {
     stdio: 'inherit'
   });
+  // A raw SHA refspec cannot set branch tracking through git push -u.
+  execFileSync('git', ['config', '--local', `branch.${branch}.remote`, remote]);
+  execFileSync('git', ['config', '--local', `branch.${branch}.merge`, ref]);
+  return commit;
 }
 
 /** Push the exact tag checked before publication even if the local ref moves. */

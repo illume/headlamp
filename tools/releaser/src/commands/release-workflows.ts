@@ -101,8 +101,8 @@ async function prepare(version: string, options: { force: boolean; remote?: stri
     throw new Error(`Release v${version} already exists. Use the individual build and upload commands for an existing draft.`);
   }
 
-  if (options.remote !== undefined) pushReleaseBranch(version, options.remote);
-  const builds = await triggerBuildWorkflows(branch, 'all');
+  const pushed = options.remote === undefined ? undefined : pushReleaseBranch(version, options.remote);
+  const builds = await triggerBuildWorkflows(branch, 'all', pushed);
   const draft = await dispatchMain(draftWorkflow(version));
   await waitForWorkflows([...builds, draft]);
 

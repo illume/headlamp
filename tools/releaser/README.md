@@ -247,8 +247,11 @@ releaser start 0.42.0 --no-branch
 releaser prepare <release-version> [--remote <name>] [--force]
 ```
 
-With `--remote`, check out `hl-rc-<version>` first; the command pushes it
-without force. Omit `--remote` if the branch is already on the selected
+With `--remote`, check out `hl-rc-<version>` first. The command pins the
+local commit, pushes that SHA without force and checks the remote branch
+before dispatching any builds. Each build must use the same SHA. If the
+branch moves, inspect the change before retrying.
+Omit `--remote` if the branch is already on the selected
 repository. Leave the branch at the commit you intend to tag.
 The desktop workflows run on that branch; draft creation and upload run
 from `main`. `--force` skips the confirmation, not the success checks.

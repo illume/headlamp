@@ -15,6 +15,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { devNull, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { test, TestContext } from 'node:test';
 import timers from 'node:timers/promises';
 import { Command } from 'commander';
@@ -157,6 +161,59 @@ for (const [stage, id] of [['build', 102], ['draft', 104], ['upload', 105]] as c
     assert.equal(dispatched.includes('push-release-assets.yml'), stage === 'upload');
   });
 }
+
+test('prepare pushes the pinned commit and dispatches nothing if the remote advances', async t => {
+  const cwd = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), 'prepare-remote-'));
+  const original = process.env;
+  t.after(() => {
+    process.chdir(cwd);
+    process.env = original;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  process.env = { ...original, GITHUB_TOKEN: 'test', GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  const branch = 'hl-rc-1.2.3';
+  const ref = `refs/heads/${branch}`;
+  git('init', '-q', '-b', branch);
+  git('init', '-q', '--bare', 'remote.git');
+  git('remote', 'add', 'origin', join(dir, 'remote.git'));
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.com');
+  git('commit', '-qm', 'A', '--allow-empty');
+  const pinned = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'next');
+  git('commit', '-qm', 'B', '--allow-empty');
+  const advanced = git('rev-parse', 'HEAD');
+  git('switch', '-q', branch);
+
+  // Only URL validation is simulated. Both pushes go to a real local bare repository.
+  writeFileSync(join(dir, 'git'), `#!/bin/sh
+export PATH="$REAL_PATH"
+if [ "$1" = remote ] && [ "$2" = get-url ]; then
+  echo https://github.com/kubernetes-sigs/headlamp.git
+  exit 0
+fi
+if [ "$1" = push ]; then git update-ref ${ref} ${advanced}; fi
+exec git "$@"
+`, { mode: 0o755 });
+  process.env.REAL_PATH = original.PATH;
+  process.env.PATH = `${dir}${delimiter}${original.PATH}`;
+  const methods: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    methods.push(String(init.method));
+    const path = decodeURIComponent(new URL(url).pathname);
+    if (path.endsWith('/releases')) return Response.json([]);
+    assert.ok(path.endsWith(`/commits/${ref}`));
+    assert.equal(git('--git-dir=remote.git', 'rev-parse', ref), pinned);
+    git('push', '-q', 'origin', `${advanced}:${ref}`);
+    return Response.json({ sha: git('--git-dir=remote.git', 'rev-parse', ref) });
+  });
+  await assert.rejects(run('prepare', '1.2.3', '--force', '--remote', 'origin'),
+    new RegExp(`moved after push: GitHub reports ${advanced}, expected ${pinned}`));
+  assert.deepEqual(methods, ['GET', 'GET']);
+});
 
 test('prepare does not dispatch builds for an existing draft', async t => {
   mockToken(t);

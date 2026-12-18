@@ -1254,12 +1254,14 @@ export async function dispatchWorkflow(workflow: ReleaseWorkflowConfig, ref: str
  *
  * @param gitRef The git ref/branch/tag to build from
  * @param platform The platform to build: 'all', 'windows', 'mac', or 'linux'
+ * @param pushedCommit Local commit pinned before an optional release branch push
  * @returns Platform names, run IDs and URLs for the requested builds.
  * @throws If GitHub omits the run ID or the ref changes during dispatch.
  */
 export async function triggerBuildWorkflows(
   gitRef: string,
-  platform: string
+  platform: string,
+  pushedCommit?: string
 ): Promise<ReleaseWorkflowRun[]> {
   const octokit = getOctokit();
   const workflows = releaseWorkflowConfigs(gitRef, platform);
@@ -1270,16 +1272,20 @@ export async function triggerBuildWorkflows(
   const { data: requestedCommit } = await octokit.repos.getCommit({
     owner: OWNER,
     repo: REPO,
-    ref: gitRef
+    ref: pushedCommit ? `refs/heads/${gitRef}` : gitRef
   });
+  const expected = pushedCommit ?? requestedCommit.sha;
+  if (requestedCommit.sha !== expected) {
+    throw new Error(`${gitRef} moved after push: GitHub reports ${requestedCommit.sha}, expected ${expected}. No builds dispatched.`);
+  }
 
   for (const workflow of workflows) {
     console.log(chalk.blue(`  Triggering ${workflow.name} build workflow...`));
     const runId = await dispatchWorkflow(workflow, gitRef);
     console.log(chalk.green(`  ${workflow.name} dispatched: https://github.com/${OWNER}/${REPO}/actions/runs/${runId}`));
     const run = await readWorkflowRun(octokit, runId);
-    if (run.head_sha !== requestedCommit.sha) {
-      throw new Error(`Run ${runId} built ${run.head_sha}; expected ${requestedCommit.sha} for ${gitRef}.`);
+    if (run.head_sha !== expected) {
+      throw new Error(`Run ${runId} built ${run.head_sha}; expected ${expected} for ${gitRef}.`);
     }
     triggeredRuns.push({ name: workflow.name, runId, url: run.html_url });
   }
