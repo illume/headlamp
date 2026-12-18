@@ -37,6 +37,7 @@ import { verifyReleaseIntegrity } from '../utils/provenance.js';
 import { sanitizeVersion, isValidVersion, isPrereleaseVersion } from '../utils/version.js';
 
 interface PublishOptions {
+  remote: string;
   force?: boolean;
   allowUnsigned?: boolean;
 }
@@ -145,9 +146,9 @@ export async function publishRelease(releaseVersion: string, options: PublishOpt
     }
 
     // Push the tag
-    console.log(chalk.blue(`Pushing tag v${version} to remote...`));
-    pushTag(version, tag.object);
-    console.log(chalk.green(`✅ Pushed tag v${version} to remote`));
+    console.log(chalk.blue(`Pushing tag v${version} to ${options.remote}...`));
+    pushTag(version, tag.object, options.remote);
+    console.log(chalk.green(`✅ Pushed tag v${version} to ${options.remote}`));
 
     if (!(await checkPushedTag(version, tag.object, Boolean(options.allowUnsigned)))) {
       process.exit(1);
@@ -248,19 +249,15 @@ async function checkPushedTag(version: string, object: string, allowUnsigned: bo
   const result = evaluateReleaseTag(version, verification, false);
   if (shouldStopPublishing(verification, result, allowUnsigned)) {
     console.error(chalk.red(`Error: ${result.message}`));
-    console.error(chalk.red(`Tag ${tag} was pushed to origin, but the release was NOT published.`));
+    console.error(chalk.red(`The release for ${tag} was NOT published.`));
     if (!verification) {
       console.error(
-        chalk.red(`Make sure 'origin' is kubernetes-sigs/headlamp, then run 'releaser publish ${version}' again.`)
+        chalk.red(`Check that ${tag} is visible on kubernetes-sigs/headlamp before retrying publication.`)
       );
     } else {
       console.error(
         chalk.red(
-          `To re-sign the tag, delete it and create it again:\n` +
-            `  git push origin :refs/tags/${tag}\n` +
-            `  git tag -d ${tag}\n` +
-            `  releaser tag\n` +
-            `  releaser publish ${version}`
+          `Resolve the signature problem on ${tag} before retrying with the same release remote.`
         )
       );
     }

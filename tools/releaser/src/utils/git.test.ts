@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createReleaseTag, isReleaseTagSigned, releaseTagTarget } from './git.js';
+import { createReleaseTag, isReleaseTagSigned, releaseTagTarget, validateReleaseRemote } from './git.js';
 
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf-8', stdio: 'pipe' });
 
@@ -89,5 +89,17 @@ describe('release tag signing', () => {
 
   it('does not treat a missing tag as signed', () => {
     assert.equal(isReleaseTagSigned('9.9.9'), false);
+  });
+
+  it('accepts the canonical upstream but refuses a fork or any additional push destination', () => {
+    git('remote', 'add', 'origin', 'https://github.com/example/headlamp.git');
+    git('remote', 'add', 'upstream', 'git@github.com:kubernetes-sigs/headlamp.git');
+    assert.throws(() => validateReleaseRemote('origin'), /--remote upstream/);
+    assert.doesNotThrow(() => validateReleaseRemote('upstream'));
+    git('remote', 'set-url', '--push', 'upstream', 'https://github.com/kubernetes-sigs/headlamp');
+    assert.doesNotThrow(() => validateReleaseRemote('upstream'));
+    git('remote', 'set-url', '--add', '--push', 'upstream', 'git@github.com:example/headlamp.git');
+    assert.throws(() => validateReleaseRemote('upstream'), /must fetch and push only/);
+    assert.throws(() => validateReleaseRemote('--mirror'), /Invalid release remote/);
   });
 });

@@ -32,7 +32,12 @@ releaser <command>
 
 ## Typical Release Workflow
 
-Use `releaser prepare` after pushing the release branch. It builds Windows,
+The examples use `upstream` for `kubernetes-sigs/headlamp`. Substitute
+`origin` only if it points to that repository, not a fork. The releaser
+checks the fetch URL and every push URL before pushing the branch or tag.
+
+Use `releaser prepare --remote upstream` to push the release branch and
+prepare the draft. It builds Windows,
 macOS and Linux, creates the draft, waits for all four workflows to succeed,
 then uploads and signs the assets from those exact build runs. It waits for
 the upload to finish, checks the draft identity and all required files, and
@@ -41,21 +46,21 @@ the upload to finish, checks the draft identity and all required files, and
 ```bash
 export GITHUB_TOKEN=your-token-here
 
-# 1. Create hl-rc-0.42.0, commit the app and chart version updates, and push.
+# 1. Create hl-rc-0.42.0 and commit the app and chart version updates.
 releaser start 0.42.0
-git push --set-upstream origin hl-rc-0.42.0
 
-# 2. Build the Windows, macOS and Linux apps from hl-rc-0.42.0 while
-#    creating the GitHub draft. Once all four workflows succeed, upload
-#    those builds, sign the checksums and check that the draft is complete.
-releaser prepare 0.42.0
+# 2. Push hl-rc-0.42.0 to upstream, build the Windows, macOS and Linux
+#    apps from that branch and create the GitHub draft. Once all four
+#    workflows succeed, upload those builds, sign the checksums and
+#    check that the draft is complete.
+releaser prepare 0.42.0 --remote upstream
 
 # 3. Review the draft notes, download and test its apps, and check the files.
 releaser check 0.42.0
 
 # 4. Tag the exact commit you tested on hl-rc-0.42.0 and publish the draft.
 releaser tag
-releaser publish 0.42.0
+releaser publish 0.42.0 --remote upstream
 
 # 5. Wait for "Publish container" to succeed, then verify the published release.
 releaser check 0.42.0
@@ -94,17 +99,16 @@ export GITHUB_TOKEN=your-token-here
 
 # Creates and commits on hl-rc-0.47.0-rc.1.
 releaser start 0.47.0-rc.1
-git push --set-upstream origin hl-rc-0.47.0-rc.1
 
-# Build and upload to the GitHub prerelease draft headlamp-0.47.0-rc.1.
-releaser prepare 0.47.0-rc.1
+# Push the branch, build the apps and upload to the draft headlamp-0.47.0-rc.1.
+releaser prepare 0.47.0-rc.1 --remote upstream
 
 # Review the notes and test the draft downloads before tagging.
 releaser check 0.47.0-rc.1
 
 # Tag the tested release branch directly. Do not merge it into main.
 releaser tag
-releaser publish 0.47.0-rc.1
+releaser publish 0.47.0-rc.1 --remote upstream
 
 # Wait for the "Publish container" workflow triggered by the tag to succeed.
 releaser check 0.47.0-rc.1
@@ -189,10 +193,12 @@ releaser start 0.42.0 --no-branch
 ### `prepare` — Build and populate a new draft
 
 ```bash
-releaser prepare <release-version> [--force]
+releaser prepare <release-version> [--remote <name>] [--force]
 ```
 
-Push `hl-rc-<version>` first and leave it at the commit you intend to tag.
+With `--remote`, check out `hl-rc-<version>` first; the command pushes it
+without force. Omit `--remote` if the branch is already on the canonical
+repository. Leave the branch at the commit you intend to tag.
 The desktop workflows run on that branch; draft creation and upload run
 from `main`. `--force` skips the confirmation, not the success checks.
 The command polls every 30 seconds and waits up to six hours per stage.
@@ -273,12 +279,13 @@ releaser publish <release-version> [options]
 |---|---|
 | `--force` | Skip the confirmation prompt |
 | `--allow-unsigned` | Publish even if the release tag is not signed or GitHub can't verify its signature |
+| `--remote <name>` | Push the tag to this verified Headlamp remote (default: `origin`) |
 
 **Example:**
 
 ```bash
-releaser publish 0.42.0
-releaser publish 0.42.0 --force
+releaser publish 0.42.0 --remote upstream
+releaser publish 0.42.0 --remote upstream --force
 ```
 
 ### `ci app` — Manage CI app build workflows

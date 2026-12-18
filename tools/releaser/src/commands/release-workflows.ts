@@ -23,6 +23,7 @@ import {
 } from '../utils/github.js';
 import { isValidVersion, sanitizeVersion } from '../utils/version.js';
 import { releaseDraftError } from './publish.js';
+import { pushReleaseBranch } from '../utils/git.js';
 
 /** Normalize an optional tag prefix and reject unsupported versions before dispatch. */
 function parseVersion(value: string): string {
@@ -87,15 +88,17 @@ async function dispatch(workflow: ReleaseWorkflowConfig, force: boolean): Promis
  * runs before uploading on main, then wait for upload and check the draft.
  * --force only skips the prompt; it never replaces an existing release.
  */
-async function prepare(version: string, options: { force: boolean }): Promise<void> {
+async function prepare(version: string, options: { force: boolean; remote?: string }): Promise<void> {
   const branch = `hl-rc-${version}`;
-  if (!options.force && !await confirm(`Build all desktop apps from ${branch}, create the draft and upload its assets?`)) {
+  const push = options.remote !== undefined ? `Push ${branch} to ${options.remote}. ` : '';
+  if (!options.force && !await confirm(`${push}Build all desktop apps from ${branch}, create the draft and upload its assets?`)) {
     return;
   }
   if (await getRelease(version)) {
     throw new Error(`Release v${version} already exists. Use the individual build and upload commands for an existing draft.`);
   }
 
+  if (options.remote !== undefined) pushReleaseBranch(version, options.remote);
   const builds = await triggerBuildWorkflows(branch, 'all');
   const draft = await dispatchMain(draftWorkflow(version));
   await waitForWorkflows([...builds, draft]);
@@ -115,6 +118,7 @@ export function registerReleaseWorkflows(program: Command): void {
   program.command('prepare')
     .description('Build all desktop apps from hl-rc-<version>, create the draft and wait for asset upload')
     .argument('<release-version>', 'App version (e.g. 0.47.0-rc.1)', parseVersion)
+    .option('--remote <name>', 'Push the current release branch to this verified Headlamp remote before building')
     .option('--force', 'Skip confirmation prompt', false)
     .action(prepare);
 

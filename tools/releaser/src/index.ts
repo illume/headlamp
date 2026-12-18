@@ -69,6 +69,7 @@ program.command('tag')
 program.command('publish')
   .description('Push tag, assign to release draft, and publish the release')
   .argument('<release-version>', 'Version to publish (e.g., 0.30.0)')
+  .option('--remote <name>', 'Verified kubernetes-sigs/headlamp remote for the tag push', 'origin')
   .option('--force', 'Skip confirmation prompt')
   .option('--allow-unsigned', 'Publish even if the release tag is not signed or GitHub can\'t verify its signature')
   .action(publishRelease);

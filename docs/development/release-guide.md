@@ -55,11 +55,12 @@ git log v0.25.0.. --oneline
 
 ### 3. Start a release draft
 
-For a new release, push the branch from step 2 and prepare the draft:
+For a new release, push the branch from step 2 and prepare the draft.
+Use the remote for `kubernetes-sigs/headlamp` (`upstream` in these examples),
+not a personal fork. The releaser verifies the fetch and push URLs.
 
 ```shell
-git push --set-upstream origin hl-rc-X.Y.Z
-releaser prepare X.Y.Z
+releaser prepare X.Y.Z --remote upstream
 ```
 
 This also runs steps 6 and 8, waiting for the draft and all desktop builds
@@ -91,7 +92,7 @@ The build scripts handle app signing.
 
 ### 6. Generate Apps
 
-Push the release branch to `origin` and generate the Linux, Windows, and Mac apps from it.
+For separate builds, push the release branch to `kubernetes-sigs/headlamp` and generate the Linux, Windows, and Mac apps from it.
 Use `releaser ci app --build hl-rc-X.Y.Z`, or select `hl-rc-X.Y.Z` both under **Use
 workflow from** and as the build branch. The workflows only generate the build
 provenance for the apps when they run from the branch they build, and the
@@ -200,7 +201,7 @@ latest commit on `main`. That commit may not be the release commit (this
 happened with v0.44.0).
 :::
 
-Then publish with `releaser publish X.Y.Z`. Before pushing the tag, the tool
+Then publish with `releaser publish X.Y.Z --remote upstream`. Before pushing the tag, the tool
 uses Cosign v3 to verify the signed checksum manifest and signed build
 provenance against the tagged commit. It checks the remote tag and queues
 **Publish Headlamp release** on `main`. This workflow excludes concurrent
