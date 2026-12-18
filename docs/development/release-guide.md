@@ -33,7 +33,10 @@ npm run build && npm link
 releaser start X.Y.Z
 ```
 
-This will automatically commit the changes with the message:
+`releaser start` updates `app/package.json`, `app/package-lock.json`, the
+chart's `version` and `appVersion`, and the expected Helm templates. The
+frontend reads the app version; leave `frontend/package.json` unchanged.
+The command commits these files together with the message:
 `releaser: bump version to X.Y.Z`
 
 If performing the version bump manually instead:
@@ -152,13 +155,12 @@ so `checksums.txt` receives the trusted Sigstore identity.
 
 ### 9. Push the new tag
 
-For alpha, beta, and RC releases, **do not merge into `main`**: tag the
-tested release branch directly. See the
+Tag the exact commit tested on the release branch. For alpha, beta, and RC
+releases, **never merge the prerelease branch into `main`**, even after
+publication. Submit fixes separately without the prerelease version bump.
+Start the final stable branch from updated `main` after those fixes merge.
+See the
 [prerelease workflow](https://github.com/kubernetes-sigs/headlamp/tree/main/tools/releaser#prerelease-workflow).
-
-For a stable feature release only, fast-forward `main` to the exact commit
-built in step 6. If the merge changes the commit, rebuild and upload all
-platforms from the new release commit before tagging.
 
 Only the newest stable tag is promoted to the Docker extension and chart
 update PR. Older container builds that finish late are skipped. The chart
@@ -172,12 +174,6 @@ make it GitHub's latest release. Chocolatey and Flatpak updates require the
 newest stable tag to match GitHub's latest published release.
 Keep non-app display names prefixed with `headlamp-` (including
 `headlamp-pluginctl X.Y.Z`); older desktop clients parse other names as app versions.
-
-```shell
-git checkout main
-git merge --ff-only hl-rc-X.Y.Z
-git push origin main
-```
 
 Create a **signed** tag (notice the **v** before the version number).
 Use `releaser tag`, which signs the tag by default, or:
@@ -217,6 +213,12 @@ key. It warns if GitHub can't match the signing key to the tagger's GitHub
 account, or couldn't check the signature at the moment.
 
 ### 10. Container images and distribution channels (flathub, homebrew)
+
+After publishing and checking a **stable feature release**, open a PR from
+`hl-rc-X.Y.Z` to `main` for the stable version bump from step 2. A chart-only
+PR does not update the app manifest or lockfile. Merge through normal
+review and leave the signed tag on the tested commit. Do not merge a
+maintenance branch that would roll back `main` to an older version.
 
 Container images are built automatically on every tag creation, pushed to the GitHub Container Registry (ghcr.io), and signed with cosign.
 

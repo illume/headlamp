@@ -41,7 +41,7 @@ the upload to finish, checks the draft identity and all required files, and
 ```bash
 export GITHUB_TOKEN=your-token-here
 
-# 1. Create and push the release branch.
+# 1. Create hl-rc-0.42.0, commit the app and chart version updates, and push.
 releaser start 0.42.0
 git push --set-upstream origin hl-rc-0.42.0
 
@@ -53,14 +53,24 @@ releaser prepare 0.42.0
 # 3. Review the draft notes, download and test its apps, and check the files.
 releaser check 0.42.0
 
-# 4. For a stable feature release, fast-forward main to the tested commit.
-#    Tag that exact commit, then push the tag and publish the draft.
+# 4. Tag the exact commit you tested on hl-rc-0.42.0 and publish the draft.
 releaser tag
 releaser publish 0.42.0
 
 # 5. Wait for "Publish container" to succeed, then verify the published release.
 releaser check 0.42.0
+
+# 6. For a stable feature release, open a PR to merge hl-rc-0.42.0 into main.
+gh pr create --repo kubernetes-sigs/headlamp --base main --head hl-rc-0.42.0
 ```
+
+The stable PR brings the `releaser start` commit into `main`: `app/package.json`,
+`app/package-lock.json`, both `version` and `appVersion` in `charts/headlamp/Chart.yaml`,
+and the regenerated Helm test templates. The frontend reads the app version;
+do not bump `frontend/package.json`. A chart-only automation PR does not
+replace the stable app version PR. Keep the published tag on the tested
+commit, not on the later merge commit.
+For a maintenance release on an older line, do not downgrade `main`.
 
 ## Prerelease Workflow
 
@@ -116,9 +126,16 @@ uses a numeric-only `ProductVersion` and cannot represent their ordering;
 Windows NSIS installers remain available. The final stable release uses the
 normal version `0.47.0` and follows the standard workflow.
 
-Do **not** merge an `hl-rc-<prerelease>` branch into `main` before publishing
-it. Tag and release the prerelease directly from the release branch. The final
-stable release is merged/promoted separately.
+**After an alpha, beta or RC:** do not open a PR to merge the prerelease
+branch into `main`, either before or after publication. Keep the tag. If you
+fixed a bug on `hl-rc-0.47.0-rc.1`, open a separate PR for just that fix,
+without the prerelease version bump. Leave the RC versions of the app
+manifest, lockfile, chart and test templates on the RC branch.
+
+**For the final 0.47.0 release:** once those fixes have merged, start from
+up-to-date `main` and run `releaser start 0.47.0`. Follow the
+[typical release workflow](#typical-release-workflow) on the new
+`hl-rc-0.47.0` branch. That is the branch to merge by PR after publishing.
 
 ## Usage
 
