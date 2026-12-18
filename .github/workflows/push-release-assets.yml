@@ -94,12 +94,21 @@ jobs:
 
       # Flatten directory structure for easier upload
       - name: Prepare artifacts for upload
+        env:
+          RELEASE_NAME: ${{ inputs.release_name }}
         run: |
           mkdir -p ./flattened-artifacts
           find ./artifacts -type f -not -path "*/\.*" -exec cp {} ./flattened-artifacts/ \;
 
           # Remove blockmap files if they exist
           find ./flattened-artifacts -type f -name "*.blockmap" -exec rm {} \;
+
+          # Prerelease MSIs cannot represent prerelease ordering in Windows
+          # Installer's numeric three-part ProductVersion. NSIS installers
+          # remain supported; MSI is optional for app releases.
+          if [[ "$RELEASE_NAME" == *-* ]]; then
+            find ./flattened-artifacts -type f -name "*.msi" -delete
+          fi
 
           # Build provenance from the app build workflows is not uploaded as is.
           # It is combined into one file for the release later.
