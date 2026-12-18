@@ -156,9 +156,58 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Install chart-releaser
+        uses: helm/chart-releaser-action@cae68fefc6b5f367a0275617c9f83181ba54714f # v1.7.0
+        with:
+          install_only: true
+
+      # On a container retry main may have advanced past the app tag, so
+      # chart-releaser's default comparison with the tag on HEAD~ misses the bump.
+      - name: Package unpublished charts
+        id: packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CR_KEY: "${{ secrets.GPG_SIGNING_KEY_NAME }}"
+          CR_SIGN: 'true'
+        run: |
+          published=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '.[] | select(.draft == false) | .tag_name')
+          mkdir -p .cr-release-packages
+          pending=()
+          verify=()
+          for chart in charts/*; do
+            [ -f "$chart/Chart.yaml" ] || continue
+            metadata=$(helm show chart "$chart")
+            name=$(awk '/^name:/ { print $2; exit }' <<< "$metadata")
+            version=$(awk '/^version:/ { print $2; exit }' <<< "$metadata")
+            tag="${name}-helm-${version}"
+            if grep -qxF "$tag" <<< "$published"; then
+              echo "$tag is already published; skipping packaging."
+              # Preserve same-commit retries of signing and attestation.
+              if [[ "$(git rev-parse --verify "refs/tags/${tag}^{commit}")" == "$GITHUB_SHA" ]]; then
+                verify+=("$chart")
+              fi
+              continue
+            fi
+            if git show-ref --verify --quiet "refs/tags/$tag" &&
+              [[ "$(git rev-parse "refs/tags/${tag}^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::Unpublished $tag already points to another commit."
+              exit 1
+            fi
+            cr package "$chart" --package-path .cr-release-packages --config .github/cr.yaml
+            test -s ".cr-release-packages/${name}-${version}.tgz"
+            test -s ".cr-release-packages/${name}-${version}.tgz.prov"
+            pending+=("$chart")
+            verify+=("$chart")
+          done
+          (IFS=,; echo "pending=${pending[*]}"; echo "verify=${verify[*]}") >> "$GITHUB_OUTPUT"
+
       - name: Create signed chart tags
+        if: steps.packages.outputs.pending != ''
         id: sign_tags
         env:
+          PENDING: ${{ steps.packages.outputs.pending }}
           GPG_SIGNING_KEY_NAME: "${{ secrets.GPG_SIGNING_KEY_NAME }}"
         run: |
           gnupg_home=$(mktemp -d)
@@ -185,8 +234,8 @@ jobs:
           EOF
           chmod 700 "$gpg_wrapper"
 
-          for chart in charts/*; do
-            [ -f "$chart/Chart.yaml" ] || continue
+          IFS=',' read -ra charts <<< "$PENDING"
+          for chart in "${charts[@]}"; do
             name=$(helm show chart "$chart" | awk '/^name:/ { print $2; exit }')
             version=$(helm show chart "$chart" | awk '/^version:/ { print $2; exit }')
             tag="${name}-helm-${version}"
@@ -203,17 +252,16 @@ jobs:
             created_tags="${created_tags} ${tag}"
           done
 
-      - name: Run chart-releaser
-        id: cr
-        uses: helm/chart-releaser-action@cae68fefc6b5f367a0275617c9f83181ba54714f # v1.7.0
+      - name: Publish packaged charts and update the index
+        if: steps.packages.outputs.pending != ''
+        shell: bash
         env:
           CR_TOKEN: "${{ github.token }}"
-          CR_KEY: "${{ secrets.GPG_SIGNING_KEY_NAME }}" # Name used while creating key
-          CR_SIGN: true # set to true to sign images
-        with:
-          config: .github/cr.yaml
-          mark_as_latest: false # only headlamp is set to latest
-          skip_existing: true # skip package upload if release already exists
+        run: |
+          mkdir -p .cr-index
+          cr upload -o "$GITHUB_REPOSITORY_OWNER" -r "${GITHUB_REPOSITORY#*/}" \
+            -c "$GITHUB_SHA" --config .github/cr.yaml --make-release-latest=false
+          cr index -o "$GITHUB_REPOSITORY_OWNER" -r "${GITHUB_REPOSITORY#*/}" --config .github/cr.yaml --push
 
       - name: Clean up orphaned chart tags on failure
         if: (failure() || cancelled()) && steps.sign_tags.outputs.created_tags != ''
@@ -235,25 +283,23 @@ jobs:
           done
 
       - name: Push Charts to GHCR
+        if: steps.packages.outputs.pending != ''
         run: |
+          shopt -s failglob
           for pkg in .cr-release-packages/*.tgz; do
-            if [ -z "${pkg:-}" ]; then
-              break
-            fi
             helm push "${pkg}" oci://ghcr.io/${{ github.repository }}/charts
           done
 
-      # chart-releaser also reports charts whose release already existed and
-      # was skipped, so only sign releases created from this commit. A re-run
+      # Only sign releases created from this commit. A re-run
       # adds any signature or provenance the previous attempt didn't. The GPG
       # .prov file is kept for `helm verify`.
       - name: Sign chart packages with cosign (keyless)
         id: sign
-        if: steps.cr.outputs.changed_charts != ''
+        if: steps.packages.outputs.verify != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANGED_CHARTS: ${{ steps.cr.outputs.changed_charts }}
+          CHANGED_CHARTS: ${{ steps.packages.outputs.verify }}
         run: |
           IFS=',' read -ra charts <<< "$CHANGED_CHARTS"
           mkdir -p .cr-release-signed .cr-release-attest
@@ -323,11 +369,11 @@ jobs:
           done
 
       - name: Verify published chart signatures and provenance
-        if: steps.cr.outputs.changed_charts != ''
+        if: steps.packages.outputs.verify != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANGED_CHARTS: ${{ steps.cr.outputs.changed_charts }}
+          CHANGED_CHARTS: ${{ steps.packages.outputs.verify }}
         run: |
           verification_dir=$(mktemp -d)
           trap 'rm -rf "$verification_dir"' EXIT

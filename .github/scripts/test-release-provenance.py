@@ -629,6 +629,55 @@ class ChartVerificationTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_image_retry_packages_the_unpublished_chart_after_main_advances(self):
+        def git(*args):
+            return subprocess.check_output([
+                "git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args
+            ], cwd=self.root, text=True).strip()
+
+        chart = self.root / "charts/headlamp/Chart.yaml"
+        chart.parent.mkdir(parents=True)
+        chart.write_text("name: headlamp\nversion: 1.2.3\nappVersion: 1.2.3\n")
+        git("init", "-q", "-b", "main")
+        git("add", "charts")
+        git("commit", "--no-gpg-sign", "-qm", "bump")
+        git("tag", "--no-sign", "v1.2.3")
+        git("commit", "--no-gpg-sign", "--allow-empty", "-qm", "unrelated change")
+        self.assertEqual(git("diff", "--name-only", "v1.2.3", "--", "charts"), "")
+        self.write_tool("gh", """
+            import os
+            print(os.environ["PUBLISHED"])
+        """)
+        self.write_tool("cr", """
+            import pathlib, sys
+            assert sys.argv[1:3] == ["package", "charts/headlamp"]
+            for suffix in (".tgz", ".tgz.prov"):
+                pathlib.Path(".cr-release-packages/headlamp-1.2.3" + suffix).write_text("new")
+        """)
+
+        def package(published):
+            output = self.root / "output"
+            output.write_text("")
+            subprocess.run(step_command("Package unpublished charts", self.workflow),
+                           cwd=self.root, check=True, capture_output=True, env={
+                               **os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+                               "PUBLISHED": published, "GITHUB_OUTPUT": str(output),
+                               "GITHUB_SHA": git("rev-parse", "HEAD"),
+                               "GITHUB_REPOSITORY": "kubernetes-sigs/headlamp",
+                           })
+            return output.read_text().splitlines()
+
+        self.assertEqual(package(""), ["pending=charts/headlamp", "verify=charts/headlamp"])
+        archive = self.root / ".cr-release-packages/headlamp-1.2.3.tgz"
+        self.assertEqual(archive.read_text(), "new")
+        archive.unlink()
+        git("tag", "--no-sign", "headlamp-helm-1.2.3")
+        self.assertEqual(package("headlamp-helm-1.2.3"), ["pending=", "verify=charts/headlamp"])
+        self.assertFalse(archive.exists())
+        git("commit", "--no-gpg-sign", "--allow-empty", "-qm", "later")
+        self.assertEqual(package("headlamp-helm-1.2.3"), ["pending=", "verify="])
+        self.assertFalse(archive.exists())
+
     def test_published_assets_are_downloaded_and_both_signatures_checked(self):
         self.verify()
         self.assertEqual((self.root / "verified").read_text().splitlines(),
