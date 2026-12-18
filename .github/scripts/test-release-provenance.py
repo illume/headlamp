@@ -110,12 +110,24 @@ class ContainerTagTests(unittest.TestCase):
 class ReleaseChannelTests(unittest.TestCase):
     """Run version selection steps in isolation, without dispatching a release."""
 
-    def run_step(self, workflow, step, success=True, chart=None, **inputs):
+    def run_step(self, workflow, step, success=True, chart=None, tags=None, **inputs):
         """Return the GitHub outputs of one step in an isolated workspace."""
         source = (Path(__file__).parents[1] / f"workflows/{workflow}.yml").read_text()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output"
             output.touch()
+            if step == "Get headlamp latest tag":
+                scripts = Path(directory) / ".github/scripts"
+                scripts.mkdir(parents=True)
+                shutil.copy(Path(__file__).with_name("select-stable-tag.sh"), scripts)
+                if tags:
+                    subprocess.run(["git", "init", "-q"], cwd=directory, check=True)
+                    subprocess.run([
+                        "git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "commit", "--no-gpg-sign", "--allow-empty", "-qm", "fixture"
+                    ], cwd=directory, check=True)
+                    for tag in tags:
+                        subprocess.run(["git", "tag", "--no-sign", tag], cwd=directory, check=True)
             if chart is not None:
                 path = Path(directory) / "charts/headlamp/Chart.yaml"
                 path.parent.mkdir(parents=True)
@@ -147,7 +159,7 @@ class ReleaseChannelTests(unittest.TestCase):
         """Reject prereleases and malformed tags even if the event classifies them as stable."""
         for workflow, step, event in (
             ("pr-to-update-chart", "Get headlamp latest tag", "workflow_run"),
-            ("docker-extension-release", "Update docker image tags and digest", "workflow_run"),
+            ("docker-extension-release", "Get headlamp latest tag", "workflow_run"),
             ("pr-to-update-choco", "Set latest tag", "release"),
             ("trigger-flatpak-update", "Validate stable application release", "release"),
         ):
@@ -155,6 +167,27 @@ class ReleaseChannelTests(unittest.TestCase):
                 with self.subTest(workflow=workflow, tag=tag):
                     self.run_step(workflow, step, success=False, GITHUB_EVENT_NAME=event,
                                   RELEASE_TAG=tag, TRIGGERED_TAG=tag)
+
+    def test_late_stable_build_cannot_promote_over_a_newer_tag(self):
+        for workflow in ("pr-to-update-chart", "docker-extension-release"):
+            for event, tag, expected in (
+                ("workflow_run", "v0.9.0", ""),
+                ("workflow_run", "v0.10.0", "tag=v0.10.0"),
+                ("workflow_dispatch", "", "tag=v0.10.0"),
+            ):
+                with self.subTest(workflow=workflow, event=event, tag=tag):
+                    self.assertEqual(self.run_step(
+                        workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME=event,
+                        TRIGGERED_TAG=tag, tags=["v0.9.0", "v0.10.0", "v0.11.0-rc.1"],
+                    ), expected)
+
+    def test_chart_update_skips_newer_chart_or_app_on_main(self):
+        for chart, app in (("0.10.0", "0.9.0"), ("0.9.0", "0.10.0")):
+            with self.subTest(chart=chart, app=app):
+                self.run_step(
+                    "pr-to-update-chart", "Update Headlamp version in charts",
+                    LATEST_HEADLAMP_TAG="v0.9.0", chart=f'version: "{chart}"\nappVersion: {app}\n',
+                )
 
     def test_stable_chart_and_app_versions(self):
         """Check both YAML scalars, including quoted versions and embedded whitespace."""

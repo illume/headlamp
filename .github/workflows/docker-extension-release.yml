@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Serialize selection and publication so overlapping builds cannot race on latest.
+concurrency: docker-extension-release
+
 env:
   REGISTRY: docker.io
   IMAGE_NAME: headlamp/headlamp-docker-extension
@@ -28,38 +31,31 @@ jobs:
       tag: ${{ steps.update.outputs.tag }}
       digest: ${{ steps.update.outputs.digest }}
     steps:
-      - name: Login to DockerHub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Update docker image tags and digest
-        id: update
+          ref: main
+      - name: Get headlamp latest tag
+        id: stable
         env:
           TRIGGERED_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
-            latestTag="$TRIGGERED_TAG"
-          else
-            latestTag=$(git tag --list --sort=version:refname 'v*' |
-              grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' |
-              tail -n 1)
-          fi
-          if [ -z "$latestTag" ]; then
-            echo "No tags found"
-            exit 1
-          fi
-          stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          if [[ ! "$latestTag" =~ $stable_tag ]]; then
-            echo "::error::${latestTag} is not a strict stable Headlamp release tag."
-            exit 1
-          fi
+          bash .github/scripts/select-stable-tag.sh
+      - name: Login to DockerHub
+        if: steps.stable.outputs.tag != ''
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Update docker image tags and digest
+        if: steps.stable.outputs.tag != ''
+        id: update
+        env:
+          latestTag: ${{ steps.stable.outputs.tag }}
+        run: |
           # Build from the release tag, not whatever main is at when this runs.
-          git checkout "$latestTag"
+          git checkout --detach "refs/tags/$latestTag"
 
           echo "Fetching digest for ghcr.io/headlamp-k8s/headlamp:${latestTag}"
           docker pull ghcr.io/headlamp-k8s/headlamp:${latestTag}
@@ -80,14 +76,17 @@ jobs:
           echo "tag=${latestTag}" >> "$GITHUB_OUTPUT"
           echo "digest=${newDigest}" >> "$GITHUB_OUTPUT"
       - name: Build and Publish extension to DockerHub
+        if: steps.update.outputs.tag != ''
         env:
           TAG: ${{ steps.update.outputs.tag }}
         run: |
           docker buildx create --use
           make docker-ext LATEST_TAG="${TAG#v}"
       - name: Install Cosign
+        if: steps.update.outputs.tag != ''
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
       - name: Sign extension image with cosign (keyless)
+        if: steps.update.outputs.tag != ''
         env:
           TAG: ${{ steps.update.outputs.tag }}
         run: |
@@ -103,6 +102,7 @@ jobs:
   create_pr_to_bump_docker_extension:
     name: Create PR to update Headlamp's version in the docker extension
     needs: build_and_push_docker_extension
+    if: needs.build_and_push_docker_extension.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write # needed to push a branch

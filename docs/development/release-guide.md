@@ -142,6 +142,10 @@ For a stable feature release only, fast-forward `main` to the exact commit
 built in step 6. If the merge changes the commit, rebuild and upload all
 platforms from the new release commit before tagging.
 
+Only the newest stable tag is promoted to the Docker extension and chart
+update PR. Older container builds that finish late are skipped. The chart
+update also skips a downgrade of either version already on `main`.
+
 ```shell
 git checkout main
 git merge --ff-only hl-rc-X.Y.Z

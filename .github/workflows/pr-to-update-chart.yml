@@ -11,8 +11,6 @@ on:
 permissions:
   contents: read
 
-env:
-  LATEST_HEADLAMP_TAG: latest
 jobs:
   create_pr_to_upgrade_chart:
     if: >-
@@ -30,6 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: main
       - name: Configure Git
         run: |
           user=${{github.actor}}
@@ -39,37 +38,30 @@ jobs:
           git config --global user.name "$user"
           git config --global user.email "$user@users.noreply.github.com"
       - name: Get headlamp latest tag
+        id: stable
         env:
           TRIGGERED_TAG: ${{ github.event.workflow_run.head_branch }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
-            latestTag="$TRIGGERED_TAG"
-          else
-            latestTag=$(git tag --list --sort=version:refname 'v*' |
-              grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' |
-              tail -n 1)
-          fi
-          if [ -z "$latestTag" ]; then
-            echo "No stable Headlamp tags found"
-            exit 1
-          fi
-          stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          if [[ ! "$latestTag" =~ $stable_tag ]]; then
-            echo "::error::${latestTag} is not a strict stable Headlamp release tag."
-            exit 1
-          fi
-          echo "LATEST_HEADLAMP_TAG=$latestTag" >> $GITHUB_ENV
-          echo $latestTag
+          bash .github/scripts/select-stable-tag.sh
       - name: Update Headlamp version in charts
+        if: steps.stable.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          LATEST_HEADLAMP_TAG: ${{ steps.stable.outputs.tag }}
         run: |
           if [ -z $user ]; then
             user=joaquimrocha
           fi
-          # Extract current version
-          CURRENT_CHART_VERSION=$(grep '^version:' ./charts/headlamp/Chart.yaml | cut -d' ' -f2)
+          # main can already have a newer chart or app version before its tag is pushed.
+          CURRENT_CHART_VERSION=$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0]).fetch("version")' charts/headlamp/Chart.yaml)
+          CURRENT_APP=$(ruby -ryaml -e 'puts YAML.safe_load_file(ARGV[0]).fetch("appVersion")' charts/headlamp/Chart.yaml)
           CURRENT_APP_VERSION=${LATEST_HEADLAMP_TAG#v}
+          for current in "$CURRENT_CHART_VERSION" "$CURRENT_APP"; do
+            if ! printf '%s\n' "${current%%-*}" "$CURRENT_APP_VERSION" | sort -V -C; then
+              echo "Skipping $LATEST_HEADLAMP_TAG; the chart already uses $current."
+              exit 0
+            fi
+          done
           if [[ "$CURRENT_CHART_VERSION" == *-* ]]; then
             CHART_BASE_VERSION=${CURRENT_CHART_VERSION%%-*}
             if [ "$CHART_BASE_VERSION" != "$CURRENT_APP_VERSION" ]; then
