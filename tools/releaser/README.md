@@ -84,6 +84,10 @@ replace the stable app version PR. Keep the published tag on the tested
 commit, not on the later merge commit.
 For a maintenance release on an older line, do not downgrade `main`.
 
+**Release Charts** waits for both the signed image and a published stable
+GitHub release matching the chart's `appVersion`. The queued publisher and
+the image build each trigger a recheck, whichever finishes last.
+
 ## Prerelease Workflow
 
 Use strict semantic versions for prereleases. Pass the version to `releaser`

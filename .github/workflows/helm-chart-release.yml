@@ -13,8 +13,12 @@ on:
   workflow_run:
     workflows: ["Publish container"]
     types: [completed]
-  # For manual dispatch
+  # Recheck main after app publication, or retry manually without a tag.
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Published app tag to recheck (optional)'
+        required: false
 
 permissions:
   contents: read
@@ -47,7 +51,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TRIGGERED_TAG: ${{ github.event.workflow_run.head_branch }}
+          TRIGGERED_TAG: ${{ github.event.workflow_run.head_branch || inputs.release_tag }}
         run: |
           node tools/releaser/dist/workflows/charts.js build
 

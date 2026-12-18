@@ -108,8 +108,13 @@ function dispatchUpdates(): void {
     throw new Error('Distribution updates are disabled for practice releases.');
   }
   const tag = env('RELEASE_TAG');
+  if (!releaseTag(tag) || isPrereleaseVersion(tag.slice(1))) throw new Error(`Not a stable app release: ${tag}`);
+  const workflows = ['helm-chart-release'];
+  if (env('LATEST') === 'true') {
+    workflows.push('pr-to-update-choco', 'trigger-flatpak-update', 'docker-extension-release', 'pr-to-update-chart');
+  }
   const failed: string[] = [];
-  for (const name of ['pr-to-update-choco', 'trigger-flatpak-update', 'docker-extension-release', 'pr-to-update-chart']) {
+  for (const name of workflows) {
     try {
       run('gh', 'workflow', 'run', `${name}.yml`, '--repo', upstream, '--ref', 'main', '-f', `release_tag=${tag}`);
     } catch (error) {

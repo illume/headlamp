@@ -67,13 +67,32 @@ function updateChart(): void {
     '--assignee', 'joaquimrocha', '--body', 'Automatically opened by CI.');
 }
 
-/** The release may reach main before the image. The matching successful run retries it. */
+/** Keep the exact tag and release state; a pushed tag or a draft is not a published app. */
+function publishedReleases() {
+  const rows = githubText('--paginate', `repos/${env('GITHUB_REPOSITORY')}/releases`,
+    '--jq', '.[] | {tag_name, draft, prerelease, published_at}');
+  const published = new Map<string, { prerelease: boolean }>();
+  for (const row of rows.split('\n')) {
+    if (!row) continue;
+    const release: { tag_name: string; draft: boolean; prerelease: boolean; published_at: string | null } = JSON.parse(row);
+    if (release.draft === false && release.published_at) published.set(release.tag_name, release);
+  }
+  return published;
+}
+
+/** Either the signed image or app publication can finish first. Both retry this check. */
 function checkBuild(): void {
+  const published = publishedReleases();
   for (const { appVersion } of charts()) {
     const tag = `v${appVersion}`;
-    if (env('GITHUB_EVENT_NAME') === 'workflow_run') {
-      if (env('TRIGGERED_TAG') !== tag) return;
-    } else {
+    const imageCompleted = env('GITHUB_EVENT_NAME') === 'workflow_run';
+    const requested = imageCompleted ? env('TRIGGERED_TAG') : process.env.TRIGGERED_TAG;
+    if (requested && requested !== tag) return;
+    if (published.get(tag)?.prerelease !== false) {
+      console.log(`Waiting for the published stable ${tag} app release.`);
+      return;
+    }
+    if (!imageCompleted) {
       const count = githubText(
         `repos/${env('GITHUB_REPOSITORY')}/actions/workflows/container-publish.yml/runs`,
         '-f', 'event=push', '-f', `branch=${tag}`, '-f', 'status=success', '--jq', '.total_count');
@@ -97,18 +116,20 @@ function verifyImages(): void {
 
 /** Separate new GitHub uploads from same-commit index, registry and signing retries. */
 function packageCharts(): void {
-  const published = new Set(githubText('--paginate', `repos/${env('GITHUB_REPOSITORY')}/releases`,
-    '--jq', '.[] | select(.draft == false) | .tag_name').split('\n'));
+  const published = publishedReleases();
   const pending: string[] = [];
   const verify: string[] = [];
   mkdirSync('.cr-release-packages', { recursive: true });
   const tags = new Set(read('git', 'tag', '--list', '*-helm-*').split('\n'));
-  for (const { name, version, directory } of charts()) {
+  for (const { name, version, directory, appVersion } of charts()) {
     const tag = `${name}-helm-${version}`;
     const current = tags.has(tag) && read('git', 'rev-parse', '--verify', `refs/tags/${tag}^{commit}`) === env('GITHUB_SHA');
     if (published.has(tag)) {
       if (current) verify.push(directory);
       continue;
+    }
+    if (published.get(`v${appVersion}`)?.prerelease !== false) {
+      throw new Error(`Cannot package ${tag}: v${appVersion} is not a published stable app release.`);
     }
     if (tags.has(tag) && !current) throw new Error(`Unpublished ${tag} points to another commit.`);
     run('cr', 'package', directory, '--package-path', '.cr-release-packages', '--config', '.github/cr.yaml');

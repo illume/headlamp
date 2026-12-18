@@ -213,6 +213,9 @@ provenance against the tagged commit. It checks the remote tag and queues
 asset uploads for that version, repeats verification, and decides which
 stable release is latest while other publications wait. It dispatches
 Chocolatey, Flatpak, image promotion and chart updates for a new latest release.
+Every stable publication also rechecks **Release Charts** on `main`. A new
+chart requires both a verified image and a published, non-prerelease GitHub
+release for its exact `appVersion`. Image completion retries the same check.
 Wait for it to finish. If the CLI disconnects, inspect the Actions run
 before retrying. Publishing in the GitHub UI bypasses these safeguards.
 
