@@ -18,17 +18,20 @@ import chalk from 'chalk';
 import { Command, InvalidArgumentError } from 'commander';
 import inquirer from 'inquirer';
 import {
-  dispatchWorkflow, getRelease, ReleaseWorkflowConfig, ReleaseWorkflowRun,
+  checkArtifactsForRelease, dispatchWorkflow, getRelease, ReleaseWorkflowConfig, ReleaseWorkflowRun,
   triggerBuildWorkflows, waitForWorkflows
 } from '../utils/github.js';
 import { isValidVersion, sanitizeVersion } from '../utils/version.js';
+import { releaseDraftError } from './publish.js';
 
+/** Normalize an optional tag prefix and reject unsupported versions before dispatch. */
 function parseVersion(value: string): string {
   const version = sanitizeVersion(value);
   if (!isValidVersion(version)) throw new InvalidArgumentError(`Invalid release version "${value}".`);
   return version;
 }
 
+/** Validate and normalize one to three distinct comma-separated desktop build run IDs. */
 function parseRunIds(value: string): string {
   const ids = value.split(',').map(id => id.trim());
   if (ids.length > 3 || new Set(ids).size !== ids.length || ids.some(id => !/^[1-9]\d*$/.test(id))) {
@@ -37,6 +40,7 @@ function parseRunIds(value: string): string {
   return ids.join(',');
 }
 
+/** Build the main-branch draft request using the version without a leading v. */
 function draftWorkflow(version: string): ReleaseWorkflowConfig {
   return {
     name: 'Create Release Draft',
@@ -45,6 +49,7 @@ function draftWorkflow(version: string): ReleaseWorkflowConfig {
   };
 }
 
+/** Request a draft upload on main without enabling force uploads or non-main signing. */
 function uploadWorkflow(version: string, runIds: string): ReleaseWorkflowConfig {
   return {
     name: 'Upload Release Assets',
@@ -53,6 +58,7 @@ function uploadWorkflow(version: string, runIds: string): ReleaseWorkflowConfig 
   };
 }
 
+/** Default to cancelling unless the operator confirms the dispatch. */
 async function confirm(message: string): Promise<boolean> {
   const { confirmed } = await inquirer.prompt<{ confirmed: boolean }>([{
     type: 'confirm', name: 'confirmed', message, default: false
@@ -61,6 +67,7 @@ async function confirm(message: string): Promise<boolean> {
   return confirmed;
 }
 
+/** Dispatch on main and return the run to monitor, without waiting for completion. */
 async function dispatchMain(workflow: ReleaseWorkflowConfig): Promise<ReleaseWorkflowRun> {
   const runId = await dispatchWorkflow(workflow, 'main');
   const url = `https://github.com/kubernetes-sigs/headlamp/actions/runs/${runId}`;
@@ -68,12 +75,18 @@ async function dispatchMain(workflow: ReleaseWorkflowConfig): Promise<ReleaseWor
   return { name: workflow.name, runId, url };
 }
 
+/** Dispatch a standalone draft or upload step. --force skips confirmation only. */
 async function dispatch(workflow: ReleaseWorkflowConfig, force: boolean): Promise<void> {
   if (!force && !await confirm(`Run "${workflow.name}" on main with ${JSON.stringify(workflow.inputs)}?`)) return;
   await dispatchMain(workflow);
   console.log('Wait for the workflow to succeed before continuing.');
 }
 
+/**
+ * Build on hl-rc-<version> and create the draft on main. Wait for all four
+ * runs before uploading on main, then wait for upload and check the draft.
+ * --force only skips the prompt; it never replaces an existing release.
+ */
 async function prepare(version: string, options: { force: boolean }): Promise<void> {
   const branch = `hl-rc-${version}`;
   if (!options.force && !await confirm(`Build all desktop apps from ${branch}, create the draft and upload its assets?`)) {
@@ -90,9 +103,14 @@ async function prepare(version: string, options: { force: boolean }): Promise<vo
   const runIds = builds.map(run => run.runId).join(',');
   const upload = await dispatchMain(uploadWorkflow(version, runIds));
   await waitForWorkflows([upload]);
+  const release = await getRelease(version);
+  if (!release) throw new Error(`Release v${version} was not found after upload.`);
+  const error = releaseDraftError(version, release, await checkArtifactsForRelease(release));
+  if (error) throw new Error(error);
   console.log(chalk.green(`Draft v${version} is ready for testing. Review the release notes and test the downloads before tagging.`));
 }
 
+/** Register the blocking prepare command and the dispatch-only draft and upload commands. */
 export function registerReleaseWorkflows(program: Command): void {
   program.command('prepare')
     .description('Build all desktop apps from hl-rc-<version>, create the draft and wait for asset upload')

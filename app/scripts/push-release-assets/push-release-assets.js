@@ -65,6 +65,14 @@ const args = yargs(hideBin(process.argv))
   })
   .help().argv;
 
+/**
+ * Find the release for a version without a leading `v`. A pinned ID must still
+ * have the exact tag; a mismatch throws and never falls back to a name search.
+ * Without an ID, paginate all releases and reject duplicate matching tags.
+ * @param {string} releaseName
+ * @param {number} [releaseId]
+ * @returns The matching release, or `undefined` if no tag matches an unpinned lookup.
+ */
 async function getRelease(releaseName, releaseId) {
   const tag = `v${releaseName}`;
   if (releaseId !== undefined) {

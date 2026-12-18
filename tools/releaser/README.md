@@ -35,7 +35,8 @@ releaser <command>
 Use `releaser prepare` after pushing the release branch. It builds Windows,
 macOS and Linux, creates the draft, waits for all four workflows to succeed,
 then uploads and signs the assets from those exact build runs. It waits for
-the upload to finish and **leaves the release as a draft**.
+the upload to finish, checks the draft identity and all required files, and
+**leaves the release as a draft**.
 
 ```bash
 export GITHUB_TOKEN=your-token-here

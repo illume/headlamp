@@ -19,6 +19,7 @@ import { test, TestContext } from 'node:test';
 import timers from 'node:timers/promises';
 import { Command } from 'commander';
 import inquirer from 'inquirer';
+import { requiredReleaseAssetNames } from '../utils/github.js';
 import { registerReleaseWorkflows } from './release-workflows.js';
 
 function run(...args: string[]) {
@@ -81,9 +82,13 @@ function mockPreparation(t: TestContext, failedRun?: number) {
   const polls = new Map<number, number>();
   const version = '0.47.0-rc.1';
   const branch = `hl-rc-${version}`;
+  const release = {
+    id: 42, name: `headlamp-${version}`, tag_name: `v${version}`, draft: true, prerelease: true,
+    assets: requiredReleaseAssetNames(version).map(name => ({ name, state: 'uploaded', size: 1 }))
+  };
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
-    if (path.endsWith('/releases')) return Response.json([]);
+    if (path.endsWith('/releases')) return Response.json(completed.has(105) ? [release] : []);
     if (path.endsWith(`/commits/${branch}`)) return Response.json({ sha: 'tested' });
     if (path.endsWith('/dispatches')) {
       const { ref, inputs } = JSON.parse(String(init.body));
@@ -116,7 +121,7 @@ function mockPreparation(t: TestContext, failedRun?: number) {
       conclusion: done ? (id === failedRun ? 'failure' : 'success') : null
     });
   });
-  return { version, dispatched, completed };
+  return { version, dispatched, completed, release };
 }
 
 test('prepare waits for all builds and the draft, uploads only build IDs and waits for upload', async t => {
@@ -127,6 +132,22 @@ test('prepare waits for all builds and the draft, uploads only build IDs and wai
     'draft-release.yml', 'push-release-assets.yml'
   ]);
   assert.ok(completed.has(105));
+});
+
+test('prepare rejects an incomplete draft even after all five workflows succeed', async t => {
+  const { version, completed, release } = mockPreparation(t);
+  const missing = `Headlamp-${version}-linux-arm64.tar.gz`;
+  release.assets = release.assets.filter(asset => asset.name !== missing);
+  const errors = t.mock.method(console, 'error', () => {});
+  await assert.rejects(run('prepare', version, '--force'), /missing required artifacts/);
+  assert.ok(completed.has(105));
+  assert.ok(errors.mock.calls.some(call => String(call.arguments[0]).includes(missing)));
+});
+
+test('prepare rejects a release published during upload', async t => {
+  const { version, release } = mockPreparation(t);
+  release.draft = false;
+  await assert.rejects(run('prepare', version, '--force'), /not a draft/);
 });
 
 for (const [stage, id] of [['build', 102], ['draft', 104], ['upload', 105]] as const) {
