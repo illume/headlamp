@@ -32,36 +32,30 @@ releaser <command>
 
 ## Typical Release Workflow
 
+Use `releaser prepare` after pushing the release branch. It builds Windows,
+macOS and Linux, creates the draft, waits for all four workflows to succeed,
+then uploads and signs the assets from those exact build runs. It waits for
+the upload to finish and **leaves the release as a draft**.
+
 ```bash
 export GITHUB_TOKEN=your-token-here
 
-# 1. Start the release (creates branch hl-rc-0.42.0, bumps version
-#    in app/package.json and charts/headlamp/Chart.yaml, runs npm install,
-#    regenerates Helm templates, and commits)
+# 1. Create and push the release branch.
 releaser start 0.42.0
-
-# 2. Create the GitHub draft release
-releaser draft 0.42.0
-
-# 3. Build and upload from the exact commit you will tag.
 git push --set-upstream origin hl-rc-0.42.0
-releaser ci app --build hl-rc-0.42.0
-# After the draft and builds succeed, substitute the IDs of the tested builds.
-releaser upload 0.42.0 --run-ids 101,202,303
-# Wait for the upload to succeed.
-# For stable releases, fast-forward main to the tested commit before tagging.
-releaser tag
 
-# 4. Verify the draft release and its required artifacts before publishing
-#    (fetches the GitHub release, checks Mac/Linux/Windows build artifacts exist)
+# 2. Build, create the draft and upload. No run IDs to copy.
+releaser prepare 0.42.0
+
+# 3. Review the draft notes, download and test its apps, and check the files.
 releaser check 0.42.0
 
-# 5. Publish the release (pushes tag to remote, associates it with the
-#    draft release, and marks the release as published — irreversible)
+# 4. For a stable feature release, fast-forward main to the tested commit.
+#    Tag that exact commit, then push the tag and publish the draft.
+releaser tag
 releaser publish 0.42.0
 
-# 6. (Optional) Re-run checks after publishing for extended asset verification
-#    (also checks container images, Homebrew, winget, Chocolatey, Flatpak, etc.)
+# 5. Wait for "Publish container" to succeed, then verify the published release.
 releaser check 0.42.0
 ```
 
@@ -89,21 +83,14 @@ export GITHUB_TOKEN=your-token-here
 releaser start 0.47.0-rc.1
 git push --set-upstream origin hl-rc-0.47.0-rc.1
 
-# Build all desktop platforms from the release branch.
-releaser ci app --build hl-rc-0.47.0-rc.1
+# Build and upload to the GitHub prerelease draft headlamp-0.47.0-rc.1.
+releaser prepare 0.47.0-rc.1
 
-# Create a GitHub prerelease draft named headlamp-0.47.0-rc.1.
-releaser draft 0.47.0-rc.1
-
-# Once the draft and builds succeed, replace the example IDs with the
-# tested build run IDs printed by ci app (not the draft run ID).
-releaser upload 0.47.0-rc.1 --run-ids 101,202,303
-
-# After the upload succeeds, create v0.47.0-rc.1 and verify the draft assets.
-releaser tag
+# Review the notes and test the draft downloads before tagging.
 releaser check 0.47.0-rc.1
 
-# Push the signed tag, associate it with the draft, and publish it.
+# Tag the tested release branch directly. Do not merge it into main.
+releaser tag
 releaser publish 0.47.0-rc.1
 
 # Wait for the "Publish container" workflow triggered by the tag to succeed.
@@ -177,7 +164,25 @@ releaser start 0.47.0-rc.1
 releaser start 0.42.0 --no-branch
 ```
 
-### `draft` and `upload` — Dispatch release workflows
+### `prepare` — Build and populate a new draft
+
+```bash
+releaser prepare <release-version> [--force]
+```
+
+Push `hl-rc-<version>` first and leave it at the commit you intend to tag.
+The desktop workflows run on that branch; draft creation and upload run
+from `main`. `--force` skips the confirmation, not the success checks.
+The command polls every 30 seconds and waits up to six hours per stage.
+It never creates a tag or publishes a release.
+
+If a run fails, is cancelled, or times out, inspect the reported runs in
+Actions. Stopping the CLI does not cancel already dispatched workflows.
+`prepare` refuses an existing release. For an existing draft, retry just
+the affected builds with `releaser ci app` and use `releaser upload` with
+the successful IDs. If no draft was created, use `releaser draft` first.
+
+### `draft` and `upload` — Run individual steps
 
 ```bash
 releaser draft <release-version> [--force]

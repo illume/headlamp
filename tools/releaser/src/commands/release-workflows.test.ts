@@ -15,7 +15,8 @@
  */
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, TestContext } from 'node:test';
+import timers from 'node:timers/promises';
 import { Command } from 'commander';
 import inquirer from 'inquirer';
 import { registerReleaseWorkflows } from './release-workflows.js';
@@ -26,13 +27,17 @@ function run(...args: string[]) {
   return program.parseAsync(args, { from: 'user' });
 }
 
-test('draft and upload dispatch the main workflows with the requested version and tested IDs', async t => {
+function mockToken(t: TestContext) {
   const token = process.env.GITHUB_TOKEN;
   process.env.GITHUB_TOKEN = 'test';
   t.after(() => {
     if (token === undefined) delete process.env.GITHUB_TOKEN;
     else process.env.GITHUB_TOKEN = token;
   });
+}
+
+test('draft and upload dispatch the main workflows with the requested version and tested IDs', async t => {
+  mockToken(t);
   const log = t.mock.method(console, 'log', () => {});
   const requests: unknown[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -62,6 +67,81 @@ test('invalid inputs and declined confirmations never dispatch a release workflo
     await assert.rejects(run('upload', '0.47.0', '--run-ids', ids), /distinct positive/);
   }
   await run('draft', '0.47.0');
+  await run('prepare', '0.47.0');
   await run('upload', '0.47.0', '--run-ids', '101');
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+function mockPreparation(t: TestContext, failedRun?: number) {
+  mockToken(t);
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(timers, 'setTimeout', async () => {});
+  const dispatched: string[] = [];
+  const completed = new Set<number>();
+  const polls = new Map<number, number>();
+  const version = '0.47.0-rc.1';
+  const branch = `hl-rc-${version}`;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/releases')) return Response.json([]);
+    if (path.endsWith(`/commits/${branch}`)) return Response.json({ sha: 'tested' });
+    if (path.endsWith('/dispatches')) {
+      const { ref, inputs } = JSON.parse(String(init.body));
+      const workflow = path.split('/').at(-2)!;
+      dispatched.push(workflow);
+      if (workflow.startsWith('app-artifacts-')) {
+        assert.equal(ref, branch);
+        assert.equal(inputs.buildBranch, branch);
+      } else if (workflow === 'draft-release.yml') {
+        assert.equal(ref, 'main');
+        assert.deepEqual(inputs, { releaseName: version });
+      } else {
+        assert.equal(workflow, 'push-release-assets.yml');
+        assert.equal(ref, 'main');
+        assert.deepEqual(completed, new Set([101, 102, 103, 104]));
+        assert.deepEqual(inputs, { release_name: version, run_ids: '101,102,103' });
+      }
+      return Response.json({ workflow_run_id: 100 + dispatched.length });
+    }
+    assert.match(path, /\/actions\/runs\/10[1-5]$/);
+    const id = Number(path.split('/').pop());
+    const count = (polls.get(id) ?? 0) + 1;
+    polls.set(id, count);
+    // Builds have an additional source-commit lookup immediately after dispatch.
+    const done = count >= (id <= 103 ? 3 : 2);
+    if (done) completed.add(id);
+    return Response.json({
+      id, head_sha: 'tested', html_url: `https://example.org/${id}`,
+      status: done ? 'completed' : 'in_progress',
+      conclusion: done ? (id === failedRun ? 'failure' : 'success') : null
+    });
+  });
+  return { version, dispatched, completed };
+}
+
+test('prepare waits for all builds and the draft, uploads only build IDs and waits for upload', async t => {
+  const { version, dispatched, completed } = mockPreparation(t);
+  await run('prepare', version, '--force');
+  assert.deepEqual(dispatched, [
+    'app-artifacts-win.yml', 'app-artifacts-mac.yml', 'app-artifacts-linux.yml',
+    'draft-release.yml', 'push-release-assets.yml'
+  ]);
+  assert.ok(completed.has(105));
+});
+
+for (const [stage, id] of [['build', 102], ['draft', 104], ['upload', 105]] as const) {
+  test(`prepare stops on ${stage} failure`, async t => {
+    const { version, dispatched } = mockPreparation(t, id);
+    await assert.rejects(run('prepare', version, '--force'), /finished with failure/);
+    assert.equal(dispatched.includes('push-release-assets.yml'), stage === 'upload');
+  });
+}
+
+test('prepare does not dispatch builds for an existing draft', async t => {
+  mockToken(t);
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.ok(new URL(url).pathname.endsWith('/releases'));
+    return Response.json([{ tag_name: 'v0.47.0', draft: true }]);
+  });
+  await assert.rejects(run('prepare', '0.47.0', '--force'), /already exists/);
 });

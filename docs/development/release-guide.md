@@ -52,7 +52,19 @@ git log v0.25.0.. --oneline
 
 ### 3. Start a release draft
 
-Run `releaser draft X.Y.Z` and follow the printed workflow URL until it
+For a new release, push the branch from step 2 and prepare the draft:
+
+```shell
+git push --set-upstream origin hl-rc-X.Y.Z
+releaser prepare X.Y.Z
+```
+
+This also runs steps 6 and 8, waiting for the draft and all desktop builds
+before uploading the signed assets. Complete the release notes in step 4,
+test the draft downloads in step 7 and proceed to step 9. Do not repeat
+the build or upload unless you need to repair the draft.
+
+To run the steps separately, use `releaser draft X.Y.Z` and follow the printed workflow URL until it
 succeeds. Alternatively, run **Create Release Draft** from `main` in
 GitHub Actions with `releaseName` set to the version without a leading `v`:
 

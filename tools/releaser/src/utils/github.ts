@@ -16,6 +16,7 @@
 
 import { Octokit } from '@octokit/rest';
 import childProcess from 'node:child_process';
+import timers from 'node:timers/promises';
 import chalk from 'chalk';
 import * as semver from 'semver';
 
@@ -1044,11 +1045,44 @@ function displayExtendedAssetsResults(results: ExtendedAssetsStatus, version: st
   });
 }
 
-/** Inputs for one platform workflow used to build release artifacts. */
+/** Inputs for a release workflow dispatch. */
 export interface ReleaseWorkflowConfig {
   name: string;
   workflowId: string;
   inputs: Record<string, string>;
+}
+
+export interface ReleaseWorkflowRun {
+  name: string;
+  runId: number;
+  url: string;
+}
+
+/** Watch only the runs from this invocation; never substitute a newer run on the same ref. */
+export async function waitForWorkflows(runs: ReleaseWorkflowRun[]): Promise<void> {
+  const octokit = getOctokit();
+  const pending = new Set(runs);
+  const deadline = Date.now() + 6 * 60 * 60 * 1000;
+  while (pending.size) {
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${[...pending].map(run => run.url).join(', ')}`);
+    }
+    for (const run of pending) {
+      const { data } = await octokit.actions.getWorkflowRun({
+        owner: OWNER, repo: REPO, run_id: run.runId, request: { timeout: REQUEST_TIMEOUT_MS }
+      });
+      if (data.status !== 'completed') continue;
+      if (data.conclusion !== 'success') {
+        throw new Error(`${run.name} finished with ${data.conclusion}: ${run.url}`);
+      }
+      console.log(chalk.green(`${run.name} succeeded: ${run.url}`));
+      pending.delete(run);
+    }
+    if (pending.size) {
+      console.log(`Waiting for ${[...pending].map(run => run.name).join(', ')}...`);
+      await timers.setTimeout(30000);
+    }
+  }
 }
 
 /**
@@ -1116,13 +1150,13 @@ export async function dispatchWorkflow(workflow: ReleaseWorkflowConfig, ref: str
 export async function triggerBuildWorkflows(
   gitRef: string,
   platform: string
-): Promise<Array<{ name: string; runId: number; url: string }>> {
+): Promise<ReleaseWorkflowRun[]> {
   const octokit = getOctokit();
   const workflows = releaseWorkflowConfigs(gitRef, platform);
 
   console.log(chalk.blue(`\nTriggering ${workflows.length} workflow(s)...`));
 
-  const triggeredRuns: Array<{ name: string; runId: number; url: string }> = [];
+  const triggeredRuns: ReleaseWorkflowRun[] = [];
   const { data: requestedCommit } = await octokit.repos.getCommit({
     owner: OWNER,
     repo: REPO,
