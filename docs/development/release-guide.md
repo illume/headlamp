@@ -152,6 +152,11 @@ update also skips a downgrade of either version already on `main`.
 the chart's `appVersion`. If `main` arrives first, the matching successful
 container workflow triggers another check. Before creating any chart tag,
 the workflow verifies the image signature against the app tag and commit.
+Publishing a maintenance release below an existing stable version does not
+make it GitHub's latest release. Chocolatey and Flatpak updates require the
+newest stable tag to match GitHub's latest published release.
+Keep non-app display names prefixed with `headlamp-` (including
+`headlamp-pluginctl X.Y.Z`); older desktop clients parse other names as app versions.
 
 ```shell
 git checkout main

@@ -47,35 +47,21 @@ jobs:
         run: |
           cd $GITHUB_WORKSPACE/app
           npm ci
-      # We set the latest tag as an environment variable before we use it in the next steps
-      # note that we have to echo the variable to the environment file to make it available in the next steps
-      - name: Set latest tag
+      - name: Get headlamp latest tag
+        id: stable
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          TRIGGERED_TAG: ${{ github.event.release.tag_name }}
+          REQUIRE_PUBLISHED: 'true'
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Setting latest tag"
-          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
-            latestTag="$RELEASE_TAG"
-          else
-            latestTag=$(git tag --list --sort=version:refname 'v*' |
-              grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' |
-              tail -n 1)
-          fi
-          if [ -z "$latestTag" ]; then
-            echo "No stable Headlamp tags found"
-            exit 1
-          fi
-          stable_tag='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          if [[ ! "$latestTag" =~ $stable_tag ]]; then
-            echo "::error::${latestTag} is not a strict stable Headlamp release tag."
-            exit 1
-          fi
-          # Remove the 'v' from the tag
-          latestTag=${latestTag#v}
-          echo "LATEST_HEADLAMP_TAG=$latestTag" >> $GITHUB_ENV
-          echo $latestTag
+          bash .github/scripts/select-stable-tag.sh
       - name: Download checksum / Set hash and checksum
+        if: steps.stable.outputs.tag != ''
+        env:
+          TAG: ${{ steps.stable.outputs.tag }}
         run: |
+          LATEST_HEADLAMP_TAG=${TAG#v}
+          echo "LATEST_HEADLAMP_TAG=$LATEST_HEADLAMP_TAG" >> "$GITHUB_ENV"
           echo "Downloading checksum"
           cd $GITHUB_WORKSPACE/app/windows/chocolatey
           curl -L -O "https://github.com/kubernetes-sigs/headlamp/releases/download/v$LATEST_HEADLAMP_TAG/checksums.txt"
@@ -104,6 +90,7 @@ jobs:
           echo "Checksum file removed"
       # Run the choco script
       - name: Create nuget package
+        if: steps.stable.outputs.tag != ''
         run: |
           echo "Running choco script"
           echo "Repository: ${{ github.repository }}"
@@ -118,6 +105,7 @@ jobs:
           echo "Script finished"
       # REFACTOR FOR CUSTOM NUGET REPO LATER IF NEEDED
       - name: Create PR branch and push
+        if: steps.stable.outputs.tag != ''
         run: |
           user=${{github.actor}}
           if [ -z $user ]; then

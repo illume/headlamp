@@ -15,6 +15,13 @@ while read -r tag; do
     echo "Skipping ${TRIGGERED_TAG}; the newest stable tag is ${tag}."
     exit 0
   fi
+  if [[ "${REQUIRE_PUBLISHED:-false}" == true ]]; then
+    latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+    if [[ "$latest" != "$tag" ]]; then
+      echo "Skipping $tag; GitHub's latest published release is $latest."
+      exit 0
+    fi
+  fi
   echo "tag=$tag" >> "$GITHUB_OUTPUT"
   exit 0
 done <<< "$tags"

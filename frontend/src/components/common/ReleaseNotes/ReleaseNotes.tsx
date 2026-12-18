@@ -60,7 +60,7 @@ export default function ReleaseNotes() {
           }
 
           /**
-           * Find the first stable application release, ignoring package releases
+           * Find the highest stable application version, ignoring package releases
            * and prereleases even if GitHub's prerelease flag is missing. Fetch
            * the installed version's notes separately after an upgrade.
            */
@@ -104,22 +104,24 @@ export default function ReleaseNotes() {
               // Only stable application releases are update targets. The tag
               // is authoritative; prerelease display names are also hidden
               // from older clients by a "headlamp-" prefix.
-              const latestRelease = releases.find(release => {
+              let latestRelease: GithubRelease | undefined;
+              let latestVersion = currentBuildAppVersion;
+              for (const release of releases) {
                 if (release.prerelease) {
-                  return false;
+                  continue;
                 }
                 const version = (release.tag_name || release.name)?.replace(/^v/, '');
-                return Boolean(semver.valid(version) && semver.prerelease(version) === null);
-              });
+                if (
+                  semver.valid(version) &&
+                  semver.prerelease(version) === null &&
+                  semver.gt(version, latestVersion)
+                ) {
+                  latestRelease = release;
+                  latestVersion = version;
+                }
+              }
 
-              if (
-                latestRelease &&
-                semver.gt(
-                  (latestRelease.tag_name || latestRelease.name).replace(/^v/, ''),
-                  currentBuildAppVersion
-                ) &&
-                !import.meta.env.FLATPAK_ID
-              ) {
+              if (latestRelease && !import.meta.env.FLATPAK_ID) {
                 setReleaseDownloadURL(latestRelease.html_url);
               }
 

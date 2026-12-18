@@ -193,8 +193,8 @@ class ReleaseChannelTests(unittest.TestCase):
         for workflow, step, event in (
             ("pr-to-update-chart", "Get headlamp latest tag", "workflow_run"),
             ("docker-extension-release", "Get headlamp latest tag", "workflow_run"),
-            ("pr-to-update-choco", "Set latest tag", "release"),
-            ("trigger-flatpak-update", "Validate stable application release", "release"),
+            ("pr-to-update-choco", "Get headlamp latest tag", "release"),
+            ("trigger-flatpak-update", "Get headlamp latest tag", "release"),
         ):
             for tag in ("v0.47.0-alpha.1", "v0.47.0-beta.1", "v0.47.0-rc.1", "v0.47.0rc1", "vtest"):
                 with self.subTest(workflow=workflow, tag=tag):
@@ -213,6 +213,25 @@ class ReleaseChannelTests(unittest.TestCase):
                         workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME=event,
                         TRIGGERED_TAG=tag, tags=["v0.9.0", "v0.10.0", "v0.11.0-rc.1"],
                     ), expected)
+
+    def test_package_updates_require_the_newest_tag_to_be_published_as_latest(self):
+        with tempfile.TemporaryDirectory() as tools:
+            gh = Path(tools) / "gh"
+            gh.write_text('#!/bin/sh\necho "$LATEST"\n')
+            gh.chmod(0o755)
+            for workflow in ("pr-to-update-choco", "trigger-flatpak-update"):
+                for tag, latest, expected in (
+                    ("v0.46.1", "v0.47.0", ""),
+                    ("v0.47.0", "v0.46.1", ""),
+                    ("v0.47.0", "v0.47.0", "tag=v0.47.0"),
+                ):
+                    with self.subTest(workflow=workflow, tag=tag, latest=latest):
+                        self.assertEqual(self.run_step(
+                            workflow, "Get headlamp latest tag", GITHUB_EVENT_NAME="release",
+                            TRIGGERED_TAG=tag, tags=["v0.46.1", "v0.47.0"], LATEST=latest,
+                            REQUIRE_PUBLISHED="true", GITHUB_REPOSITORY="kubernetes-sigs/headlamp",
+                            PATH=tools + os.pathsep + os.environ["PATH"],
+                        ), expected)
 
     def test_chart_update_skips_newer_chart_or_app_on_main(self):
         for chart, app in (("0.10.0", "0.9.0"), ("0.9.0", "0.10.0")):

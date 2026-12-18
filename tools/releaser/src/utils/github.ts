@@ -245,7 +245,10 @@ export async function checkArtifactsForRelease(releaseDraft: GitHubRelease): Pro
 }
 
 /** Builds the fields applied when atomically publishing a release draft. */
-export function releasePublicationFields(version: string): {
+export function releasePublicationFields(
+  version: string,
+  releases: Pick<GitHubRelease, 'draft' | 'prerelease' | 'tag_name'>[]
+): {
   name: string;
   tag_name: string;
   draft: false;
@@ -253,12 +256,17 @@ export function releasePublicationFields(version: string): {
   make_latest: 'true' | 'false';
 } {
   const prerelease = Boolean(semver.prerelease(version));
+  const newerStable = releases.some(release =>
+    !release.draft && !release.prerelease &&
+    /^v\d+\.\d+\.\d+$/.test(release.tag_name) &&
+    semver.valid(release.tag_name) && semver.gt(release.tag_name, version)
+  );
   return {
     name: expectedReleaseName(version),
     tag_name: `v${version}`,
     draft: false,
     prerelease,
-    make_latest: prerelease ? 'false' : 'true'
+    make_latest: prerelease || newerStable ? 'false' : 'true'
   };
 }
 
@@ -269,6 +277,9 @@ export function releasePublicationFields(version: string): {
  */
 export async function publishDraftRelease(release: GitHubRelease, version: string): Promise<void> {
   const octokit = getOctokit();
+  const releases = semver.prerelease(version) ? [] : await octokit.paginate(octokit.repos.listReleases, {
+    owner: OWNER, repo: REPO, per_page: 100
+  });
   const { data: current }: { data: GitHubRelease } = await octokit.repos.getRelease({
     owner: OWNER,
     repo: REPO,
@@ -287,7 +298,7 @@ export async function publishDraftRelease(release: GitHubRelease, version: strin
     owner: OWNER,
     repo: REPO,
     release_id: release.id,
-    ...releasePublicationFields(version)
+    ...releasePublicationFields(version, releases)
   });
 }
 

@@ -84,7 +84,7 @@ describe('ReleaseNotes', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   });
 
-  it('does not offer prereleases to stable desktop clients', async () => {
+  it('prefers the highest stable version over newer prereleases and backports', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -94,6 +94,13 @@ describe('ReleaseNotes', () => {
           tag_name: 'v2.0.0-rc.1',
           prerelease: true,
           html_url: 'https://example.com/rc',
+          body: '',
+        },
+        {
+          name: '1.9.1',
+          tag_name: 'v1.9.1',
+          prerelease: false,
+          html_url: 'https://example.com/backport',
           body: '',
         },
         {
