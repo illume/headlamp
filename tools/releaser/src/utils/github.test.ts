@@ -16,7 +16,12 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { compareAsset, evaluateReleaseTag } from './github.js';
+import {
+  compareAsset,
+  evaluateReleaseTag,
+  isMatchingTriggeredRun,
+  releaseWorkflowConfigs,
+} from './github.js';
 
 describe('evaluateReleaseTag', () => {
   it('accepts a verified tag', () => {
@@ -85,5 +90,60 @@ describe('compareAsset', () => {
 
   it('rejects an attached copy that differs from the local file', () => {
     assert.equal(compareAsset(Buffer.from('signature'), Buffer.from('tampered')), 'mismatch');
+  });
+});
+
+describe('workflow dispatch correlation', () => {
+  it('only accepts a run created from the requested commit after dispatch', () => {
+    const dispatchedAt = Date.parse('2026-12-18T14:00:00Z');
+    const existingRunIds = new Set([24]);
+    assert.equal(
+      isMatchingTriggeredRun(
+        { id: 27, head_sha: 'requested', created_at: '2026-12-18T14:00:01Z' },
+        'requested',
+        dispatchedAt,
+        existingRunIds
+      ),
+      true
+    );
+    assert.equal(
+      isMatchingTriggeredRun(
+        { id: 28, head_sha: 'previous', created_at: '2026-12-18T14:00:01Z' },
+        'requested',
+        dispatchedAt,
+        existingRunIds
+      ),
+      false
+    );
+    assert.equal(
+      isMatchingTriggeredRun(
+        { id: 29, head_sha: 'requested', created_at: '2026-12-18T13:59:00Z' },
+        'requested',
+        dispatchedAt,
+        existingRunIds
+      ),
+      false
+    );
+    assert.equal(
+      isMatchingTriggeredRun(
+        { id: 24, head_sha: 'requested', created_at: '2026-12-18T13:59:59Z' },
+        'requested',
+        dispatchedAt,
+        existingRunIds
+      ),
+      false
+    );
+  });
+
+  it('uses the supported signing policy for release builds', () => {
+    const workflows = releaseWorkflowConfigs('hl-rc-0.47.0-rc.1', 'all');
+    assert.equal(
+      workflows.find(workflow => workflow.name === 'Windows')?.inputs.signBinaries,
+      'false'
+    );
+    assert.equal(
+      workflows.find(workflow => workflow.name === 'Mac')?.inputs.signBinaries,
+      'true'
+    );
   });
 });

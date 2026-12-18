@@ -1028,65 +1028,101 @@ function displayExtendedAssetsResults(results: ExtendedAssetsStatus, version: st
 }
 
 /**
- * Trigger build artifact workflows for specified platform(s)
+ * Exclude known run IDs and other commits. Allow five seconds of clock skew
+ * when comparing GitHub's creation time with the local dispatch time.
+ */
+export function isMatchingTriggeredRun(
+  run: { id: number; head_sha?: string; created_at: string },
+  commitSha: string,
+  dispatchedAt: number,
+  existingRunIds: Set<number>
+): boolean {
+  return (
+    !existingRunIds.has(run.id) &&
+    run.head_sha === commitSha &&
+    new Date(run.created_at).getTime() >= dispatchedAt - 5000
+  );
+}
+
+/** Inputs for one platform workflow used to build release artifacts. */
+export interface ReleaseWorkflowConfig {
+  name: string;
+  workflowId: string;
+  inputs: Record<string, string>;
+}
+
+/**
+ * Select platform workflows and build the ref they run from. Request macOS
+ * notarization and keep Windows Authenticode signing disabled.
+ */
+export function releaseWorkflowConfigs(
+  gitRef: string,
+  platform: string
+): ReleaseWorkflowConfig[] {
+  const workflows: ReleaseWorkflowConfig[] = [];
+
+  if (platform === 'all' || platform === 'windows') {
+    workflows.push({
+      name: 'Windows',
+      workflowId: 'app-artifacts-win.yml',
+      inputs: { buildBranch: gitRef, signBinaries: 'false' }
+    });
+  }
+  if (platform === 'all' || platform === 'mac') {
+    workflows.push({
+      name: 'Mac',
+      workflowId: 'app-artifacts-mac.yml',
+      inputs: { buildBranch: gitRef, signBinaries: 'true' }
+    });
+  }
+  if (platform === 'all' || platform === 'linux') {
+    workflows.push({
+      name: 'Linux',
+      workflowId: 'app-artifacts-linux.yml',
+      inputs: { buildBranch: gitRef }
+    });
+  }
+  return workflows;
+}
+
+/**
+ * Dispatch desktop builds and correlate the returned run IDs with the ref's
+ * commit and the runs already present before each dispatch.
  *
  * @param gitRef The git ref/branch/tag to build from
  * @param platform The platform to build: 'all', 'windows', 'mac', or 'linux'
- * @returns Array of workflow run information
+ * @returns Platform names, run IDs and URLs for the requested builds.
+ * @throws If dispatch fails or no matching new run appears before the retry limit.
  */
 export async function triggerBuildWorkflows(
   gitRef: string,
   platform: string
 ): Promise<Array<{ name: string; runId: number; url: string }>> {
   const octokit = getOctokit();
-
-  interface WorkflowConfig {
-    name: string;
-    workflowId: string;
-    inputs: Record<string, string>;
-  }
-
-  const workflows: WorkflowConfig[] = [];
-
-  if (platform === 'all' || platform === 'windows') {
-    workflows.push({
-      name: 'Windows',
-      workflowId: 'app-artifacts-win.yml',
-      inputs: {
-        buildBranch: gitRef,
-        signBinaries: 'false'
-      }
-    });
-  }
-
-  if (platform === 'all' || platform === 'mac') {
-    workflows.push({
-      name: 'Mac',
-      workflowId: 'app-artifacts-mac.yml',
-      inputs: {
-        buildBranch: gitRef,
-        signBinaries: 'true'
-      }
-    });
-  }
-
-  if (platform === 'all' || platform === 'linux') {
-    workflows.push({
-      name: 'Linux',
-      workflowId: 'app-artifacts-linux.yml',
-      inputs: {
-        buildBranch: gitRef
-      }
-    });
-  }
+  const workflows = releaseWorkflowConfigs(gitRef, platform);
 
   console.log(chalk.blue(`\nTriggering ${workflows.length} workflow(s)...`));
 
   const triggeredRuns: Array<{ name: string; runId: number; url: string }> = [];
+  const { data: requestedCommit } = await octokit.repos.getCommit({
+    owner: OWNER,
+    repo: REPO,
+    ref: gitRef
+  });
 
   for (const workflow of workflows) {
     try {
       console.log(chalk.blue(`  Triggering ${workflow.name} build workflow...`));
+      const { data: existingRuns } = await octokit.actions.listWorkflowRuns({
+        owner: OWNER,
+        repo: REPO,
+        workflow_id: workflow.workflowId,
+        branch: gitRef,
+        event: 'workflow_dispatch',
+        per_page: 100
+      });
+      const existingRunIds = new Set(existingRuns.workflow_runs.map(run => run.id));
+      const dispatchedAt = Date.now();
 
       // Trigger the workflow
       await octokit.actions.createWorkflowDispatch({
@@ -1112,14 +1148,16 @@ export async function triggerBuildWorkflows(
           owner: OWNER,
           repo: REPO,
           workflow_id: workflow.workflowId,
-          per_page: 5
+          branch: gitRef,
+          event: 'workflow_dispatch',
+          per_page: 20
         });
 
-        // Find the most recent run (should be the one we just triggered)
-        if (runs.workflow_runs.length > 0) {
-          latestRun = runs.workflow_runs[0];
-          break;
-        }
+        latestRun =
+          runs.workflow_runs.find(run =>
+            isMatchingTriggeredRun(run, requestedCommit.sha, dispatchedAt, existingRunIds)
+          ) || null;
+        if (latestRun) break;
       }
 
       if (latestRun) {
@@ -1131,8 +1169,10 @@ export async function triggerBuildWorkflows(
         console.log(chalk.green(`  ✅ ${workflow.name} workflow triggered`));
         console.log(chalk.dim(`     Run ID: ${latestRun.id}`));
       } else {
-        console.log(chalk.green(`  ✅ ${workflow.name} workflow triggered`));
-        console.log(chalk.yellow(`     (Run ID not immediately available)`));
+        throw new Error(
+          `Could not identify the ${workflow.name} workflow run for ${gitRef} ` +
+          `at ${requestedCommit.sha}. Refusing to report an unrelated run ID.`
+        );
       }
     } catch (error: any) {
       console.error(chalk.red(`  ❌ Failed to trigger ${workflow.name} workflow:`));
