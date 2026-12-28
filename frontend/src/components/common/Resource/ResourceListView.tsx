@@ -17,7 +17,7 @@
 import React, { PropsWithChildren, ReactElement, ReactNode } from 'react';
 import { KubeObject, KubeObjectClass } from '../../../lib/k8s/KubeObject';
 import { BackLinkProps } from '../BackLink';
-import { CreateResourceButton, CreateResourceButtonProps } from '../CreateResourceButton';
+import { CreateResourceButton } from '../CreateResourceButton';
 import SectionBox from '../SectionBox';
 import SectionFilterHeader, { SectionFilterHeaderProps } from '../SectionFilterHeader';
 import { EmptyStateActions } from './EmptyStateActions';
@@ -97,43 +97,23 @@ export default function ResourceListView(
     ? headerProps?.noNamespaceFilter === true
     : !withNamespaceFilter;
 
-  // Default the empty-state actions to a Create + Refresh row on top-level
-  // resource list views (identified by a `resourceClass` prop). Nested
-  // embedded lists on Details pages don't get the auto-default; they can
-  // still opt in by passing `emptyActions` explicitly. Passing
-  // `emptyActions={null}` opts out even when a class is present.
+  // Default the empty-state actions to Refresh on top-level resource list
+  // views. Create is left to the header, which already offers it right above
+  // the table (or leaves it out on purpose), so it is not repeated here.
   //
-  // Lists that fetch their own items and pass `data` (Pods, Jobs, Secrets...)
-  // default based on the Create button they put in the header instead:
-  // the empty state offers the same Create
-  // action as the header right above it, plus Refresh. Lists without a header
-  // Create button (including embedded lists that hide it) get no default.
-  let emptyActions = tableProps.emptyActions;
   const listResourceClass = 'data' in props ? undefined : resourceClass;
-  const headerCreateButton = !listResourceClass
-    ? headerProps?.titleSideActions?.find(
-        (action): action is ReactElement<CreateResourceButtonProps> =>
-          React.isValidElement(action) && action.type === CreateResourceButton
-      )
-    : undefined;
-  if (emptyActions === undefined && headerCreateButton) {
-    emptyActions = (
-      <EmptyStateActions
-        resourceClass={headerCreateButton.props.resourceClass}
-        cluster={headerCreateButton.props.cluster}
-      />
+  // Lists that fetch their own items and pass `data` (Pods, Jobs, Secrets...)
+  // get the default only when they provide a Create button in the header.
+  // Passing `emptyActions={null}` opts out of the default.
+  const hasHeaderCreateButton = titleSideActions.some(
+    action => React.isValidElement(action) && action.type === CreateResourceButton
+  );
+  const emptyActions =
+    tableProps.emptyActions === undefined && (listResourceClass || hasHeaderCreateButton) ? (
+      <EmptyStateActions />
+    ) : (
+      tableProps.emptyActions
     );
-  } else if (emptyActions === undefined && listResourceClass) {
-    // Like the header create action above, the empty-state Create button
-    // targets the first of the clusters the list is limited to, and is left
-    // out when the list is limited to no cluster (only Refresh remains).
-    emptyActions = (
-      <EmptyStateActions
-        resourceClass={clusters?.length !== 0 ? listResourceClass : undefined}
-        cluster={clusters?.[0]}
-      />
-    );
-  }
 
   return (
     <SectionBox
