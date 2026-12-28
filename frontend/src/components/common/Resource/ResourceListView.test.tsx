@@ -60,6 +60,10 @@ vi.mock('../CreateResourceButton', () => ({
   },
 }));
 
+vi.mock('./ResourceInfoButton', () => ({
+  default: () => <span>resource information</span>,
+}));
+
 vi.mock('../../workload/Charts', () => ({ WorkloadCircleChart: () => null }));
 
 vi.mock('../SectionBox', () => {
@@ -134,6 +138,35 @@ function renderView(props: any) {
 
 describe('ResourceListView', () => {
   beforeEach(() => createButtonProps.mockReset());
+
+  it('keeps custom title actions and adds resource information', () => {
+    render(
+      <ResourceListView
+        title="Pods"
+        resourceClass={podClass}
+        columns={[]}
+        headerProps={{ titleSideActions: [<span key="custom">custom action</span>] }}
+      />
+    );
+
+    expect(screen.getByText('custom action')).toBeVisible();
+    expect(screen.getByText('resource information')).toBeVisible();
+    expect(createButtonProps).not.toHaveBeenCalled();
+  });
+
+  it('adds resource information beside the default create action', () => {
+    render(<ResourceListView title="Pods" resourceClass={podClass} columns={[]} />);
+
+    expect(screen.getByText('resource information')).toBeVisible();
+    expect(createButtonProps).toHaveBeenCalled();
+  });
+
+  it('does not forward the documentation class to a data-backed table', () => {
+    render(<ResourceListView title="Pods" resourceClass={podClass} data={[]} columns={[]} />);
+
+    expect(screen.getByText('resource information')).toBeVisible();
+    expect(lastResourceTablePropsHolder.current.resourceClass).toBeUndefined();
+  });
 
   it('leaves the create action on its default cluster when the list is not limited', () => {
     renderList();
@@ -370,10 +403,15 @@ describe('ResourceListView emptyActions defaulting', () => {
   it('offers Create once, in the header, when the list is empty', () => {
     renderView({ title: 'Pods', resourceClass: podClass, columns: [] });
     const { getByTestId } = render(<>{lastResourceTablePropsHolder.current.emptyActions}</>);
-    expect(lastSectionFilterHeaderPropsHolder.current.titleSideActions).toHaveLength(1);
+    expect(lastSectionFilterHeaderPropsHolder.current.titleSideActions).toHaveLength(2);
     expect(lastSectionFilterHeaderPropsHolder.current.titleSideActions[0].type).toBe(
       CreateResourceButton
     );
+    expect(
+      lastSectionFilterHeaderPropsHolder.current.titleSideActions.filter(
+        (action: React.ReactElement) => action.type === CreateResourceButton
+      )
+    ).toHaveLength(1);
     expect(getByTestId('empty-state-actions').getAttribute('data-kind')).toBeNull();
   });
 
@@ -431,6 +469,17 @@ describe('ResourceListView emptyActions defaulting', () => {
 
   it('does not inject a default for a data list that hides its Create button', () => {
     renderView({ title: 'Pods', data: [], columns: [], headerProps: { titleSideActions: [] } });
+    expect(lastResourceTablePropsHolder.current.emptyActions).toBeUndefined();
+  });
+
+  it('does not inject a default for a data list with a documentation class and no Create button', () => {
+    renderView({
+      title: 'Pods',
+      data: [],
+      resourceClass: podClass,
+      columns: [],
+      headerProps: { titleSideActions: [] },
+    });
     expect(lastResourceTablePropsHolder.current.emptyActions).toBeUndefined();
   });
 
@@ -550,5 +599,19 @@ describe('ResourceListView effective noNamespaceFilter', () => {
 
     expect(lastResourceTablePropsHolder.current.noNamespaceFilter).toBe(false);
     expect(lastSectionFilterHeaderPropsHolder.current.noNamespaceFilter).toBe(false);
+  });
+
+  it('does not add the default create action when title actions are empty', () => {
+    render(
+      <ResourceListView
+        title="Pods"
+        resourceClass={resourceClass}
+        columns={[]}
+        headerProps={{ titleSideActions: [] }}
+      />
+    );
+
+    expect(screen.getByText('resource information')).toBeVisible();
+    expect(screen.queryByText('create resource')).not.toBeInTheDocument();
   });
 });

@@ -21,7 +21,11 @@ import { CreateResourceButton } from '../CreateResourceButton';
 import SectionBox from '../SectionBox';
 import SectionFilterHeader, { SectionFilterHeaderProps } from '../SectionFilterHeader';
 import { EmptyStateActions } from './EmptyStateActions';
-import ResourceTable, { ResourceTableProps } from './ResourceTable';
+import ResourceInfoButton from './ResourceInfoButton';
+import ResourceTable, {
+  ResourceTableFromResourceClassProps,
+  ResourceTableProps,
+} from './ResourceTable';
 
 export interface ResourceListViewProps<Item extends KubeObject>
   extends PropsWithChildren<Omit<ResourceTableProps<Item>, 'data' | 'noNamespaceFilter'>> {
@@ -30,6 +34,8 @@ export interface ResourceListViewProps<Item extends KubeObject>
   backLink?: BackLinkProps['to'] | boolean;
   headerProps?: Omit<SectionFilterHeaderProps, 'title'>;
   data: Item[] | null;
+  /** Resource class used to show documentation when data is supplied by the caller. */
+  resourceClass?: KubeObjectClass;
 }
 
 export interface ResourceListViewWithResourceClassProps<ItemClass extends KubeObjectClass>
@@ -59,15 +65,25 @@ export default function ResourceListView<Item extends KubeObject<any>>(
 export default function ResourceListView(
   props: ResourceListViewProps<any> | ResourceListViewWithResourceClassProps<any>
 ) {
-  const { title, children, backLink, headerProps, ...tableProps } = props;
-  const withNamespaceFilter = 'resourceClass' in props && props.resourceClass?.isNamespaced;
-  const resourceClass = (props as ResourceListViewWithResourceClassProps<any>)
-    .resourceClass as KubeObjectClass;
+  const { title, children, backLink, headerProps, resourceClass, ...tableProps } = props;
+  const withNamespaceFilter = resourceClass?.isNamespaced;
   const clusters = (props as ResourceListViewWithResourceClassProps<any>).clusters;
   const createActions =
     resourceClass && clusters?.length !== 0
-      ? [<CreateResourceButton resourceClass={resourceClass} cluster={clusters?.[0]} />]
+      ? [
+          <CreateResourceButton
+            key="create-resource"
+            resourceClass={resourceClass}
+            cluster={clusters?.[0]}
+          />,
+        ]
       : undefined;
+  const titleSideActions = [...(headerProps?.titleSideActions || createActions || [])];
+  if (resourceClass) {
+    titleSideActions.push(
+      <ResourceInfoButton key="resource-information" resourceClass={resourceClass} />
+    );
+  }
 
   // A headerProps object with the noNamespaceFilter key present (even set to undefined,
   // as several renderers like Pod/Job do via `{ noNamespaceFilter, ...}` with an
@@ -85,16 +101,15 @@ export default function ResourceListView(
   // views. Create is left to the header, which already offers it right above
   // the table (or leaves it out on purpose), so it is not repeated here.
   //
-  // Top-level lists are identified by a `resourceClass` prop or, for lists that
-  // fetch their own items and pass `data` (Pods, Jobs, Secrets...), by the
-  // Create button they put in the header. Other lists, such as the ones embedded
-  // in Details pages, get no default but can pass `emptyActions` explicitly.
+  const listResourceClass = 'data' in props ? undefined : resourceClass;
+  // Lists that fetch their own items and pass `data` (Pods, Jobs, Secrets...)
+  // get the default only when they provide a Create button in the header.
   // Passing `emptyActions={null}` opts out of the default.
-  const hasHeaderCreateButton = !!headerProps?.titleSideActions?.some(
+  const hasHeaderCreateButton = titleSideActions.some(
     action => React.isValidElement(action) && action.type === CreateResourceButton
   );
   const emptyActions =
-    tableProps.emptyActions === undefined && (resourceClass || hasHeaderCreateButton) ? (
+    tableProps.emptyActions === undefined && (listResourceClass || hasHeaderCreateButton) ? (
       <EmptyStateActions />
     ) : (
       tableProps.emptyActions
@@ -107,8 +122,8 @@ export default function ResourceListView(
         typeof title === 'string' ? (
           <SectionFilterHeader
             title={title}
-            titleSideActions={headerProps?.titleSideActions || createActions}
             {...headerProps}
+            titleSideActions={titleSideActions}
             noNamespaceFilter={noNamespaceFilter}
           />
         ) : (
@@ -116,13 +131,24 @@ export default function ResourceListView(
         )
       }
     >
-      <ResourceTable
-        {...tableProps}
-        emptyActions={emptyActions}
-        noNamespaceFilter={noNamespaceFilter}
-        enableRowActions={tableProps.enableRowActions ?? true}
-        enableRowSelection={tableProps.enableRowSelection ?? true}
-      />
+      {'data' in props ? (
+        <ResourceTable<any>
+          {...(tableProps as ResourceTableProps<any>)}
+          emptyActions={emptyActions}
+          noNamespaceFilter={noNamespaceFilter}
+          enableRowActions={tableProps.enableRowActions ?? true}
+          enableRowSelection={tableProps.enableRowSelection ?? true}
+        />
+      ) : (
+        <ResourceTable<any>
+          {...(tableProps as Omit<ResourceTableFromResourceClassProps<any>, 'resourceClass'>)}
+          resourceClass={props.resourceClass}
+          emptyActions={emptyActions}
+          noNamespaceFilter={noNamespaceFilter}
+          enableRowActions={tableProps.enableRowActions ?? true}
+          enableRowSelection={tableProps.enableRowSelection ?? true}
+        />
+      )}
       {children}
     </SectionBox>
   );

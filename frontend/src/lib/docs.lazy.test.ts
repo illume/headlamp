@@ -54,4 +54,17 @@ describe('OpenAPI documentation loading', () => {
     expect(parserLoaded).toHaveBeenCalledOnce();
     expect(mockDereference).toHaveBeenCalledOnce();
   });
+
+  it('caches OpenAPI definitions separately for each cluster', async () => {
+    mockRequest.mockResolvedValue({ definitions: {} });
+    const getDocDefinitions = (await import('./docs')).default;
+
+    await getDocDefinitions('v1', 'Pod', 'cluster-a');
+    await getDocDefinitions('v1', 'Service', 'cluster-a');
+    await getDocDefinitions('v1', 'Pod', 'cluster-b');
+
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+    expect(mockRequest).toHaveBeenNthCalledWith(1, '/openapi/v2', { cluster: 'cluster-a' });
+    expect(mockRequest).toHaveBeenNthCalledWith(2, '/openapi/v2', { cluster: 'cluster-b' });
+  });
 });
