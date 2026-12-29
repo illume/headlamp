@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import { useQueries } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import {
+  useQueries,
   useQuery,
   useQuery as useRtkQuery,
   useRtkQueryStore,
