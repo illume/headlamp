@@ -15,7 +15,6 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type PropsWithChildren } from 'react';
 import { Provider } from 'react-redux';
@@ -25,6 +24,7 @@ import { ApiError } from '../lib/k8s/api/v2/ApiError';
 import { clusterFetch } from '../lib/k8s/api/v2/fetch';
 import { resetAccessibleNamespaces } from '../lib/queryClient';
 import configReducer, { setConfig } from '../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../redux/queryAdapter';
 import adminSettingsReducer, {
   markClusterSettingsReady,
   setAdminSettings,
