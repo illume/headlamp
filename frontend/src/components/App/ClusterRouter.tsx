@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { hashKey, QueryObserver, useQueryClient } from '@tanstack/react-query';
 import { History } from 'history';
 import {
   createContext,
@@ -34,6 +33,7 @@ import { useClustersConf } from '../../lib/k8s';
 import { createClusterHistory } from '../../lib/router/clusterHistory';
 import { hasClusterPreOpenHooks } from '../../plugin/clusterPreOpen';
 import { useTypedSelector } from '../../redux/hooks';
+import { hashKey, RtkQueryObserver, useRtkQueryStore } from '../../redux/queryAdapter';
 import { ClusterPreOpenOverlay } from './ClusterPreOpenGate';
 import { useClusterPreOpen } from './useClusterPreOpen';
 
@@ -50,7 +50,7 @@ function ClusterNavigation({
   // The gate may not render B until after its gcTime: 0 eviction would have run.
   // History is synchronous even when React's Router context has not caught up.
   const committedClusters = getSelectedClusters([], navigation.history.location.pathname);
-  const client = useQueryClient();
+  const client = useRtkQueryStore();
   const dispatch = useDispatch();
   const clusterConfig = useClustersConf();
   const config = useTypedSelector(state => state.config);
@@ -60,11 +60,12 @@ function ClusterNavigation({
   const observer = useRef<{
     cluster: string;
     key: string;
-    observer: QueryObserver<boolean, Error, boolean, boolean, PreparationKey>;
+    observer: RtkQueryObserver<boolean, Error, boolean, boolean, PreparationKey>;
     unsubscribe: () => void;
   } | null>(null);
   const previousCommitted = useRef(committedClusters);
   const departed = useRef(new Set<string>());
+  const rapidDepartures = useRef(new Set<string>());
   const committedCluster = committedClusters.length === 1 ? committedClusters[0] : null;
   const options = committedCluster
     ? clusterPreOpenOptions(
@@ -91,7 +92,10 @@ function ClusterNavigation({
       if (observer.current?.cluster !== cluster) return;
       observer.current.unsubscribe();
       observer.current = null;
-      client.removeQueries({ queryKey: ['clusterPreOpen', cluster], type: 'inactive' });
+      client.removeQueries({
+        queryKey: ['clusterPreOpen', cluster],
+        type: 'inactive',
+      });
     },
     [client]
   );
@@ -103,7 +107,13 @@ function ClusterNavigation({
       previousCommitted.current = next;
       if (previous.length === 1 && (next.length !== 1 || next[0] !== previous[0])) {
         departed.current.add(previous[0]);
+        rapidDepartures.current.add(previous[0]);
+        queueMicrotask(() => rapidDepartures.current.delete(previous[0]));
         release(previous[0]);
+      }
+      if (next.length === 1 && rapidDepartures.current.has(next[0])) {
+        client.removeQueries({ queryKey: ['clusterPreOpen', next[0]] });
+        rapidDepartures.current.delete(next[0]);
       }
     });
     const unsubscribe = client.getQueryCache().subscribe(event => {
@@ -135,7 +145,7 @@ function ClusterNavigation({
       return;
     }
     if (observer.current) release(observer.current.cluster);
-    const next = new QueryObserver<boolean, Error, boolean, boolean, PreparationKey>(client, {
+    const next = new RtkQueryObserver<boolean, Error, boolean, boolean, PreparationKey>(client, {
       ...options,
       enabled,
     });
