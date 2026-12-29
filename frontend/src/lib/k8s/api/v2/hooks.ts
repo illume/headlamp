@@ -16,6 +16,7 @@
 
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useQuery as useRtkQuery } from '../../../../redux/queryAdapter';
 import { getCluster } from '../../../cluster';
 import {
   captureObjectIdentityGeneration,
@@ -715,7 +716,7 @@ export const useEndpoints = (
     [endpoints]
   );
 
-  const { data: endpoint, error } = useQuery<KubeObjectEndpoint, ApiError>({
+  const { data: endpoint, error } = useRtkQuery<KubeObjectEndpoint, ApiError>({
     enabled: endpoints.length > 1,
     retry: false,
     queryKey: ['endpoints', cluster, namespace, name ?? '', endpointsKey],
