@@ -158,7 +158,7 @@ test('Storybook preview selects themes and provides query and mock contexts', ()
     },
   });
   assert.equal(configured.theme.brandImage, 'logo.svg');
-  class QueryClient {
+  class RtkQueryStore {
     constructor(options) {
       this.options = options;
     }
@@ -168,7 +168,10 @@ test('Storybook preview selects themes and provides query and mock contexts', ()
       './index.css': {},
       './baseMocks': { baseMocks: ['base'], fallbackMocks: ['fallback'] },
       '@mui/material/styles': { ThemeProvider: 'theme' },
-      '@tanstack/react-query': { QueryClient, QueryClientProvider: 'query' },
+      '@kinvolk/headlamp-plugin/lib/redux/queryAdapter': {
+        RtkQueryStore,
+        RtkQueryProvider: 'query',
+      },
       'msw-storybook-addon': {
         initialize: options => initialize.push(options),
         mswLoader: 'loader',
