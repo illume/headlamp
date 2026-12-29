@@ -134,7 +134,7 @@ export function setToken(cluster: string, token: string | null) {
         queryClient.cancelQueries({ queryKey: ['auth', cluster] });
         queryClient.removeQueries({ queryKey: ['auth', cluster] });
       }
-      if (previousToken !== token) {
+      if (previousToken !== token || token !== null) {
         const preserveActivePreOpen = isClusterPreOpenHookRunning(cluster);
         if (preserveActivePreOpen) resetAccessibleNamespaces(cluster, { preserveActivePreOpen });
         else resetAccessibleNamespaces(cluster);

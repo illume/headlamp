@@ -15,7 +15,6 @@
  */
 
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import nock from 'nock';
@@ -26,6 +25,7 @@ import { getAppUrl } from '../../helpers/getAppUrl';
 import { useClustersConf } from '../../lib/k8s';
 import { createMuiTheme } from '../../lib/themes';
 import { setConfig, setStatelessConfig } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import store from '../../redux/stores/store';
 import OIDCAuth, { resetHandledAuthUrls } from '../oidcauth';
 import AuthChooser, { PureAuthChooser } from './index';

@@ -31,6 +31,7 @@ import { getRoute } from '../../lib/router/getRoute';
 import { getRoutePath } from '../../lib/router/getRoutePath';
 import { setClusterUseToken } from '../../redux/configSlice';
 import { useTypedSelector } from '../../redux/hooks';
+import { queryApi } from '../../redux/queryApi';
 import { ClusterDialog } from '../cluster/Chooser';
 import { DialogTitle } from '../common/Dialog';
 import Empty from '../common/EmptyContent';
@@ -303,6 +304,7 @@ function AuthChooser({ children }: AuthChooserProps) {
         invalidateClusterUserInfo();
         // Discovered namespaces belong to the previous identity, on every cluster.
         resetAccessibleNamespaces();
+        dispatch(queryApi.util.resetApiState());
         history.replace(from);
       }}
       handleBackButtonPress={() => {
