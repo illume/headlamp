@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-import { useQueries } from '@tanstack/react-query';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Namespace from '../../lib/k8s/namespace';
 import { ProjectDefinition } from '../../redux/projectsSlice';
+import { useQueries } from '../../redux/queryAdapter';
 import ActionButton, { ButtonStyle } from '../common/ActionButton';
 import { ProjectDeleteDialog } from './ProjectDeleteDialog';
 import { projectIncludesNamespace } from './projectGrouping';
