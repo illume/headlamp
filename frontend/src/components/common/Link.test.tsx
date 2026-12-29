@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createBrowserHistory, createHashHistory } from 'history';
 import React from 'react';
@@ -25,6 +24,7 @@ import { kubeObjectQueryKey } from '../../lib/k8s/api/v2/hooks';
 import ConfigMap from '../../lib/k8s/configMap';
 import Secret from '../../lib/k8s/secret';
 import { createClusterHistory } from '../../lib/router/clusterHistory';
+import { QueryClient, QueryClientProvider, RtkQueryObserver } from '../../redux/queryAdapter';
 import Link from './Link';
 
 vi.mock('../../redux/hooks', () => ({
@@ -84,7 +84,7 @@ function renderSecretLink(dataCount?: number, cached = false, missingKind = fals
   if (cached) client.setQueryData(key, full);
   const fetch = vi.fn().mockResolvedValue(full);
   const observer = active
-    ? new QueryObserver(client, {
+    ? new RtkQueryObserver(client, {
         queryKey: key,
         queryFn: fetch,
         staleTime: Infinity,
