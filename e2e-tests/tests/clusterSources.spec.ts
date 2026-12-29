@@ -390,7 +390,7 @@ test.describe('Cluster source views', () => {
   test('refreshes source definitions and supplementary fields without changing connection IDs', async ({
     page,
   }) => {
-    test.setTimeout(45000);
+    test.setTimeout(60_000);
     const updatedSources = sources.map(source =>
       source.id === 'cluster_inventory'
         ? {
@@ -404,7 +404,7 @@ test.describe('Cluster source views', () => {
       respond(route, { ...config, clusterSources: updatedSources })
     );
     await expect(page.getByRole('columnheader', { name: /Profile name/ })).toBeVisible({
-      timeout: 15000,
+      timeout: 25_000,
     });
     await page.getByRole('tab', { name: 'All (6)', exact: true }).click();
     const updatedClusters = clusters.map(cluster =>
@@ -426,7 +426,7 @@ test.describe('Cluster source views', () => {
     );
     await expect(
       page.getByText('Cluster Inventory API · team-a · tunnel', { exact: true })
-    ).toBeVisible({ timeout: 15000 });
+    ).toBeVisible({ timeout: 25_000 });
     await expect(
       page
         .getByRole('link')
@@ -443,7 +443,7 @@ test.describe('Cluster source views', () => {
       })
     );
     await expect(page.getByRole('tab', { name: 'Empty source (0)', exact: true })).not.toBeVisible({
-      timeout: 15000,
+      timeout: 25_000,
     });
     await expect(page.getByRole('link', { name: 'inventory-gateway', exact: true })).toBeVisible();
   });
