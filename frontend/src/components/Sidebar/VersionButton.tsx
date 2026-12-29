@@ -20,14 +20,14 @@ import Button from '@mui/material/Button';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import { styled, useTheme } from '@mui/system';
-import { useQuery } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import semver from 'semver';
 import { getVersion, useCluster } from '../../lib/k8s';
-import { StringDict } from '../../lib/k8s/cluster';
+import type { StringDict } from '../../lib/k8s/cluster';
 import { useTypedSelector } from '../../redux/hooks';
+import { useQuery } from '../../redux/queryAdapter';
 import { Dialog } from '../common/Dialog';
 import { NameValueTable } from '../common/SimpleTable';
 
@@ -80,43 +80,45 @@ export default function VersionButton() {
   const { data: clusterVersion } = useQuery<StringDict | null>({
     placeholderData: null,
     queryKey: ['version', cluster ?? ''],
-    queryFn: () => {
-      return getVersion()
-        .then((results: StringDict) => {
-          let versionChange = 0;
-          if (clusterVersion && results && results.gitVersion) {
-            versionChange = semver.compare(results.gitVersion, clusterVersion.gitVersion);
-
-            let msg = '';
-            if (versionChange > 0) {
-              msg = t('translation|Cluster version upgraded to {{ gitVersion }}', {
-                gitVersion: results.gitVersion,
-              });
-            } else if (versionChange < 0) {
-              msg = t('translation|Cluster version downgraded to {{ gitVersion }}', {
-                gitVersion: results.gitVersion,
-              });
-            }
-
-            if (msg) {
-              enqueueSnackbar(msg, {
-                key: 'version',
-                preventDuplicate: true,
-                autoHideDuration: versionSnackbarHideTimeout,
-                variant: 'info',
-              });
-            }
-          }
-
-          return results;
-        })
-        .catch((error: Error) => {
-          console.error('Getting the cluster version:', error);
-          return null;
-        });
+    queryFn: async () => {
+      try {
+        return await getVersion(cluster ?? '');
+      } catch (error: unknown) {
+        console.error('Getting the cluster version:', error);
+        return null;
+      }
     },
     refetchInterval: versionFetchInterval,
   });
+
+  const previousVersionRef = React.useRef<{ cluster: string; version: string }>();
+  React.useEffect(() => {
+    if (cluster && clusterVersion?.gitVersion) {
+      const previous = previousVersionRef.current;
+      if (previous?.cluster === cluster && previous.version !== clusterVersion.gitVersion) {
+        const versionChange = semver.compare(clusterVersion.gitVersion, previous.version);
+        let msg = '';
+        if (versionChange > 0) {
+          msg = t('translation|Cluster version upgraded to {{ gitVersion }}', {
+            gitVersion: clusterVersion.gitVersion,
+          });
+        } else if (versionChange < 0) {
+          msg = t('translation|Cluster version downgraded to {{ gitVersion }}', {
+            gitVersion: clusterVersion.gitVersion,
+          });
+        }
+        if (msg) {
+          enqueueSnackbar(msg, {
+            key: 'version',
+            preventDuplicate: true,
+            autoHideDuration: versionSnackbarHideTimeout,
+            variant: 'info',
+          });
+        }
+      }
+      previousVersionRef.current = { cluster, version: clusterVersion.gitVersion };
+    }
+  }, [cluster, clusterVersion, enqueueSnackbar, t]);
 
   function handleClose() {
     setOpen(false);
