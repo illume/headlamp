@@ -15,10 +15,10 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ReactElement, ReactNode } from 'react';
 import { afterEach, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 
 const { MockKubeObject } = vi.hoisted(() => {
   class MockKubeObject {
