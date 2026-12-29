@@ -677,7 +677,6 @@ function waitWithAbort(delay: number, signal: AbortSignal): Promise<void> {
     signal.addEventListener('abort', onAbort, { once: true });
   });
 }
-
 /**
  * Redux-backed cache implementing the query operations used by Headlamp.
  *
