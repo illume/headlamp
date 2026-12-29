@@ -15,12 +15,12 @@
  */
 
 import { Box } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSelectedClusters } from '../../lib/k8s';
 import { apiDiscovery } from '../../lib/k8s/api/v2/apiDiscovery';
 import { apiResourceId } from '../../lib/k8s/api/v2/ApiResource';
+import { useQuery } from '../../redux/queryAdapter';
 import { SectionHeader } from '../common';
 import Loader from '../common/Loader';
 import { NamespacesAutocomplete } from '../common/NamespacesAutocomplete';
