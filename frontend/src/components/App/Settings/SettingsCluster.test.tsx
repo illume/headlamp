@@ -17,7 +17,6 @@
 import '../../../i18n/config';
 import { ThemeProvider } from '@mui/material/styles';
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -37,6 +36,7 @@ import {
   setStatelessConfig,
   setStatelessConfigError,
 } from '../../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../../redux/queryAdapter';
 import reducers from '../../../redux/reducers/reducers';
 import store from '../../../redux/stores/store';
 import { enqueueConfigOperation } from '../../../stateless/configOperationQueue';
