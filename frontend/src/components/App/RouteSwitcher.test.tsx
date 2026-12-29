@@ -15,7 +15,6 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Switch, useLocation } from 'react-router-dom';
@@ -34,6 +33,7 @@ import {
 import { pluginsLoaded } from '../../plugin/pluginsSlice';
 import { ClusterPreOpenHook, clusterPreOpenHooksChanged } from '../../redux/clusterProviderSlice';
 import { setConfig, setStatelessConfig } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider, useQuery } from '../../redux/queryAdapter';
 import reducers from '../../redux/reducers/reducers';
 import { setRoute } from '../../redux/routesSlice';
 import store from '../../redux/stores/store';
@@ -578,7 +578,7 @@ users:
   });
 
   it('shows the connecting dialog while a Retry is in flight, not the stale error', async () => {
-    // React Query v5 resets an errored query to `pending` when it refetches with
+    // RTK Query v5 resets an errored query to `pending` when it refetches with
     // no cached data (`fetchState` in query-core), so the Retry lands back on the
     // connecting dialog rather than sitting on the error page. Locked down here
     // because the branch order below reads as if the error would win.
