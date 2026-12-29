@@ -15,9 +15,9 @@
  */
 
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 
 const { mockPendingClusters } = vi.hoisted(() => ({
   mockPendingClusters: vi.fn((): string[] => []),
@@ -189,7 +189,7 @@ describe('groupNamespacesIntoProjects', () => {
   });
 
   // Regression test for #5254: a namespace without metadata.labels reached
-  // the inner groupBy iteratee through a stale react-query cache and crashed
+  // the inner groupBy iteratee through a stale RTK Query cache and crashed
   // the Projects page with
   //   TypeError: Cannot read properties of undefined (reading 'headlamp.dev/project-id')
   it('skips namespaces with no labels instead of crashing', () => {
