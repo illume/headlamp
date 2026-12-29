@@ -45,7 +45,7 @@ function isConfiguredSelector(cluster: string, selector: string): boolean {
  * Resolves the namespaces matching a cluster's label selector and keeps the
  * localStorage cache read by getCombinedAllowedNamespaces in sync.
  *
- * The resolution goes through Namespace.useList so it benefits from react-query
+ * The resolution goes through Namespace.useList so it benefits from RTK Query
  * caching, retry and websocket watching. Because the query is keyed on the
  * selector, results are always tagged to the selector that produced them, which
  * avoids an older in-flight request overwriting a newer one.

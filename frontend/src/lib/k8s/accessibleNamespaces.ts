@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import React from 'react';
 import {
   getDiscoveryGeneration,
@@ -23,6 +22,7 @@ import {
   subscribeDiscoveredNamespaces,
 } from '../../helpers/clusterSettings';
 import { useTypedSelector } from '../../redux/hooks';
+import { useQuery } from '../../redux/queryAdapter';
 import type { ApiError } from './api/v2/ApiError';
 import { clusterFetch } from './api/v2/fetch';
 
@@ -43,7 +43,7 @@ export interface AccessibleNamespacesResult {
 export const ACCESSIBLE_NAMESPACES_REFRESH_MS = 60 * 1000;
 
 /**
- * React Query key for a cluster's accessible namespaces. The generation changes
+ * RTK Query key for a cluster's accessible namespaces. The generation changes
  * when the identity may have changed (resetAccessibleNamespaces in
  * lib/queryClient.ts), so responses for an older identity land under an old key.
  *
@@ -55,9 +55,9 @@ export function accessibleNamespacesQueryKey(cluster: string, generation: number
 }
 
 /**
- * React Query options for a cluster's accessible namespaces.
+ * RTK Query options for a cluster's accessible namespaces.
  *
- * The result is refreshed every minute: the shared QueryClient does not refetch
+ * The result is refreshed every minute: the shared RtkQueryStore does not refetch
  * on window focus, and new namespaces or new grants should show up while the
  * app stays open.
  *

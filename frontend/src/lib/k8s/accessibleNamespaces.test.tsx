@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { PropsWithChildren, useState } from 'react';
 import AllowedNamespacesSelectorGate, {
@@ -29,13 +28,14 @@ import {
   storeClusterSettings,
 } from '../../helpers/clusterSettings';
 import { setConfig } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider, useQuery } from '../../redux/queryAdapter';
 import store from '../../redux/stores/store';
 import { setClusterSettings } from '../../settings/adminSettingsSlice';
 import { TestContext } from '../../test';
 import {
   IDENTITY_RESET_CHANNEL,
   queryClient as appQueryClient,
-  registerIdentityQueryClient,
+  registerIdentityRtkQueryStore,
   resetAccessibleNamespaces,
 } from '../queryClient';
 import {
@@ -385,7 +385,7 @@ describe('identity reset in another tab', () => {
 
   it('resets caches owned by a non-singleton QueryClient provider', async () => {
     const providerClient = new QueryClient();
-    registerIdentityQueryClient(providerClient);
+    registerIdentityRtkQueryStore(providerClient);
     providerClient.setQueryData(['object', 'prod', {}, '', 'cached'], { user: 'old' });
     const abort = vi.fn();
     const read = providerClient.fetchQuery({
@@ -408,7 +408,7 @@ describe('identity reset in another tab', () => {
 
   it('notifies a mounted authorization observer before refetching after identity change', async () => {
     const providerClient = new QueryClient();
-    registerIdentityQueryClient(providerClient);
+    registerIdentityRtkQueryStore(providerClient);
     const key = ['authVisible', 'pod', 'pods', 'v1', 'get', undefined, undefined, 'team-a', 'prod'];
     providerClient.setQueryData(key, { allowed: true });
     let resolveNext!: (value: { allowed: boolean }) => void;
