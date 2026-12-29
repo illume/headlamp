@@ -17,10 +17,10 @@
 import { InlineIcon } from '@iconify/react';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
-import { useQueryClient } from '@tanstack/react-query';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { KubeObjectClass } from '../../../lib/k8s/cluster';
+import { useRtkQueryStore } from '../../../redux/queryAdapter';
 import { CreateResourceButton } from '../CreateResourceButton';
 
 /** Props for {@link EmptyStateActions}. */
@@ -43,7 +43,7 @@ export interface EmptyStateActionsProps {
  */
 export function EmptyStateActions({ resourceClass, cluster }: EmptyStateActionsProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
+  const queryClient = useRtkQueryStore();
   const [isRefreshing, setIsRefreshing] = React.useState(false);
 
   const handleRefresh = async () => {
@@ -60,7 +60,7 @@ export function EmptyStateActions({ resourceClass, cluster }: EmptyStateActionsP
         // `useKubeObjectList`). Silence the promise so a transient network
         // drop or K8s API blip on refresh doesn't bubble as an unhandled
         // rejection; the underlying query still surfaces the error through
-        // its react-query observer state (which `ResourceTable` renders via
+        // its RTK Query observer state (which `ResourceTable` renders via
         // `ClusterGroupErrorMessage`), so the user isn't left in the dark.
         queryClient
           .refetchQueries({
