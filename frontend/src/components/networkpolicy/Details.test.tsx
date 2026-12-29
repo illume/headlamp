@@ -17,12 +17,12 @@
 // Register the resource classes before importing an individual resource view.
 import '../../App';
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import type { NetworkPolicyPeer } from '../../lib/k8s/networkpolicy';
 import { createMuiTheme } from '../../lib/themes';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import { lightTheme } from '../App/defaultAppThemes';
 import { NetworkPolicyDetails } from './Details';
