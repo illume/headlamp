@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { encodeBase64 } from '../helpers/base64';
 import { runClusterPreOpenHooks } from '../plugin/clusterPreOpen';
+import { QueryClient } from '../redux/queryAdapter';
 import { findKubeconfigByClusterName } from '../stateless/findKubeconfigByClusterName';
 import {
   clusterConfigReadiness,

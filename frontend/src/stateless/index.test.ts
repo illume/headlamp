@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { waitFor } from '@testing-library/react';
 import { IDBDatabase } from 'fake-indexeddb';
 import * as jsyaml from 'js-yaml';
@@ -41,6 +40,7 @@ import {
   setStatelessConfig,
   setStatelessConfigError,
 } from '../redux/configSlice';
+import { QueryClient, RtkQueryObserver } from '../redux/queryAdapter';
 import store from '../redux/stores/store';
 import { enqueueConfigOperation } from './configOperationQueue';
 import { deleteClusterKubeconfig } from './deleteClusterKubeconfig';
@@ -2369,7 +2369,7 @@ users: []
         true,
         store.getState().config.statelessConfigRevision ?? 0
       );
-    const observer = new QueryObserver(client, options());
+    const observer = new RtkQueryObserver(client, options());
     const stop = observer.subscribe(() => {});
     try {
       await waitFor(() => expect(runClusterPreOpenHooks).toHaveBeenCalledOnce());

@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { decodeBase64, encodeBase64 } from '../../../../helpers/base64';
 import { hasClusterPreOpenHooks, runClusterPreOpenHooks } from '../../../../plugin/clusterPreOpen';
 import { Headlamp } from '../../../../plugin/lib';
 import { setConfig, setStatelessConfig } from '../../../../redux/configSlice';
+import { QueryClient } from '../../../../redux/queryAdapter';
 import store from '../../../../redux/stores/store';
 import {
   fetchStatelessClusterKubeConfigs,

@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { addBackstageAuthHeaders } from '../../../../helpers/addBackstageAuthHeaders';
 import { encodeBase64 } from '../../../../helpers/base64';
@@ -22,6 +21,7 @@ import { getHeadlampAPIHeaders } from '../../../../helpers/getHeadlampAPIHeaders
 import { hasClusterPreOpenHooks, runClusterPreOpenHooks } from '../../../../plugin/clusterPreOpen';
 import { Headlamp } from '../../../../plugin/lib';
 import { ConfigState, setConfig } from '../../../../redux/configSlice';
+import { QueryClient } from '../../../../redux/queryAdapter';
 import store from '../../../../redux/stores/store';
 import { storeStatelessClusterKubeconfig } from '../../../../stateless';
 import { findKubeconfigByClusterName } from '../../../../stateless/findKubeconfigByClusterName';

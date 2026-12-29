@@ -24,6 +24,7 @@ import {
   startClusterPreparing,
 } from '../redux/clusterProviderSlice';
 import type { ConfigState } from '../redux/configSlice';
+import { RtkQueryObserver, RtkQueryStore } from '../redux/queryAdapter';
 import { findKubeconfigByClusterName } from '../stateless/findKubeconfigByClusterName';
 import type { Cluster } from './k8s/cluster';
 import {
@@ -183,7 +184,7 @@ export function clusterPreOpenOptions(
  * query deduplicates open-cluster work; releasing it allows once-per-open eviction.
  */
 export async function withPreparedCluster<T>(
-  client: QueryClient,
+  client: QueryClient | RtkQueryStore,
   options: ReturnType<typeof clusterPreOpenOptions>,
   signal: AbortSignal,
   read: () => Promise<T>
@@ -192,7 +193,10 @@ export async function withPreparedCluster<T>(
   if (!hasClusterPreOpenHooks()) {
     return read();
   }
-  const observer = new QueryObserver(client, options);
+  const observer =
+    client instanceof RtkQueryStore
+      ? new RtkQueryObserver(client, options)
+      : new QueryObserver(client, options);
   let unsubscribe = () => {};
   let onAbort = () => {};
   try {
