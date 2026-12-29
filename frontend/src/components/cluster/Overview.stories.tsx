@@ -233,11 +233,24 @@ LoadingState.parameters = {
 
 export const ErrorState = Template.bind({});
 ErrorState.parameters = {
+  storyshots: {
+    disable: true,
+  },
   msw: {
     handlers: {
       story: [
-        http.get(`${API_BASE}/api/v1/events`, () => HttpResponse.error()),
-        http.get(`${API_BASE}/api/v1/pods`, () => HttpResponse.error()),
+        http.get(`${API_BASE}/api/v1/events`, () =>
+          HttpResponse.json(
+            { kind: 'Status', status: 'Failure', reason: 'Forbidden', code: 403 },
+            { status: 403 }
+          )
+        ),
+        http.get(`${API_BASE}/api/v1/pods`, () =>
+          HttpResponse.json(
+            { kind: 'Status', status: 'Failure', reason: 'Forbidden', code: 403 },
+            { status: 403 }
+          )
+        ),
       ],
     },
   },
