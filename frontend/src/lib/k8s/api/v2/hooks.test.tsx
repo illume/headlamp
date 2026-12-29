@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import {
@@ -27,6 +26,7 @@ import {
   onTestFinished,
   vi,
 } from 'vitest';
+import { QueryClient, QueryClientProvider } from '../../../../redux/queryAdapter';
 import { captureObjectIdentityGeneration, resetAccessibleNamespaces } from '../../../queryClient';
 import { ApiError } from './ApiError';
 import { clusterFetch } from './fetch';

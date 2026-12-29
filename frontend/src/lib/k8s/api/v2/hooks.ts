@@ -14,16 +14,20 @@
  * limitations under the License.
  */
 
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { useQuery as useRtkQuery } from '../../../../redux/queryAdapter';
+import {
+  useQuery,
+  useQuery as useRtkQuery,
+  useRtkQueryStore,
+} from '../../../../redux/queryAdapter';
 import { getCluster } from '../../../cluster';
 import {
   captureObjectIdentityGeneration,
   getClusterIdentityGeneration,
   IDENTITY_RESET_EVENT,
   isObjectIdentityCurrent,
-  registerIdentityQueryClient,
+  registerIdentityRtkQueryStore,
 } from '../../../queryClient';
 import type { QueryParameters } from '../../api/v1/queryParameters';
 import type { KubeObject, KubeObjectInterface } from '../../KubeObject';
@@ -190,8 +194,8 @@ export function useKubeObject<K extends KubeObject>({
     [cluster, name, namespace, endpoint, cleanedUpQueryParams]
   );
 
-  const client = useQueryClient();
-  useEffect(() => registerIdentityQueryClient(client), [client]);
+  const client = useRtkQueryStore();
+  useEffect(() => registerIdentityRtkQueryStore(client), [client]);
   const [identityGeneration, setIdentityGeneration] = useState(() =>
     getClusterIdentityGeneration(cluster)
   );
