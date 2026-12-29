@@ -16,6 +16,7 @@
 
 import { configureStore } from '@reduxjs/toolkit';
 import { describe, expect, it } from 'vitest';
+import { QueryClient } from './queryAdapter';
 import { queryApi } from './queryApi';
 
 function createStoreWithApi() {
@@ -81,5 +82,55 @@ describe('queryApi', () => {
     });
     // The endpoint inherits the API-level keepUnusedDataFor
     expect(extended).toBeDefined();
+  });
+
+  it('clears direct endpoint identity entries without touching unrelated clusters', async () => {
+    const identityApi = queryApi.injectEndpoints({
+      endpoints: build => ({
+        identityValue: build.query<string, { cluster: string }>({
+          queryFn: async ({ cluster }) => ({ data: cluster }),
+        }),
+      }),
+    });
+    const client = new QueryClient();
+    await client.store
+      .dispatch(identityApi.endpoints.identityValue.initiate({ cluster: 'a' }))
+      .unwrap();
+    await client.store
+      .dispatch(identityApi.endpoints.identityValue.initiate({ cluster: 'b' }))
+      .unwrap();
+
+    client.clearDirectIdentityQueries('a');
+
+    expect(
+      identityApi.endpoints.identityValue.select({ cluster: 'a' })(client.store.getState()).data
+    ).toBeUndefined();
+    expect(
+      identityApi.endpoints.identityValue.select({ cluster: 'b' })(client.store.getState()).data
+    ).toBe('b');
+  });
+
+  it('does not retain replacement subscriptions for direct identity endpoints', async () => {
+    const identityApi = queryApi.injectEndpoints({
+      endpoints: build => ({
+        subscribedIdentityValue: build.query<string, { cluster: string }>({
+          queryFn: async ({ cluster }) => ({ data: cluster }),
+        }),
+      }),
+    });
+    const client = new QueryClient();
+    const subscription = client.store.dispatch(
+      identityApi.endpoints.subscribedIdentityValue.initiate({ cluster: 'a' })
+    );
+    await subscription.unwrap();
+
+    client.clearDirectIdentityQueries('a');
+    subscription.unsubscribe();
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    const subscriptions = (client.store.getState().queryApi as any).subscriptions;
+    expect(
+      Object.values(subscriptions).flatMap(ids => Object.keys(ids as Record<string, unknown>))
+    ).toHaveLength(0);
   });
 });
