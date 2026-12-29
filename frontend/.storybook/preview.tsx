@@ -19,7 +19,7 @@ import { initialize, mswLoader } from 'msw-storybook-addon';
 import '../src/index.css';
 import { Title, Subtitle, Description, Primary, Controls } from '@storybook/addon-docs/blocks';
 import { baseMocks, fallbackMocks } from './baseMocks';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { RtkQueryStore, RtkQueryProvider } from '../src/redux/queryAdapter';
 import { darkTheme, lightTheme } from '../src/components/App/defaultAppThemes';
 import { createMuiTheme } from '../src/lib/themes';
 import App from '../src/App';
@@ -36,7 +36,7 @@ initialize({
 // And assigning it to a value will make sure it's not tree-shaken and removed
 const DontDeleteMe = App;
 
-export const queryClient = new QueryClient({
+export const queryClient = new RtkQueryStore({
   defaultOptions: {
     queries: {
       refetchOnMount: 'always',
@@ -51,11 +51,11 @@ const withThemeProvider = (Story: any, context: any) => {
   const theme = context.globals.backgrounds?.value === '#1f1f1f' ? darkTheme : lightTheme;
 
   const ourThemeProvider = (
-    <QueryClientProvider client={queryClient}>
+    <RtkQueryProvider client={queryClient}>
       <ThemeProvider theme={createMuiTheme(theme)}>
         <Story {...context} />
       </ThemeProvider>
-    </QueryClientProvider>
+    </RtkQueryProvider>
   );
   return ourThemeProvider;
 };
