@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient } from '@tanstack/react-query';
 import { resetDiscoveredNamespaces } from '../helpers/clusterSettings';
 import {
   bindApplicationQueryStore,
@@ -37,15 +36,7 @@ import { clearClusterSettings } from '../settings/adminSettingsSlice';
 export { shouldRetryQuery };
 bindApplicationQueryStore(store);
 export const rtkQueryClient = globalRtkQueryStore;
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 3 * 60_000,
-      refetchOnWindowFocus: false,
-      retry: shouldRetryQuery,
-    },
-  },
-});
+export const queryClient = rtkQueryClient;
 
 /**
  * Invalidates cached user identity and resets authentication probes for every cluster.
@@ -65,8 +56,6 @@ export function invalidateClusterUserInfo(): Promise<void> {
   const resets = [
     queryClient.resetQueries({ queryKey: ['auth'] }),
     queryClient.invalidateQueries({ queryKey: ['clusterMe'] }),
-    rtkQueryClient.resetQueries({ queryKey: ['auth'] }),
-    rtkQueryClient.invalidateQueries({ queryKey: ['clusterMe'] }),
   ];
   return Promise.all(resets).then(() => undefined);
 }
@@ -137,9 +126,6 @@ function shouldResetForIdentity(queryKey: readonly unknown[], cluster?: string) 
 
 let allClusterIdentityGeneration = 0;
 const clusterIdentityGenerations = new Map<string, number>();
-const defaultIdentityQueryClientRef = new WeakRef(queryClient);
-const identityQueryClientRefs = new Set([defaultIdentityQueryClientRef]);
-const identityQueryClientRefByClient = new WeakMap([[queryClient, defaultIdentityQueryClientRef]]);
 const defaultIdentityRtkQueryStoreRef = new WeakRef(rtkQueryClient);
 const identityRtkQueryStoreRefs = new Set([defaultIdentityRtkQueryStoreRef]);
 const identityRtkQueryStoreRefByClient = new WeakMap([
@@ -209,12 +195,8 @@ export function registerIdentityRtkQueryStore(client: RtkQueryStore) {
 }
 
 /** Temporary compatibility for consumers migrated in later commits. */
-export function registerIdentityQueryClient(client: QueryClient) {
-  if (identityQueryClientRefByClient.has(client)) return;
-  const clientRef = new WeakRef(client);
-  identityQueryClientRefByClient.set(client, clientRef);
-  identityQueryClientRefs.add(clientRef);
-}
+/** Backward-compatible registration name retained for internal callers. */
+export { registerIdentityRtkQueryStore as registerIdentityQueryClient };
 
 export function resetAccessibleNamespacesLocally(
   cluster?: string,
@@ -243,16 +225,6 @@ export function resetAccessibleNamespacesLocally(
         query.queryKey[0] === 'cluster-defined-settings') &&
       query.state.fetchStatus === 'fetching'
     );
-  for (const clientRef of identityQueryClientRefs) {
-    const client = clientRef.deref();
-    if (!client) {
-      identityQueryClientRefs.delete(clientRef);
-      continue;
-    }
-    void client.cancelQueries({ predicate });
-    void client.resetQueries({ predicate });
-    client.removeQueries({ predicate, type: 'inactive' });
-  }
   for (const clientRef of identityRtkQueryStoreRefs) {
     const client = clientRef.deref();
     if (!client) {
