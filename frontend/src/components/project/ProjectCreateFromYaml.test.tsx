@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { onTestFinished, vi } from 'vitest';
 import { KubeObjectInterface } from '../../lib/k8s/KubeObject';
 import { setConfig, setStatelessClustersUnavailable } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import store from '../../redux/stores/store';
 import { TestContext } from '../../test';
 import { CreateNew, splitKubernetesResources } from './ProjectCreateFromYaml';
