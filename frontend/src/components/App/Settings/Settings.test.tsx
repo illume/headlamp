@@ -16,7 +16,6 @@
 
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ComponentProps, ReactNode } from 'react';
@@ -25,6 +24,7 @@ import App from '../../../App';
 import { createMuiTheme } from '../../../lib/themes';
 import { setAppSettings, setConfig } from '../../../redux/configSlice';
 import { HeadlampEventType } from '../../../redux/headlampEventSlice';
+import { QueryClient, QueryClientProvider } from '../../../redux/queryAdapter';
 import reducers from '../../../redux/reducers/reducers';
 import store from '../../../redux/stores/store';
 import type { DisplayMode } from '../../../settings/adminSettingsSlice';
