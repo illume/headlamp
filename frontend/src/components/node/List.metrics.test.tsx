@@ -15,12 +15,12 @@
  */
 
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KubeMetrics } from '../../lib/k8s/cluster';
 import Node from '../../lib/k8s/node';
 import { createMuiTheme } from '../../lib/themes';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import NodeList from './List';
 
