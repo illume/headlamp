@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import {
   createElement,
@@ -26,6 +25,7 @@ import {
 } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { type MockInstance, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 
 vi.mock('../cluster', () => ({
   formatClusterPathParam: vi.fn(),

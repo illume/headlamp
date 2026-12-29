@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { useQueries } from '@tanstack/react-query';
 import { JSONPath } from 'jsonpath-plus';
 import cloneDeep from 'lodash/cloneDeep';
 import unset from 'lodash/unset';
@@ -27,6 +26,7 @@ import {
   isRestrictedOnlyByDiscovery,
   subscribeDiscoveredNamespaces,
 } from '../../helpers/clusterSettings';
+import { useQueries } from '../../redux/queryAdapter';
 import { formatClusterPathParam, getCluster, getSelectedClusters } from '../cluster';
 import { captureObjectIdentityGeneration } from '../queryClient';
 import { createRouteURL } from '../router/createRouteURL';
