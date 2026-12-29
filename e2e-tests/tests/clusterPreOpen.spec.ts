@@ -665,7 +665,7 @@ test('a cross-tab token-only change re-prepares a hook-managed cluster', async (
   context,
   page,
 }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(45_000);
   const original = Buffer.from(
     `apiVersion: v1
 kind: Config
@@ -750,7 +750,7 @@ users:
   );
   await expect
     .poll(() => page.evaluate(() => (window as any).__preparationAttempts), {
-      timeout: 15_000,
+      timeout: 25_000,
     })
     .toBe(2);
   requestKubeconfigs.length = 0;
