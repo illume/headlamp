@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { makeUrl } from './makeUrl';
 
@@ -71,6 +72,30 @@ describe('makeUrl', () => {
   it('should create a url from a single string', () => {
     expect(makeUrl('http://example.com/some/path', { watch: 1 })).toBe(
       'http://example.com/some/path?watch=1'
+    );
+  });
+
+  it('preserves generated query values while normalizing paths', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.stringMatching(/^[A-Za-z0-9_.~-]{1,16}$/), {
+          minLength: 1,
+          maxLength: 6,
+        }),
+        fc.dictionary(
+          fc.stringMatching(/^[A-Za-z][A-Za-z0-9_-]{0,15}$/),
+          fc.stringMatching(/^[\x20-\x7e]{0,64}$/),
+          { minKeys: 1, maxKeys: 5 }
+        ),
+        (parts, query) => {
+          const result = makeUrl(['https://example.com', ...parts], query);
+          const parsed = new URL(result);
+
+          expect(parsed.origin).toBe('https://example.com');
+          expect(parsed.pathname).toBe(new URL(`https://example.com/${parts.join('/')}`).pathname);
+          expect(Object.fromEntries(parsed.searchParams)).toEqual(query);
+        }
+      )
     );
   });
 });
