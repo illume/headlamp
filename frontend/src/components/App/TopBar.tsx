@@ -27,7 +27,6 @@ import { useTheme } from '@mui/material/styles';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { useQueries } from '@tanstack/react-query';
 import { has } from 'lodash';
 import React, { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,6 +46,7 @@ import {
   DefaultAppBarAction,
 } from '../../redux/actionButtonsSlice';
 import { useTypedSelector } from '../../redux/hooks';
+import { useQueries } from '../../redux/queryAdapter';
 import { uiSlice } from '../../redux/uiSlice';
 import { navigateToClusterSettings, SettingsButton } from '../App/Settings';
 import { ClusterTitle, useClusterTitleVisible } from '../cluster/Chooser';
@@ -344,7 +344,6 @@ export const PureTopBar = memo(
         retry: 1,
       })),
     });
-
     const clusterUserInfoMap: Record<string, ClusterUserInfo | undefined> = {};
     clustersToQuery.forEach((clusterName, index) => {
       if (userInfoQueries[index]?.data) {

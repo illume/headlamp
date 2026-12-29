@@ -85,7 +85,7 @@ vi.mock('../App/Settings', () => ({
   navigateToClusterSettings: vi.fn(),
   SettingsButton: () => null,
 }));
-vi.mock('@tanstack/react-query', () => ({ useQueries: vi.fn(() => []) }));
+vi.mock('../../redux/queryAdapter', () => ({ useQueries: vi.fn(() => []) }));
 vi.mock('react-redux', () => ({
   useDispatch: () => mockDispatch,
   useSelector: vi.fn(),
