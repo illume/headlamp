@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery } from '../../redux/queryAdapter';
 import { request } from './api/v1/clusterRequests';
 import { useSelectedClusters } from './api/v1/hooks';
 
