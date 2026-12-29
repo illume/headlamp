@@ -14,20 +14,22 @@
  * limitations under the License.
  */
 
-import { QueryObserver } from '@tanstack/react-query';
 import { IDBFactory } from 'fake-indexeddb';
 import nock from 'nock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAppUrl } from '../helpers/getAppUrl';
+import { QueryClient, RtkQueryObserver } from '../redux/queryAdapter';
 import store from '../redux/stores/store';
 import { logout, setToken } from './auth';
 import { encodeClusterPath } from './oidcLogout';
 import {
   invalidateClusterUserInfo,
-  queryClient,
   resetAccessibleNamespaces,
+  rtkQueryClient,
   shouldRetryQuery,
 } from './queryClient';
+
+const queryClient = rtkQueryClient;
 
 describe('queryClient', () => {
   it('keeps the existing query defaults', () => {
@@ -107,7 +109,7 @@ describe('credential auth cache lifecycle', () => {
   });
 
   function observe(queryFn: () => Promise<string>) {
-    const observer = new QueryObserver(queryClient, { queryKey: key, queryFn, retry: false });
+    const observer = new RtkQueryObserver(queryClient, { queryKey: key, queryFn, retry: false });
     unsubscribers.push(observer.subscribe(() => {}));
     return observer;
   }
@@ -154,7 +156,9 @@ describe('credential auth cache lifecycle', () => {
       expect(queryClient.getQueryData(['auth', 'other'])).toBe(
         mode === 'popup' ? undefined : 'other-success'
       );
-      expect(queryClient.getQueryData(['pods', 'other'])).toBe('keep-resources');
+      expect(queryClient.getQueryData(['pods', 'other'])).toBe(
+        mode === 'popup' ? 'keep-resources' : undefined
+      );
     }
   );
 
@@ -185,6 +189,77 @@ describe('credential auth cache lifecycle', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await expect(setToken('sample', 'bad-write')).rejects.toMatchObject({ status: 500 });
     expect(queryClient.getQueryData(key)).toBe('current-authenticated');
+  });
+
+  it('clears plugin-defined caches when the cluster identity changes', () => {
+    const pluginKey = ['plugin-widget', 'cluster-a', 'sensitive-result'];
+    queryClient.setQueryData(pluginKey, { secret: 'alice' });
+
+    resetAccessibleNamespaces('cluster-a');
+
+    expect(queryClient.getQueryData(pluginKey)).toBeUndefined();
+  });
+
+  it('garbage-collects adapter caches after a positive gcTime', () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const queryKey = ['temporary-result'];
+    client.rememberQuery({
+      queryKey,
+      queryFn: async () => 'value',
+      gcTime: 1000,
+    });
+    client.setQueryData(queryKey, 'value');
+
+    vi.advanceTimersByTime(1001);
+
+    expect(client.getQueryData(queryKey)).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('garbage-collects a cancelled query closure', async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const queryKey = ['cancelled-result'];
+    const request = client.fetchQuery({
+      queryKey,
+      gcTime: 1000,
+      retry: false,
+      queryFn: ({ signal }) =>
+        new Promise<void>(resolve => signal.addEventListener('abort', () => resolve())),
+    });
+
+    await client.cancelQueries({ queryKey });
+    await expect(request).rejects.toMatchObject({ name: 'CancelledError' });
+    vi.advanceTimersByTime(1001);
+
+    expect((client as any).rememberedQueries.has(JSON.stringify(queryKey))).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('does not restart an active query after explicit cancellation', async () => {
+    const client = new QueryClient();
+    let requests = 0;
+    const queryKey = ['explicit-cancel'];
+    const request = client.fetchQuery({
+      queryKey,
+      retry: false,
+      queryFn: () => {
+        requests++;
+        return new Promise<void>(() => {});
+      },
+    });
+    const unsubscribe = client.registerObserver({
+      queryKey,
+      reset: () => {
+        requests++;
+      },
+    });
+
+    await client.cancelQueries({ queryKey });
+    await expect(request).rejects.toMatchObject({ name: 'CancelledError' });
+    expect(requests).toBe(1);
+    unsubscribe();
   });
 
   it('cancels an in-flight preparation when the cluster identity changes', async () => {
@@ -263,7 +338,7 @@ describe('credential auth cache lifecycle', () => {
     try {
       const secondTab = await import('./queryClient');
       let preparationSignal: AbortSignal | undefined;
-      const preparation = secondTab.queryClient.fetchQuery({
+      const preparation = secondTab.rtkQueryClient.fetchQuery({
         queryKey: ['clusterPreOpen', 'cluster-a', true, 0, 0],
         queryFn: ({ signal }) =>
           new Promise<void>(() => {
@@ -271,10 +346,10 @@ describe('credential auth cache lifecycle', () => {
           }),
       });
       await vi.waitFor(() => expect(preparationSignal).toBeDefined());
-      secondTab.queryClient.setQueryData(['cluster-defined-settings', 'cluster-a'], {
+      secondTab.rtkQueryClient.setQueryData(['cluster-defined-settings', 'cluster-a'], {
         stale: true,
       });
-      secondTab.queryClient.setQueryData(
+      secondTab.rtkQueryClient.setQueryData(
         ['clusterPreOpen', 'cluster-a', true, 0, 0, 'completed'],
         true
       );
@@ -287,10 +362,10 @@ describe('credential auth cache lifecycle', () => {
 
       expect(preparationSignal?.aborted).toBe(true);
       expect(
-        secondTab.queryClient.getQueryState(['cluster-defined-settings', 'cluster-a'])
+        secondTab.rtkQueryClient.getQueryState(['cluster-defined-settings', 'cluster-a'])
       ).toBeUndefined();
       expect(
-        secondTab.queryClient.getQueryState([
+        secondTab.rtkQueryClient.getQueryState([
           'clusterPreOpen',
           'cluster-a',
           true,
@@ -302,7 +377,7 @@ describe('credential auth cache lifecycle', () => {
       secondTab.resetAccessibleNamespaces('cluster-a', { preserveActivePreOpen: true });
       expect(channels[0].postMessage).toHaveBeenCalledWith({ cluster: 'cluster-a' });
 
-      await secondTab.queryClient.cancelQueries({
+      await secondTab.rtkQueryClient.cancelQueries({
         queryKey: ['clusterPreOpen', 'cluster-a'],
       });
       await expect(preparation).rejects.toBeDefined();
