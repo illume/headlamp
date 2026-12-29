@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import App from '../../../../App';
@@ -34,11 +33,12 @@ import {
 } from '../../../../lib/k8s/schedulingApis';
 import VPA from '../../../../lib/k8s/vpa';
 import { useNamespaces } from '../../../../redux/filterSlice';
+import { useQuery } from '../../../../redux/queryAdapter';
 import { GraphSource } from '../../graph/graphModel';
 import { useGetAllSources } from './sources';
 
-vi.mock('@tanstack/react-query', async importOriginal => ({
-  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
+vi.mock('../../../../redux/queryAdapter', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../redux/queryAdapter')>()),
   useQuery: vi.fn(),
 }));
 vi.mock('../../../../lib/k8s/api/v1/hooks', async importOriginal => ({

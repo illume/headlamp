@@ -15,7 +15,6 @@
  */
 
 import { Icon } from '@iconify/react';
-import { useQuery } from '@tanstack/react-query';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCluster, useSelectedClusters } from '../../../../lib/k8s';
@@ -85,6 +84,7 @@ import UDPRoute from '../../../../lib/k8s/udpRoute';
 import ValidatingWebhookConfiguration from '../../../../lib/k8s/validatingWebhookConfiguration';
 import VPA from '../../../../lib/k8s/vpa';
 import { useNamespaces } from '../../../../redux/filterSlice';
+import { useQuery } from '../../../../redux/queryAdapter';
 import { GraphSource } from '../../graph/graphModel';
 import { getKindGroupColor, KubeIcon } from '../../kubeIcon/KubeIcon';
 import { makeKubeObjectNode } from '../GraphSources';
