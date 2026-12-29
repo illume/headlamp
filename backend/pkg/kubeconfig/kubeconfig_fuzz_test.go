@@ -18,6 +18,8 @@ package kubeconfig_test
 
 import (
 	"encoding/base64"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/kubeconfig"
@@ -60,6 +62,41 @@ func FuzzValidateSharedDynamicKubeconfig(f *testing.F) {
 			if err := contexts[i].ConfigureSharedDynamic(networkpolicy.Allowances{}); err != nil {
 				t.Fatalf("upload validator accepted a context the shared check rejects: %v", err)
 			}
+		}
+	})
+}
+
+// FuzzParseAPIProxyConfig checks that accepted proxy settings preserve the
+// HTTP(S) host boundary and valid certificate constraints.
+func FuzzParseAPIProxyConfig(f *testing.F) {
+	f.Add("https://proxy.example.test/kubernetes", "", "false")
+	f.Add("http://127.0.0.1:8443", "", "true")
+	f.Add("file:///etc/kubernetes", "", "false")
+	f.Add("https://proxy.example.test", "not-base64", "false")
+	f.Add("", "ignored", "true")
+	f.Add("https://user@/path", "", "false")
+
+	f.Fuzz(func(t *testing.T, proxyURL, caData, skipTLS string) {
+		if len(proxyURL)+len(caData)+len(skipTLS) > 4096 {
+			t.Skip()
+		}
+
+		settings, err := kubeconfig.ParseAPIProxyConfig(map[string]string{
+			"api-proxy":                 proxyURL,
+			"api-proxy-ca-data":         caData,
+			"api-proxy-skip-tls-verify": skipTLS,
+		})
+		if err != nil || settings == nil {
+			return
+		}
+
+		parsed, err := url.Parse(settings.URL)
+		if err != nil || parsed.Host == "" ||
+			(parsed.Scheme != "http" && parsed.Scheme != "https") {
+			t.Fatalf("accepted unsafe API proxy URL %q", settings.URL)
+		}
+		if strings.TrimSpace(proxyURL) == "" {
+			t.Fatalf("accepted settings for blank API proxy %q", proxyURL)
 		}
 	})
 }

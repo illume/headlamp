@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { createLocation } from 'history';
 import { expect, it } from 'vitest';
 
@@ -32,4 +33,35 @@ it('leaves native URI decoding and unrelated URLs unchanged when the router is i
   expect(createLocation(url).pathname).toBe('/reports/July Report.pdf');
   expect(createLocation('/reports/July%20Report.pdf?x=1').search).toBe('?x=1');
   expect(createLocation('/c/team%252Bprod/pods').pathname).toBe('/c/team%252Bprod/pods');
+});
+
+it('encodes generated path segments reversibly without introducing separators', async () => {
+  const { encodePathname } = await import('./clusterHistory');
+
+  fc.assert(
+    fc.property(
+      fc.array(
+        fc
+          .string({ minLength: 1, maxLength: 24, unit: 'grapheme' })
+          .filter(segment => !segment.includes('/')),
+        {
+          minLength: 1,
+          maxLength: 8,
+        }
+      ),
+      segments => {
+        const pathname = `/${segments.join('/')}`;
+        const encoded = encodePathname(pathname);
+        const decoded = encoded
+          .split('/')
+          .map(segment => decodeURIComponent(segment))
+          .join('/');
+
+        expect(decoded).toBe(pathname);
+        expect(encoded.startsWith('/')).toBe(true);
+        expect(encoded.split('/')).toHaveLength(segments.length + 1);
+      }
+    ),
+    { numRuns: 500 }
+  );
 });

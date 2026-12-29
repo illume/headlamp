@@ -54,3 +54,46 @@ func FuzzDestinationPolicy(f *testing.F) {
 		}
 	})
 }
+
+// FuzzParseAllowances checks that accepted operator policy strings remain
+// canonical, bounded, and preserve their denial invariants.
+func FuzzParseAllowances(f *testing.F) {
+	f.Add("10.0.0.0/8,10.1.2.3", "443,8443,30000-32767")
+	f.Add("0.0.0.0/0,::/0", "1-65535")
+	f.Add("fd00::/8", "")
+	f.Add("10.0.0.0/7", "0,65536")
+	f.Add("invalid", "80-79")
+	f.Add("", ",,")
+
+	f.Fuzz(func(t *testing.T, networks, ports string) {
+		if len(networks)+len(ports) > 4096 {
+			t.Skip()
+		}
+
+		allowances, err := ParseAllowances(networks, ports)
+		if err != nil {
+			return
+		}
+
+		for _, prefix := range allowances.Networks {
+			if prefix != prefix.Masked() {
+				t.Fatalf("network %s was not masked", prefix)
+			}
+			if prefix.Bits() < 8 {
+				t.Fatalf("network %s is broader than /8", prefix)
+			}
+		}
+		for _, port := range allowances.Ports {
+			if port.First == 0 || port.Last == 0 || port.First > port.Last {
+				t.Fatalf("invalid accepted port range: %+v", port)
+			}
+		}
+
+		policy := Policy{Allowed: allowances.Networks, Ports: allowances.Ports}
+		for _, port := range append(DefaultAllowedPorts, allowances.Ports...) {
+			if !policy.AllowsPort(port.First) || !policy.AllowsPort(port.Last) {
+				t.Fatalf("accepted port range %+v is not allowed", port)
+			}
+		}
+	})
+}

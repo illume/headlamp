@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createPluginSettingsValidator, validatePluginSettings } from './pluginSettingsValidation';
 
@@ -266,6 +267,54 @@ describe('validatePluginSettings', () => {
       valid: true,
       settings,
     });
+  });
+
+  it('accepts and clones generated JSON values for a permissive schema', () => {
+    fc.assert(
+      fc.property(fc.jsonValue(), value => {
+        const result = validatePluginSettings(true, value);
+
+        expect(result.valid).toBe(true);
+        if (result.valid) {
+          expect(result.settings).toEqual(value);
+          if (value !== null && typeof value === 'object') {
+            expect(result.settings).not.toBe(value);
+          }
+        }
+      }),
+      { numRuns: 500 }
+    );
+  });
+
+  it('enforces generated constrained settings consistently across reusable validation', () => {
+    const schema = {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name', 'enabled', 'retries'],
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 32 },
+        enabled: { type: 'boolean' },
+        retries: { type: 'integer', minimum: 0, maximum: 10 },
+      },
+    } as const;
+    const validate = createPluginSettingsValidator(schema);
+
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 32 }),
+        fc.boolean(),
+        fc.integer({ min: 0, max: 10 }),
+        (name, enabled, retries) => {
+          const candidate = { name, enabled, retries };
+          const reusable = validate(candidate);
+          const direct = validatePluginSettings(schema, candidate);
+
+          expect(reusable).toEqual(direct);
+          expect(reusable.valid).toBe(true);
+          expect(validate({ ...candidate, retries: retries + 11 }).valid).toBe(false);
+        }
+      )
+    );
   });
 
   it('does not rewrite schema keywords inside literal JSON values', () => {
