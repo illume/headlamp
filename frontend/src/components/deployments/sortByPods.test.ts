@@ -15,6 +15,7 @@
  */
 
 import type Deployment from '../../lib/k8s/deployment';
+import fc from 'fast-check';
 import { sortByPods } from './sortByPods';
 
 function makeDeployment(
@@ -73,5 +74,25 @@ describe('sortByPods', () => {
     ];
     expect(() => namesInOrder(listWithUndefinedStatus)).not.toThrow();
     expect(namesInOrder(listWithUndefinedStatus)).toEqual(['no-status', 'empty-status', 'ready-1']);
+  });
+
+  it('always returns a finite comparator result for malformed replica counts', () => {
+    const invalidNumber = fc.oneof(
+      fc.constant(Number.NaN),
+      fc.constant(Number.POSITIVE_INFINITY),
+      fc.constant(Number.NEGATIVE_INFINITY),
+      fc.double({ min: -Number.MAX_VALUE, max: -1 })
+    );
+
+    fc.assert(
+      fc.property(invalidNumber, invalidNumber, (left, right) => {
+        const result = sortByPods(
+          makeDeployment('left', { readyReplicas: left }, { replicas: left }),
+          makeDeployment('right', { readyReplicas: right }, { replicas: right })
+        );
+        expect(Number.isFinite(result)).toBe(true);
+      }),
+      { seed: 7110, numRuns: 40, examples: [[Number.NaN, Number.NaN]] }
+    );
   });
 });

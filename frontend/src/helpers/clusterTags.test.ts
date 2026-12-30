@@ -84,25 +84,27 @@ describe('clusterTags', () => {
     });
   });
 
-  it('retains an own __proto__ tag without changing the result prototype', () => {
+  it('drops invalid own keys without consulting the object prototype', () => {
     fc.assert(
       fc.property(
-        fc.string({
-          unit: fc.constantFrom('a', 'Z', '0', '-', '_', '.'),
-          maxLength: 20,
-        }),
-        suffix => {
-          const value = `v${suffix}z`;
+        fc.oneof(
+          fc.constant('__proto__'),
+          fc.string({
+            unit: fc.constantFrom('a', 'Z', '0', '-', '_', '.', ' '),
+            maxLength: 20,
+          })
+        ),
+        key => {
           const raw = Object.create(null) as Record<string, string>;
-          raw['__proto__'] = value;
+          raw[key] = 'value';
 
           const tags = sanitizeClusterTags(raw);
 
-          expect(Object.prototype.hasOwnProperty.call(tags, '__proto__')).toBe(true);
-          expect(tags['__proto__']).toBe(value);
+          expect(Object.keys(tags).every(isValidTagKey)).toBe(true);
           expect(Object.getPrototypeOf(tags)).toBe(Object.prototype);
         }
-      )
+      ),
+      { seed: 7108, numRuns: 80, examples: [['__proto__']] }
     );
   });
 

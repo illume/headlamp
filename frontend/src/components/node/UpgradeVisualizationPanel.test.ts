@@ -193,6 +193,39 @@ describe('buildNodeUpgradeStates', () => {
     expect(state.stageTimestamps.completed).toBe('2025-01-01T00:05:00Z');
   });
 
+  it('processes equal-time upgrade events independently of input order', () => {
+    const timestamp = '2025-01-01T00:00:00Z';
+    const events = [
+      makeEvent({
+        reason: 'Cordon',
+        message: 'Cordoning node node-1',
+        creationTimestamp: timestamp,
+      }),
+      makeEvent({
+        reason: 'Drain',
+        message: 'Draining node node-1',
+        creationTimestamp: timestamp,
+      }),
+      makeEvent({
+        reason: 'Upgrade',
+        message: 'Deleting node node-1 from API server',
+        creationTimestamp: timestamp,
+      }),
+    ];
+
+    fc.assert(
+      fc.property(fc.shuffledSubarray(events, { minLength: 3, maxLength: 3 }), shuffled => {
+        const state = buildNodeUpgradeStates([makeNode('node-1')], shuffled).get('node-1')!;
+        expect(state.currentStage).toBe('deleteNode');
+      }),
+      {
+        seed: 7112,
+        numRuns: 30,
+        examples: [[[events[2], events[1], events[0]]]],
+      }
+    );
+  });
+
   it('does not change state once completed (immutable)', () => {
     const nodes = [makeNode('node-1')];
     const events = [

@@ -41,4 +41,22 @@ describe('addQuery', () => {
       { seed: 7107, numRuns: 60, examples: [[{ own: 'value' }]] }
     );
   });
+
+  it('removes a stale table selector when the destination has no table', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 12 }), previousTable => {
+        const pushed: string[] = [];
+        addQuery(
+          {},
+          {},
+          { push: value => pushed.push(value) },
+          { pathname: '/', search: `?tableName=${encodeURIComponent(previousTable)}` }
+        );
+
+        const params = new URLSearchParams(pushed[0].slice(1));
+        expect(params.has('tableName')).toBe(false);
+      }),
+      { seed: 7111, numRuns: 40, examples: [['a']] }
+    );
+  });
 });

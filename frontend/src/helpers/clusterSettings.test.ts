@@ -474,5 +474,26 @@ describe('clusterSettings', () => {
         )
       ).toBe(true);
     });
+
+    it('does not trust cache timestamps in the future', () => {
+      storeClusterSettings('prod', { allowedNamespacesSelector: 'team=frontend' });
+
+      fc.assert(
+        fc.property(fc.integer({ min: 1, max: 60_000 }), millisecondsAhead => {
+          const now = 1_700_000_000_000;
+          localStorage.setItem(
+            'cluster_allowed_namespaces_selector_cache.prod',
+            JSON.stringify({
+              selector: 'team=frontend',
+              namespaces: ['a'],
+              resolvedAt: now + millisecondsAhead,
+            })
+          );
+
+          expect(isResolvedAllowedNamespacesStale('prod', now)).toBe(true);
+        }),
+        { seed: 7109, numRuns: 40, examples: [[1]] }
+      );
+    });
   });
 });
