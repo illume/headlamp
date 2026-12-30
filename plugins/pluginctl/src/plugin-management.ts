@@ -2780,9 +2780,29 @@ async function downloadAndExtractSingleArchive(
   } else {
     // Only allow safe filenames (no path traversal, no absolute paths)
     // Note: we also have an allow list of trusted domains, so this is just an extra check.
-    const fileName = path.posix.basename(new URL(archiveURL).pathname);
+    const parsedArchive = new URL(archiveURL);
+    const rawPathMatch = archiveURL.match(
+      /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(?<path>\/[^?#]*)?/i
+    );
+    const rawPath = rawPathMatch?.groups?.path ?? parsedArchive.pathname;
+    const rawSegments = rawPath.split('/');
+    let fileName: string;
+    try {
+      fileName = decodeURIComponent(rawSegments.at(-1) ?? '');
+    } catch {
+      throw new Error('Invalid file name in archive URL');
+    }
     if (
+      rawSegments.some(segment => {
+        try {
+          const decoded = decodeURIComponent(segment);
+          return decoded === '.' || decoded === '..';
+        } catch {
+          return true;
+        }
+      }) ||
       fileName.includes('..') ||
+      fileName.includes('/') ||
       fileName.startsWith('/') ||
       fileName.startsWith('\\') ||
       fileName === '' ||
