@@ -2670,6 +2670,35 @@ async function downloadAndExtractSingleArchive(
     throw new Error('Invalid plugin metadata. Please check the plugin details.');
   }
 
+  const parsedArchive = new URL(archiveURL);
+  const preprocessedArchiveURL = archiveURL
+    .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')
+    .replaceAll('\\', '/');
+  const rawPathMatch = preprocessedArchiveURL.match(
+    /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(?<path>\/[^?#]*)?/i
+  );
+  if (!rawPathMatch?.groups?.path) {
+    throw new Error('Invalid file name in archive URL');
+  }
+  const rawSegments = rawPathMatch.groups.path.split('/');
+  for (const segment of rawSegments) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw new Error('Invalid file name in archive URL');
+    }
+    if (decoded === '.' || decoded === '..') {
+      throw new Error('Invalid file name in archive URL');
+    }
+  }
+  let rawFileName: string;
+  try {
+    rawFileName = decodeURIComponent(rawSegments.at(-1) ?? '');
+  } catch {
+    throw new Error('Invalid file name in archive URL');
+  }
+
   const checksum = normalizeChecksum(archiveChecksum);
 
   if (signal && signal.aborted) {
@@ -2731,7 +2760,7 @@ async function downloadAndExtractSingleArchive(
 
   // Determine the archive type from the URL path. Query strings and fragments
   // identify the same resource and must not change how it is processed.
-  const archivePath = new URL(archiveURL).pathname.toLowerCase();
+  const archivePath = parsedArchive.pathname.toLowerCase();
   const isTarGz = /\.(?:tar\.gz|tgz|tar)$/.test(archivePath);
 
   if (isTarGz) {
@@ -2780,27 +2809,8 @@ async function downloadAndExtractSingleArchive(
   } else {
     // Only allow safe filenames (no path traversal, no absolute paths)
     // Note: we also have an allow list of trusted domains, so this is just an extra check.
-    const parsedArchive = new URL(archiveURL);
-    const rawPathMatch = archiveURL.match(
-      /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(?<path>\/[^?#]*)?/i
-    );
-    const rawPath = rawPathMatch?.groups?.path ?? parsedArchive.pathname;
-    const rawSegments = rawPath.split('/');
-    let fileName: string;
-    try {
-      fileName = decodeURIComponent(rawSegments.at(-1) ?? '');
-    } catch {
-      throw new Error('Invalid file name in archive URL');
-    }
+    const fileName = rawFileName;
     if (
-      rawSegments.some(segment => {
-        try {
-          const decoded = decodeURIComponent(segment);
-          return decoded === '.' || decoded === '..';
-        } catch {
-          return true;
-        }
-      }) ||
       fileName.includes('..') ||
       fileName.includes('/') ||
       fileName.startsWith('/') ||
