@@ -140,14 +140,20 @@ func getAuthToken(r *http.Request, clusterName string) (string, error) {
 		}
 
 		bearerToken := auth.BearerTokenValue(headers[0])
-		if bearerToken == "" || strings.Contains(bearerToken, ",") {
+		if strings.TrimSpace(headers[0]) == "" || bearerToken == "" {
+			return getClusterCookieToken(r, clusterName)
+		}
+		if strings.Contains(bearerToken, ",") {
 			return "", fmt.Errorf("unauthorized")
 		}
 
 		return bearerToken, nil
 	}
 
-	// Fall back to the cluster cookie
+	return getClusterCookieToken(r, clusterName)
+}
+
+func getClusterCookieToken(r *http.Request, clusterName string) (string, error) {
 	tokenFromCookie, err := auth.GetTokenFromCookie(r, clusterName)
 	if err == nil && tokenFromCookie != "" {
 		return tokenFromCookie, nil
