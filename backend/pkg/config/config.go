@@ -26,6 +26,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -317,6 +318,8 @@ func (c *Config) Validate() error {
 		return err
 	}
 
+	c.BaseURL = normalizeBaseURL(c.BaseURL)
+
 	if err := c.validateTTLAndCache(); err != nil {
 		return err
 	}
@@ -366,6 +369,15 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+func normalizeBaseURL(baseURL string) string {
+	normalized := path.Clean(baseURL)
+	if normalized == "." || normalized == "/" {
+		return ""
+	}
+
+	return normalized
 }
 
 // validateTTLAndCache ensures session-ttl and cache-max-clientsets are within valid bounds.

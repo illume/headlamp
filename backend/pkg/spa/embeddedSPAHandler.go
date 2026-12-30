@@ -188,7 +188,7 @@ func rewriteCSSURLs(content []byte, baseURL string) []byte {
 	}
 
 	for {
-		start := bytes.Index(remaining, []byte(marker))
+		start := indexASCIIFold(remaining, marker)
 		if start < 0 {
 			output.Write(remaining)
 			break
@@ -212,7 +212,7 @@ func rewriteCSSURLs(content []byte, baseURL string) []byte {
 			trimmed = trimmed[1 : len(trimmed)-1]
 		}
 
-		output.WriteString(marker)
+		output.Write(remaining[start : start+len(marker)])
 		if isRelativeCSSURL(trimmed) {
 			output.WriteString(quote)
 			output.WriteString(prefix)
@@ -227,6 +227,37 @@ func rewriteCSSURLs(content []byte, baseURL string) []byte {
 	}
 
 	return output.Bytes()
+}
+
+func indexASCIIFold(content []byte, value string) int {
+	if len(value) == 0 {
+		return 0
+	}
+
+	for start := 0; start+len(value) <= len(content); start++ {
+		matched := true
+		for i := range len(value) {
+			left, right := content[start+i], value[i]
+			if 'A' <= left && left <= 'Z' {
+				left += 'a' - 'A'
+			}
+
+			if 'A' <= right && right <= 'Z' {
+				right += 'a' - 'A'
+			}
+
+			if left != right {
+				matched = false
+				break
+			}
+		}
+
+		if matched {
+			return start
+		}
+	}
+
+	return -1
 }
 
 func cssURLValueEnd(content []byte, start int) (int, bool) {

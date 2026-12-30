@@ -301,6 +301,25 @@ describe('clusterSettings', () => {
       );
     });
 
+    it('normalizes stored namespace names before treating them as a restriction', () => {
+      fc.assert(
+        fc.property(
+          fc.array(fc.string({ minLength: 0, maxLength: 20 }), { maxLength: 10 }),
+          namespaces => {
+            localStorage.setItem(
+              'cluster_settings.prod',
+              JSON.stringify({ allowedNamespaces: namespaces })
+            );
+            const expected = [...new Set(namespaces.map(name => name.trim()).filter(Boolean))];
+
+            expect(loadClusterSettings('prod').allowedNamespaces).toEqual(expected);
+            expect(getCombinedAllowedNamespaces('prod')).toEqual([...expected].sort());
+          }
+        ),
+        { seed: 7113, numRuns: 80, examples: [[[' ']]] }
+      );
+    });
+
     it('returns the manually configured namespaces', () => {
       storeClusterSettings('prod', { allowedNamespaces: ['b', 'a'] });
       expect(getCombinedAllowedNamespaces('prod')).toEqual(['a', 'b']);

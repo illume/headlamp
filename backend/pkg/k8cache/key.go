@@ -41,7 +41,11 @@ type CacheKey struct {
 
 // apiRequestPath returns the Kubernetes API path without any /clusters/{name} prefix.
 func apiRequestPath(u *url.URL) (string, bool) {
-	cleaned := stdpath.Clean("/" + strings.TrimPrefix(u.Path, "/"))
+	// Keep escaped path delimiters distinct in cache keys. URL.Path decodes
+	// %2F, so using it here would alias a resource segment containing an
+	// escaped slash with a different multi-segment Kubernetes resource path.
+	escapedPath := u.EscapedPath()
+	cleaned := stdpath.Clean("/" + strings.TrimPrefix(escapedPath, "/"))
 	parts := strings.Split(strings.TrimRight(cleaned, "/"), "/")
 
 	index := kubernetesAPIPathIndex(parts)

@@ -22,6 +22,16 @@ import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
 
+function manifestPluginName(manifest) {
+  const name = manifest?.name;
+  return typeof name === 'string' &&
+    name !== '' &&
+    name === name.trim() &&
+    !/[\s\u0000-\u001f\u007f\u2028\u2029]/.test(name)
+    ? name
+    : null;
+}
+
 function translationImports(sourceFile, checker) {
   const bindings = new Set();
 
@@ -68,9 +78,12 @@ export function pluginNameInjection() {
         if (fs.existsSync(packageJsonPath)) {
           try {
             const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-            pluginName = packageJson.name;
-            console.log(`🎯 Plugin name detected: '${pluginName}'`);
-            break;
+            const candidate = manifestPluginName(packageJson);
+            if (candidate) {
+              pluginName = candidate;
+              console.log(`🎯 Plugin name detected: '${pluginName}'`);
+              break;
+            }
           } catch (error) {
             // Continue searching
           }
@@ -97,8 +110,9 @@ export function pluginNameInjection() {
           if (fs.existsSync(packageJsonPath)) {
             try {
               const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-              if (packageJson && packageJson.name) {
-                localPluginName = packageJson.name;
+              const candidate = manifestPluginName(packageJson);
+              if (candidate) {
+                localPluginName = candidate;
                 console.log(
                   `🎯 Plugin name detected from '${path.relative(
                     process.cwd(),

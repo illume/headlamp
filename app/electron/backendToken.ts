@@ -68,7 +68,19 @@ export function resolveBackendToken(
   configuredToken: string | undefined,
   generateToken = () => randomBytes(32).toString('hex')
 ): string {
-  return isDevelopment && useExternalServer && configuredToken ? configuredToken : generateToken();
+  if (!isDevelopment || !useExternalServer || !configuredToken) {
+    return generateToken();
+  }
+  if (
+    configuredToken.length > 8_192 ||
+    configuredToken.trim() !== configuredToken ||
+    /[^\x21-\x7e]/.test(configuredToken)
+  ) {
+    throw new Error(
+      'HEADLAMP_BACKEND_TOKEN must contain 1-8192 printable ASCII characters without edge whitespace'
+    );
+  }
+  return configuredToken;
 }
 
 interface ExternalBackendWaitOptions {

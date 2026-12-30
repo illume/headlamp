@@ -298,6 +298,20 @@ describe('unparseCpu', () => {
 });
 
 describe('divideK8sResources', () => {
+  it('rejects invalid dividends instead of returning NaN', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('invalid', '1GiB', 'NaN', 'Infinity'),
+        value => {
+          expect(() => divideK8sResources(value, '1Gi')).toThrow(
+            `Dividend must be a finite quantity: ${value}`
+          );
+        }
+      ),
+      { seed: 7112, numRuns: 20, examples: [['invalid']] }
+    );
+  });
+
   it('should divide two resource quantities with binary units', () => {
     expect(divideK8sResources('1Gi', '1Mi')).toBe(1024);
     expect(divideK8sResources('2Gi', '1Gi')).toBe(2);

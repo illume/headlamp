@@ -34,6 +34,11 @@ function isGitHubRepository(value: string): boolean {
   );
 }
 const protocolSchemePattern = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+function isSafeMetadataText(value: string): boolean {
+  return value.trim() !== '' && value.trim() === value && !CONTROL_CHARACTERS.test(value);
+}
 
 /** Product identity fields consumed by Electron Builder and the app runtime. */
 export type ProductMetadata = {
@@ -94,6 +99,18 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
       throw new Error(`Build manifest product.${field} must be a string`);
     }
   }
+  for (const field of [
+    'name',
+    'companyName',
+    'version',
+    'appId',
+    'artifactName',
+    'trayIcon',
+  ] as const) {
+    if (metadata[field] !== undefined && !isSafeMetadataText(metadata[field]!)) {
+      throw new Error(`Build manifest product.${field} must be non-blank printable text`);
+    }
+  }
   if (
     metadata.productName !== undefined &&
     (metadata.productName.trim() === '' ||
@@ -125,6 +142,10 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
   }
   if (metadata.protocols !== undefined) {
     const schemes = metadata.protocols.schemes;
+    const name = metadata.protocols.name;
+    if (name !== undefined && (typeof name !== 'string' || !isSafeMetadataText(name))) {
+      throw new Error('Build manifest product.protocols.name must be non-blank printable text');
+    }
     if (
       !Array.isArray(schemes) ||
       schemes.length === 0 ||

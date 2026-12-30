@@ -57,6 +57,32 @@ test('translation configuration prefers explicit locales, otherwise scans folder
   assert.equal(warnings.length, 1);
 });
 
+test('translation configuration rejects generated unsafe locale path values', t => {
+  fixture(t);
+  const unsafeCharacters = [
+    '/',
+    '\\',
+    '\0',
+    '\t',
+    '\n',
+    '\r',
+    ' ',
+    '\u007f',
+    '\u2028',
+    '\u2029',
+  ];
+  for (const character of unsafeCharacters) {
+    for (const locale of [`en${character}extra`, `${character}en`, `en${character}`]) {
+      fs.writeFileSync('package.json', JSON.stringify({ headlamp: { i18n: [locale] } }));
+      assert.throws(
+        () => load('config/i18next.config.cjs'),
+        /single path segments/,
+        `accepted ${JSON.stringify(locale)}`
+      );
+    }
+  }
+});
+
 test('name injection walks from source files, skips malformed parents, and preserves explicit namespaces', t => {
   const dir = fixture(t);
   fs.writeFileSync('package.json', JSON.stringify({ name: '@example/parent' }));
@@ -116,6 +142,25 @@ export const imported = translate();`;
     plugin.transform(shadowed, file),
     shadowed.replace('const imported = translate()', 'const imported = translate("property-plugin")')
   );
+});
+
+test('name injection skips generated invalid manifest names and continues upward', t => {
+  const dir = fixture(t);
+  fs.writeFileSync('package.json', JSON.stringify({ name: 'valid-parent' }));
+  fs.mkdirSync('nested/src', { recursive: true });
+  const file = path.join(dir, 'nested/src/component.tsx');
+  const source = "import { useTranslation } from '@kinvolk/headlamp-plugin'; useTranslation()";
+  const invalidNames = [null, 0, true, {}, [], '', ' ', 'bad name', 'bad\nname'];
+
+  for (const name of invalidNames) {
+    fs.writeFileSync('nested/package.json', JSON.stringify({ name }));
+    const plugin = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
+    assert.equal(
+      plugin.transform(source, file),
+      source.replace('useTranslation()', 'useTranslation("valid-parent")'),
+      `accepted ${JSON.stringify(name)}`
+    );
+  }
 });
 
 test('Vite test configuration preserves the configured watch mode', () => {

@@ -73,9 +73,15 @@ function sanitizeServerEnv(serverEnv: unknown): Record<string, string> | undefin
   if (stringEntries.length !== entries.length) {
     console.error('Ignoring non-string MCP server environment values.');
   }
+  const validEntries = stringEntries.filter(([key, value]) => {
+    return key !== '' && !key.includes('=') && !key.includes('\0') && !value.includes('\0');
+  });
+  if (validEntries.length !== stringEntries.length) {
+    console.error('Ignoring invalid MCP server environment entries.');
+  }
   // Windows names are case-insensitive; avoid duplicate PATH/Path keys in the SDK merge.
   return Object.fromEntries(
-    stringEntries.map(([key, value]) => [
+    validEntries.map(([key, value]) => [
       process.platform === 'win32' ? key.toUpperCase() : key,
       value,
     ])

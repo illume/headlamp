@@ -41,6 +41,20 @@ export interface LegalDocumentResult {
 }
 
 const VALID_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const WINDOWS_INVALID_NAME_CHARACTERS = /[<>:"|?*\u0000-\u001f]/;
+
+function isPortableFileName(file: string): boolean {
+  return (
+    file !== '.' &&
+    file !== '..' &&
+    file === path.basename(file) &&
+    !WINDOWS_RESERVED_NAME.test(file) &&
+    !WINDOWS_INVALID_NAME_CHARACTERS.test(file) &&
+    !file.endsWith('.') &&
+    !file.endsWith(' ')
+  );
+}
 
 /**
  * Validates legal documents from parsed application build metadata.
@@ -75,11 +89,10 @@ export function getLegalDocuments(packageConfig: unknown): LegalDocument[] {
       typeof file !== 'string' ||
       file.trim().length === 0 ||
       file.length > 255 ||
-      /[\u0000-\u001f\u007f]/.test(file) ||
+      file.includes('\u007f') ||
       file.includes('/') ||
       file.includes('\\') ||
-      file === '.' ||
-      file === '..' ||
+      !isPortableFileName(file) ||
       configuredIds.has(id)
     ) {
       return false;

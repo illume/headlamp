@@ -18,6 +18,26 @@ import * as fc from 'fast-check';
 import { isValidCssColor } from './clusterAppearance';
 
 describe('isValidCssColor', () => {
+  it('accepts the alpha-bearing CSS hex forms', () => {
+    fc.assert(
+      fc.property(
+        fc.string({
+          unit: fc.constantFrom(...'0123456789abcdefABCDEF'),
+          minLength: 1,
+          maxLength: 2,
+        }),
+        digits => {
+          const rgba = `#${'f'.repeat(digits.length * 3)}${digits}`;
+          const argb = `#${digits}${'f'.repeat(digits.length * 3)}`;
+
+          expect(isValidCssColor(rgba)).toBe(true);
+          expect(isValidCssColor(argb)).toBe(true);
+        }
+      ),
+      { seed: 7109, numRuns: 30, examples: [['0']] }
+    );
+  });
+
   it('accepts generated RGB and RGBA values in CSS ranges', () => {
     fc.assert(
       fc.property(

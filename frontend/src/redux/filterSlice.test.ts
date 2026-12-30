@@ -14,8 +14,10 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { getSavedNamespaces } from '../lib/storage';
 import filterReducer, {
+  filterGeneric,
   filterResource,
   FilterState,
   initialState,
@@ -127,6 +129,18 @@ describe('filterSlice', () => {
       expect(filterResource(item, filter, 'true')).toBe(true);
       expect(filterResource(item, filter, 'null')).toBe(false);
     });
+  });
+
+  it('matches numeric JSONPath values inside arrays the same as scalar values', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 1000 }), value => {
+        const search = String(value);
+
+        expect(filterGeneric({ values: value }, search, ['.values'])).toBe(true);
+        expect(filterGeneric({ values: [value] }, search, ['.values'])).toBe(true);
+      }),
+      { seed: 7110, numRuns: 50, examples: [[0]] }
+    );
   });
 
   describe('filterResource ignoreNamespaceFilter', () => {

@@ -100,7 +100,9 @@ export async function serverForCluster(
     !cluster ||
     typeof (cluster as { server?: unknown }).server !== 'string' ||
     !(cluster as { server: string }).server ||
-    (cluster as { server: string }).server.trim() !== (cluster as { server: string }).server
+    (cluster as { server: string }).server.trim() !== (cluster as { server: string }).server ||
+    !/^https?:\/\//i.test((cluster as { server: string }).server) ||
+    /[\u0000-\u0020\u007f\\]/.test((cluster as { server: string }).server)
   ) {
     throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
   }

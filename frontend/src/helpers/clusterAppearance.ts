@@ -33,7 +33,7 @@ export interface ClusterAppearance {
  */
 export function isValidCssColor(color: string): boolean {
   if (!color) return false;
-  const hexColorRegex = /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/;
+  const hexColorRegex = /^#(?:[A-Fa-f0-9]{3,4}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$/;
   if (hexColorRegex.test(color)) {
     return true;
   }

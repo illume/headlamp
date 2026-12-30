@@ -60,9 +60,14 @@ function sanitizeClusterSettings(raw: Record<string, unknown>): ClusterSettings 
   const settings = { ...raw } as ClusterSettings;
   if (settings.allowedNamespaces !== undefined) {
     if (Array.isArray(settings.allowedNamespaces)) {
-      settings.allowedNamespaces = settings.allowedNamespaces.filter(
-        (namespace): namespace is string => typeof namespace === 'string'
-      );
+      settings.allowedNamespaces = [
+        ...new Set(
+          settings.allowedNamespaces
+            .filter((namespace): namespace is string => typeof namespace === 'string')
+            .map(namespace => namespace.trim())
+            .filter(Boolean)
+        ),
+      ];
     } else {
       delete settings.allowedNamespaces;
     }

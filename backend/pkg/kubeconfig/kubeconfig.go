@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1193,8 +1194,27 @@ func parseAPIProxyConfig(cfg map[string]string) (*APIProxySettings, error) {
 	}
 
 	proxyURL, err := url.Parse(apiProxy)
-	if err != nil || proxyURL.Host == "" || proxyURL.User != nil || proxyURL.RawQuery != "" ||
-		proxyURL.Fragment != "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
+	invalidURL := err != nil ||
+		proxyURL.Host == "" ||
+		proxyURL.Hostname() == "" ||
+		proxyURL.User != nil ||
+		proxyURL.RawQuery != "" ||
+		proxyURL.ForceQuery ||
+		proxyURL.Fragment != "" ||
+		strings.Contains(apiProxy, "#") ||
+		proxyURL.Opaque != "" ||
+		(proxyURL.Scheme != "http" && proxyURL.Scheme != "https")
+
+	if !invalidURL {
+		invalidURL = strings.HasSuffix(proxyURL.Host, ":")
+
+		if port := proxyURL.Port(); port != "" {
+			parsedPort, portErr := strconv.ParseUint(port, 10, 16)
+			invalidURL = invalidURL || portErr != nil || parsedPort == 0
+		}
+	}
+
+	if invalidURL {
 		return nil, fmt.Errorf("%w: api-proxy %q is not a valid http(s) URL", ErrInvalidAPIProxyURL, apiProxy)
 	}
 

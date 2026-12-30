@@ -75,8 +75,19 @@ function extractImages(content) {
         start:
           sourcePositions[match.index + match[0].lastIndexOf(match[3])],
       });
-    } else if (/^\s*(?:FROM|ARG)\s+/i.test(logicalLine) && /@sha256:/i.test(logicalLine)) {
-      throw new Error(`Malformed pinned image on line ${startLine + 1}: ${logicalLine}`);
+    } else {
+      const from = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)/i.exec(logicalLine);
+      if (
+        from &&
+        from[1].toLowerCase() !== "scratch" &&
+        !from[1].startsWith("$") &&
+        !/@sha256:/i.test(from[1])
+      ) {
+        throw new Error(`Unpinned image on line ${startLine + 1}: ${logicalLine}`);
+      }
+      if (/^\s*(?:FROM|ARG)\s+/i.test(logicalLine) && /@sha256:/i.test(logicalLine)) {
+        throw new Error(`Malformed pinned image on line ${startLine + 1}: ${logicalLine}`);
+      }
     }
   }
   return images;

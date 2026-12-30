@@ -134,5 +134,8 @@ export function divideK8sResources(
   }
 
   const dividend = resourceType === 'cpu' ? parseCpu(a) : parseUnitsOfBytes(a);
+  if (!Number.isFinite(dividend)) {
+    throw new Error(`Dividend must be a finite quantity: ${a}`);
+  }
   return dividend / divisor;
 }

@@ -44,3 +44,26 @@ test('checksum parser rejects control characters instead of silently changing fi
     /Invalid or duplicate/
   );
 });
+
+test('checksum parser rejects path-shaped filenames at generated positions', () => {
+  const hash = 'e'.repeat(64);
+  const stems = ['archive.tar.gz', 'Headlamp App.dmg', '.hidden', ' spaced name '];
+  for (const stem of stems) {
+    for (let position = 0; position <= stem.length; position++) {
+      for (const separator of ['/', '\\', '\u2028', '\u2029']) {
+        const name = stem.slice(0, position) + separator + stem.slice(position);
+        assert.throws(
+          () => parseChecksums(Buffer.from(`${hash}  ${name}\n`)),
+          /Invalid or duplicate/,
+          `accepted ${JSON.stringify(name)}`
+        );
+      }
+    }
+  }
+  for (const name of ['.', '..']) {
+    assert.throws(
+      () => parseChecksums(Buffer.from(`${hash}  ${name}\n`)),
+      /Invalid or duplicate/
+    );
+  }
+});

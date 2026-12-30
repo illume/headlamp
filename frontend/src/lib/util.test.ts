@@ -437,6 +437,22 @@ describe('normalizeUnit', () => {
     it('shows plural cores from decimal', () => {
       expect(normalizeUnit('cpu', '2.0')).toBe('2 cores');
     });
+
+    it('normalizes valid nanocore and microcore quantities to cores', () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 0, max: 1_000_000 }),
+          fc.constantFrom(['n', 1_000_000_000] as const, ['u', 1_000_000] as const),
+          (value, [suffix, perCore]) => {
+            const [rendered, unit] = normalizeUnit('cpu', `${value}${suffix}`).split(' ');
+
+            expect(Number(rendered)).toBe(value / perCore);
+            expect(unit).toBe(value === perCore ? 'core' : 'cores');
+          }
+        ),
+        { seed: 7111, numRuns: 80, examples: [[0, ['n', 1_000_000_000]]] }
+      );
+    });
   });
 });
 

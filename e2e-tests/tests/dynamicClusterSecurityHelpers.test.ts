@@ -70,4 +70,27 @@ describe('serverForCluster', () => {
       );
     }
   );
+
+  test('rejects generated authority strings that URL normalizes', async () => {
+    const malformed = [
+      'http:cluster.example',
+      'https:/cluster.example',
+      'https:\\\\cluster.example',
+    ];
+    for (let code = 0; code <= 32; code++) {
+      const character = String.fromCharCode(code);
+      malformed.push(`https://clu${character}ster.example`);
+    }
+    malformed.push('https://clu\u007fster.example', 'https://cluster.example\\child');
+
+    for (const server of malformed) {
+      const request = {
+        get: async () => ({ json: async () => ({ clusters: [{ name: 'test', server }] }) }),
+      };
+      await expect(
+        serverForCluster(request, 'test'),
+        `accepted ${JSON.stringify(server)}`
+      ).rejects.toThrow('Cluster test did not expose a server in /config');
+    }
+  });
 });

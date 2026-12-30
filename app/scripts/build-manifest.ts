@@ -269,6 +269,10 @@ function isPathWithinRoot(root: string, candidate: string): boolean {
   );
 }
 
+function isDriveRelativePath(value: string): boolean {
+  return /^[A-Za-z]:/.test(value);
+}
+
 /**
  * Calculates a file's SHA-256 digest with bounded memory usage.
  *
@@ -327,6 +331,7 @@ export function verifyPackagedResources(
       Array.isArray(entry) ||
       typeof entry.path !== 'string' ||
       entry.path.trim() === '' ||
+      isDriveRelativePath(entry.path) ||
       typeof entry.sha256 !== 'string' ||
       Object.keys(entry).some(key => !['path', 'platforms', 'sha256'].includes(key)) ||
       (entry.platforms !== undefined &&
@@ -435,6 +440,7 @@ export function validateBuildManifest(value: unknown): BuildManifest {
               Object.keys(record).some(key => !['path', 'sha256'].includes(key)) ||
               typeof record.path !== 'string' ||
               record.path.trim() === '' ||
+              isDriveRelativePath(record.path) ||
               path.posix.isAbsolute(record.path) ||
               path.win32.isAbsolute(record.path) ||
               record.path.replaceAll('\\', '/').split('/').includes('..') ||
@@ -997,6 +1003,7 @@ export function applyBuildResources<T extends object>(
         (resource.to !== undefined &&
           (typeof resource.to !== 'string' ||
             resource.to.includes('\0') ||
+            isDriveRelativePath(resource.to) ||
             path.posix.isAbsolute(resource.to) ||
             path.win32.isAbsolute(resource.to) ||
             resource.to

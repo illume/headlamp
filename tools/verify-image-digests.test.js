@@ -67,6 +67,36 @@ test("extracts pins from Docker line continuations and retains source offsets", 
   assert.equal(source.slice(image.start, image.start + oldDigest.length), oldDigest);
 });
 
+test("rejects generated unpinned FROM references instead of silently skipping them", () => {
+  const prefixes = [
+    "",
+    " ",
+    "\t",
+    "--platform=linux/amd64 ",
+    "--platform=$BUILDPLATFORM ",
+  ];
+  const references = ["node:22", "registry.example/team/base", "alpine@sha512:1234"];
+  const pinned = `FROM node:22@${oldDigest}\n`;
+
+  for (const prefix of prefixes) {
+    for (const reference of references) {
+      assert.throws(
+        () => extractImages(pinned + `FROM ${prefix}${reference} AS build\n`),
+        /Unpinned image/,
+        `accepted ${prefix}${reference}`
+      );
+    }
+  }
+});
+
+test("allows variable and scratch FROM references alongside pinned images", () => {
+  const source = `FROM --platform=\${BUILDPLATFORM} \${BASE} AS base
+FROM scratch
+FROM node:22@${oldDigest}
+`;
+  assert.equal(extractImages(source).length, 1);
+});
+
 test("rejects noncanonical uppercase digest pins", () => {
   const noncanonical = [
     oldDigest.toUpperCase(),
@@ -154,7 +184,7 @@ test("missing files, missing pins and malformed pins fail explicitly", t => {
   fs.writeFileSync(file, "FROM node:22@sha256:bad\n");
   assert.throws(() => processFiles(options), /Malformed pinned image/);
   fs.writeFileSync(file, "FROM node:22\n");
-  assert.throws(() => processFiles(options), /no pinned images/);
+  assert.throws(() => processFiles(options), /Unpinned image/);
   fs.unlinkSync(file);
   assert.throws(() => processFiles(options), /ENOENT/);
 });

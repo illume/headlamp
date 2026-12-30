@@ -50,6 +50,8 @@ if (
     locale =>
       typeof locale !== 'string' ||
       locale === '' ||
+      locale.trim() !== locale ||
+      /[\s\u0000-\u001f\u007f\u2028\u2029]/.test(locale) ||
       locale !== path.basename(locale) ||
       locale === '.' ||
       locale === '..' ||
