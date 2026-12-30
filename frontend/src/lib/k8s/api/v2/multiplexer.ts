@@ -1239,21 +1239,20 @@ const createWebSocketManager = (
 export const WebSocketManager = createWebSocketManager();
 export const createWebSocketManagerForTesting = createWebSocketManager;
 
-/** Clears the shared multiplexer state retained between isolated tests. */
-export function resetWebSocketManagerForTesting(): void {
-  for (const timer of WebSocketManager.pendingUnsubscribes.values()) {
+function resetManagerForTesting(manager: ReturnType<typeof createWebSocketManager>): void {
+  for (const timer of manager.pendingUnsubscribes.values()) {
     clearTimeout(timer);
   }
-  WebSocketManager.pendingUnsubscribes.clear();
-  WebSocketManager.pendingWatchRequests.clear();
-  WebSocketManager.cancelWatchRecovery();
-  WebSocketManager.cancelLegacyWatchHealth();
-  if (WebSocketManager.watchRequestTimeout) {
-    clearTimeout(WebSocketManager.watchRequestTimeout);
+  manager.pendingUnsubscribes.clear();
+  manager.pendingWatchRequests.clear();
+  manager.cancelWatchRecovery();
+  manager.cancelLegacyWatchHealth();
+  if (manager.watchRequestTimeout) {
+    clearTimeout(manager.watchRequestTimeout);
   }
-  WebSocketManager.watchRequestTimeout = null;
-  WebSocketManager.inFlightWatchRequest = null;
-  const socket = WebSocketManager.socketMultiplexer;
+  manager.watchRequestTimeout = null;
+  manager.inFlightWatchRequest = null;
+  const socket = manager.socketMultiplexer;
   if (socket) {
     socket.onclose = null;
     socket.onerror = null;
@@ -1261,28 +1260,41 @@ export function resetWebSocketManagerForTesting(): void {
     socket.onopen = null;
   }
   if (typeof socket?.close === 'function') socket.close();
-  WebSocketManager.socketMultiplexer = null;
-  WebSocketManager.connectionPromise = null;
-  WebSocketManager.connecting = false;
-  WebSocketManager.connectionGeneration = 0;
-  WebSocketManager.isReconnecting = false;
-  WebSocketManager.listeners.clear();
-  WebSocketManager.errorListeners.clear();
-  WebSocketManager.activeSubscriptions.clear();
-  WebSocketManager.completedPaths.clear();
-  WebSocketManager.connectedRoutes.clear();
-  WebSocketManager.retryableWatches.clear();
-  WebSocketManager.pendingWatchRetries.clear();
-  WebSocketManager.staleCredentialClusters.clear();
-  WebSocketManager.socketCookieClusters.clear();
-  WebSocketManager.connectionCookieClusters.clear();
-  WebSocketManager.socketAuthGenerations.clear();
-  WebSocketManager.connectionAuthGenerations.clear();
-  WebSocketManager.lastCredentialChangeIds.clear();
-  WebSocketManager.pendingCredentialReconnect = null;
-  WebSocketManager.subscriptionSequence = 0;
-  WebSocketManager.requestSequence = 0;
-  WebSocketManager.overloadRecoveries = 0;
+  manager.socketMultiplexer = null;
+  manager.connectionPromise = null;
+  manager.connecting = false;
+  manager.connectionGeneration = 0;
+  manager.isReconnecting = false;
+  manager.listeners.clear();
+  manager.errorListeners.clear();
+  manager.activeSubscriptions.clear();
+  manager.completedPaths.clear();
+  manager.connectedRoutes.clear();
+  manager.retryableWatches.clear();
+  manager.pendingWatchRetries.clear();
+  manager.staleCredentialClusters.clear();
+  manager.socketCookieClusters.clear();
+  manager.connectionCookieClusters.clear();
+  manager.socketAuthGenerations.clear();
+  manager.connectionAuthGenerations.clear();
+  manager.lastCredentialChangeIds.clear();
+  manager.pendingCredentialReconnect = null;
+  manager.subscriptionSequence = 0;
+  manager.requestSequence = 0;
+  manager.overloadRecoveries = 0;
+}
+
+/** Clears the shared and scoped multiplexer state retained between isolated tests. */
+export function resetWebSocketManagerForTesting(): void {
+  resetManagerForTesting(WebSocketManager);
+  for (const managerRef of scopedManagerRefs) {
+    const manager = managerRef.deref();
+    if (!manager) {
+      scopedManagerRefs.delete(managerRef);
+      continue;
+    }
+    resetManagerForTesting(manager);
+  }
   resetMultiplexerAuthForTesting();
 }
 
@@ -1304,6 +1316,7 @@ const scopedManagers = new WeakMap<
     budget: { recoveries: number };
   }
 >();
+const scopedManagerRefs = new Set<WeakRef<ReturnType<typeof createWebSocketManager>>>();
 
 function watchManager(owner: object, generation: number) {
   const previous = scopedManagers.get(owner);
@@ -1317,6 +1330,7 @@ function watchManager(owner: object, generation: number) {
     () => scopedManagers.get(owner)?.generation === generation
   );
   scopedManagers.set(owner, { generation, manager, budget });
+  scopedManagerRefs.add(new WeakRef(manager));
   return manager;
 }
 
