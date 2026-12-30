@@ -36,6 +36,7 @@ resolved indexes pass validation. Requires Docker Buildx and registry access.
 
 function extractImages(content) {
   const images = [];
+  const stageAliases = new Set();
   const instruction = /^\s*(?:FROM\s+(?:--platform=\S+\s+)?|ARG\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(["']?)([^\s"'@]+)@(sha256:[a-f0-9]{64})\1(?=\s|$)/i;
   const lines = content.split("\n");
   const offsets = [];
@@ -80,6 +81,7 @@ function extractImages(content) {
       if (
         from &&
         from[1].toLowerCase() !== "scratch" &&
+        !stageAliases.has(from[1].toLowerCase()) &&
         !from[1].startsWith("$") &&
         !/@sha256:/i.test(from[1])
       ) {
@@ -89,6 +91,8 @@ function extractImages(content) {
         throw new Error(`Malformed pinned image on line ${startLine + 1}: ${logicalLine}`);
       }
     }
+    const stage = /^\s*FROM\b.*?\s+AS\s+([^\s]+)\s*$/i.exec(logicalLine);
+    if (stage) stageAliases.add(stage[1].toLowerCase());
   }
   return images;
 }

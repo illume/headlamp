@@ -97,6 +97,21 @@ FROM node:22@${oldDigest}
   assert.equal(extractImages(source).length, 1);
 });
 
+test("allows references to earlier named build stages", () => {
+  const source = `FROM node:22@${oldDigest} AS frontend-build
+FROM frontend-build AS frontend
+FROM frontend AS final
+`;
+  assert.equal(extractImages(source).length, 1);
+});
+
+test("rejects references to later or unknown build stages", () => {
+  const source = `FROM frontend-build AS frontend
+FROM node:22@${oldDigest} AS frontend-build
+`;
+  assert.throws(() => extractImages(source), /Unpinned image/);
+});
+
 test("rejects noncanonical uppercase digest pins", () => {
   const noncanonical = [
     oldDigest.toUpperCase(),
