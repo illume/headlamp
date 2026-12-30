@@ -130,6 +130,7 @@ export function pluginNameInjection() {
         noLib: true,
         noResolve: true,
         target: ts.ScriptTarget.Latest,
+        types: [],
       };
       const host = ts.createCompilerHost(options);
       host.fileExists = fileName => fileName === sourcePath || ts.sys.fileExists(fileName);
