@@ -105,6 +105,10 @@ test('case-insensitive static assets, own manifest keys, and literal lock versio
     'node_modules/@kinvolk/headlamp-plugin'
   ];
   assert.equal(
+    fs.readJsonSync(path.join(sdk, 'template/package-lock.json')).name,
+    '$${name}'
+  );
+  assert.equal(
     dependency.resolved,
     `https://registry.npmjs.org/@kinvolk/headlamp-plugin/-/headlamp-plugin-${version}.tgz`
   );

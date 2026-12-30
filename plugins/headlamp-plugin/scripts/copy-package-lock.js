@@ -20,7 +20,7 @@ const child_process = require('child_process');
 
 function updatePackageLockContent(content, packageName, tgzFile, pluginVersion) {
   const localSpecifier = `file:../${tgzFile}`;
-  const packageLock = JSON.parse(content.replaceAll(packageName, '$${name}'));
+  const packageLock = JSON.parse(content.replaceAll(packageName, () => '$${name}'));
   function replaceLocalSpecifiers(value) {
     if (Array.isArray(value)) {
       value.forEach(replaceLocalSpecifiers);
