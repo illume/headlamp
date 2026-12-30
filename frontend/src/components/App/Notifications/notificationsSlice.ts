@@ -103,7 +103,7 @@ export class Notification implements NotificationIface {
       if (message) {
         this.message = this.prepareMessage(message);
       }
-      if (date !== undefined) {
+      if (date !== undefined && date !== null) {
         if (date instanceof Date) {
           this.date = date.getTime();
         } else {

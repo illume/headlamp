@@ -105,11 +105,14 @@ describe('recentClusters', () => {
 
     it('normalizes stale stored lists to the same invariant as newly written lists', () => {
       fc.assert(
-        fc.property(fc.array(fc.string({ minLength: 0, maxLength: 20 }), { maxLength: 8 }), stored => {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-          const expected = [...new Set(stored.filter(Boolean))].slice(0, 3);
-          expect(getRecentClusters()).toEqual(expected);
-        }),
+        fc.property(
+          fc.array(fc.string({ minLength: 0, maxLength: 20 }), { maxLength: 8 }),
+          stored => {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+            const expected = [...new Set(stored.filter(Boolean))].slice(0, 3);
+            expect(getRecentClusters()).toEqual(expected);
+          }
+        ),
         { seed: 7103, numRuns: 80, examples: [[['', 'a', 'a', 'b', 'c', 'd']]] }
       );
     });

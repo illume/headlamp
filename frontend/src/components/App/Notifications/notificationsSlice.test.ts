@@ -15,6 +15,7 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
+import * as fc from 'fast-check';
 import notificationsReducer, {
   defaultMaxNotificationsStored,
   loadNotifications,
@@ -112,6 +113,22 @@ describe('loadNotifications', () => {
 });
 
 describe('notifications', () => {
+  it('preserves falsy explicit dates and cluster names', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(0, '', null), clusterOrDate => {
+        const date =
+          typeof clusterOrDate === 'number' || typeof clusterOrDate === 'string'
+            ? clusterOrDate
+            : 0;
+        const cluster = clusterOrDate === null ? null : '';
+        const notification = new Notification({ message: 'test', date, cluster });
+        expect(notification.date).toBe(date);
+        expect(notification.cluster).toBe(cluster);
+      }),
+      { seed: 20261230, numRuns: 10 }
+    );
+  });
+
   it('should limit message length', () => {
     const notification = new Notification({
       message: 'm'.repeat(251),

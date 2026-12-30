@@ -80,7 +80,9 @@ describe('getDisruptionMode', () => {
   it('rejects runtime string values outside the supported API union', () => {
     fc.assert(
       fc.property(
-        fc.string({ minLength: 1, maxLength: 10 }).filter(value => value !== 'Pod' && value !== 'PodGroup'),
+        fc
+          .string({ minLength: 1, maxLength: 10 })
+          .filter(value => value !== 'Pod' && value !== 'PodGroup'),
         value => {
           expect(getDisruptionMode(value as any)).toBeUndefined();
         }

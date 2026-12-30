@@ -135,16 +135,18 @@ const detailsViewSectionSlice = createSlice({
     ) {
       const submitted = action.payload;
       let section: DetailsViewSection;
-      if (typeof submitted === 'string') {
-        section = { id: nextGeneratedId(), section: submitted };
-      } else {
+      if (
+        typeof submitted === 'object' &&
+        submitted !== null &&
+        ('id' in submitted || 'section' in submitted)
+      ) {
+        const submittedSection = submitted as DetailsViewSection;
         section = {
-          ...submitted,
-          id: submitted.id || nextGeneratedId(),
+          ...submittedSection,
+          id: submittedSection.id || nextGeneratedId(),
         };
-        if (section.section === undefined) {
-          section.section = submitted as unknown as DetailsViewSectionType;
-        }
+      } else {
+        section = { id: nextGeneratedId(), section: submitted };
       }
 
       state.detailsViewSections.push(section);

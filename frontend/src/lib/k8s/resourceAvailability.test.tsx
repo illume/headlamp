@@ -15,8 +15,8 @@
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import * as fc from 'fast-check';
 import { renderHook, waitFor } from '@testing-library/react';
+import * as fc from 'fast-check';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
@@ -104,9 +104,9 @@ describe('isResourceServed', () => {
         fc.oneof(fc.constant(null), fc.constant({}), fc.constant('resources'), fc.integer()),
         async resources => {
           mockRequest.mockResolvedValueOnce({ resources });
-          await expect(
-            isResourceServed('cluster', 'example.io/v1', 'widgets')
-          ).resolves.toBe(false);
+          await expect(isResourceServed('cluster', 'example.io/v1', 'widgets')).resolves.toBe(
+            false
+          );
         }
       ),
       { seed: 7112, numRuns: 20, examples: [[{}]] }

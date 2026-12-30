@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { MRT_Localization_PT } from 'material-react-table/locales/pt';
 import { MRT_Localization_PT_BR } from 'material-react-table/locales/pt-BR';
 import { describe, expect, it } from 'vitest';
@@ -27,5 +28,19 @@ describe('getTableLocalization', () => {
 
   it('keeps Portugal Portuguese on the generic Portuguese localization', () => {
     expect(getTableLocalization('pt-PT')).toBe(MRT_Localization_PT);
+  });
+
+  it('normalizes regional and underscore locale tags', () => {
+    const expected: Record<string, unknown> = {
+      pt_BR: MRT_Localization_PT_BR,
+      'PT-pt': MRT_Localization_PT,
+      en_US: getTableLocalization('en'),
+    };
+    fc.assert(
+      fc.property(fc.constantFrom(...Object.keys(expected)), language => {
+        expect(getTableLocalization(language)).toBe(expected[language]);
+      }),
+      { seed: 20261230, numRuns: 20 }
+    );
   });
 });

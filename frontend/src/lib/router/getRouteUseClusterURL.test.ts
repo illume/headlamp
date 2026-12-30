@@ -15,8 +15,8 @@
  */
 
 import * as fc from 'fast-check';
-import type { Route } from './Route';
 import { getRouteUseClusterURL } from './getRouteUseClusterURL';
+import type { Route } from './Route';
 
 describe('getRouteUseClusterURL', () => {
   it('inverts the deprecated noCluster flag', () => {

@@ -41,7 +41,7 @@ interface GitHubOAuthResult {
 // unsubscribes via the returned function or removeListener.
 const wrappedListeners = new WeakMap<
   (...args: unknown[]) => void,
-  Map<string, (event: unknown, ...args: unknown[]) => void>
+  Map<string, Set<(event: unknown, ...args: unknown[]) => void>>
 >();
 
 // Expose protected methods that allow the renderer process to use
@@ -103,13 +103,17 @@ contextBridge.exposeInMainWorld('desktopApi', {
       const wrapped = (event: unknown, ...args: unknown[]) => func(...args);
       ipcRenderer.on(channel, wrapped);
       const listenersForFunction = wrappedListeners.get(func) ?? new Map();
-      listenersForFunction.set(channel, wrapped);
+      const listenersForChannel = listenersForFunction.get(channel) ?? new Set();
+      listenersForChannel.add(wrapped);
+      listenersForFunction.set(channel, listenersForChannel);
       wrappedListeners.set(func, listenersForFunction);
       // Also return an unsubscribe function for new callers; older callers
       // that prefer `removeListener(channel, originalFunc)` keep working too.
       return () => {
         ipcRenderer.removeListener(channel, wrapped);
-        if (listenersForFunction.get(channel) === wrapped) {
+        const registered = listenersForFunction.get(channel);
+        registered?.delete(wrapped);
+        if (registered?.size === 0) {
           listenersForFunction.delete(channel);
         }
         if (listenersForFunction.size === 0) {
@@ -122,8 +126,10 @@ contextBridge.exposeInMainWorld('desktopApi', {
   removeListener: (channel: string, func: (...args: unknown[]) => void) => {
     const entry = wrappedListeners.get(func);
     const wrapped = entry?.get(channel);
-    if (wrapped) {
-      ipcRenderer.removeListener(channel, wrapped);
+    if (entry && wrapped) {
+      for (const listener of wrapped) {
+        ipcRenderer.removeListener(channel, listener);
+      }
       entry.delete(channel);
       if (entry.size === 0) {
         wrappedListeners.delete(func);

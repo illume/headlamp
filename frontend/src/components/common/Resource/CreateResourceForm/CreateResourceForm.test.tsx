@@ -16,6 +16,7 @@
 
 import '../../../../i18n/config';
 import { fireEvent, render, screen } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import type { FormSection } from './CreateResourceForm';
 
@@ -27,7 +28,9 @@ vi.mock('../../../../lib/k8s/namespace', () => ({
 }));
 
 const { ContainerTextField } = await import('./workloadFields');
-const { ServicePortsTextField } = await import('./CreateResourceForm');
+const { ServicePortsTextField, labelRowsToMap, parseLabelsString } = await import(
+  './CreateResourceForm'
+);
 const { default: CreateResourceForm } = await import('./index');
 const { default: CreatePodForm } = await import('../../../pod/CreatePodForm');
 const { default: CreateDeploymentForm } = await import('../../../deployments/CreateDeploymentForm');
@@ -1078,5 +1081,27 @@ describe('Service port names', () => {
       />
     );
     expect(screen.queryByText('Port names must be unique')).toBeNull();
+  });
+});
+
+describe('label map special keys', () => {
+  it('creates own entries without changing the object prototype', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('__proto__', 'constructor', 'toString'),
+        fc.string({ unit: fc.constantFrom('a', 'b', '1', '='), maxLength: 20 }),
+        (key, value) => {
+          for (const labels of [
+            labelRowsToMap([{ id: key, key, value }]),
+            parseLabelsString(`${key}=${value}`),
+          ]) {
+            expect(Object.prototype.hasOwnProperty.call(labels, key)).toBe(true);
+            expect(labels[key]).toBe(value);
+            expect(Object.getPrototypeOf(labels)).toBe(Object.prototype);
+          }
+        }
+      ),
+      { seed: 20261230, numRuns: 30 }
+    );
   });
 });

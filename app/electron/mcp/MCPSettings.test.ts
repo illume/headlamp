@@ -164,6 +164,7 @@ describe('MultiServerMCPClient', () => {
     // are in the same module (vi.spyOn does not intercept internal local references),
     // so only assert the returned result.
     expect(result).toEqual({});
+    expect(Object.getPrototypeOf(result)).toBeNull();
   });
 
   it('returns empty when mcp is disabled or has no servers', () => {
@@ -172,6 +173,20 @@ describe('MultiServerMCPClient', () => {
 
     vi.spyOn(MCP, 'loadMCPSettings').mockReturnValue({ enabled: true, servers: [] });
     expect(MCP.makeMcpServersFromSettings('/cfg', ['c'])).toEqual({});
+  });
+
+  it('keeps prototype-like server names as ordinary entries', () => {
+    (loadSettings as Mock).mockReturnValue({
+      mcp: {
+        enabled: true,
+        servers: [{ name: '__proto__', command: 'cmd', args: [], enabled: true }],
+      },
+    });
+
+    const result = MCP.makeMcpServersFromSettings('/cfg', []);
+
+    expect(Object.hasOwn(result, '__proto__')).toBe(true);
+    expect(result.__proto__).toMatchObject({ command: 'cmd' });
   });
 
   it('filters out disabled or invalid servers and builds server entries', () => {

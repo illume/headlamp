@@ -74,16 +74,19 @@ export const verboseModDebug: string[] = [];
  * ```
  */
 export function isDebugVerbose(modName: string): boolean {
-  if (verboseModDebug.filter(mod => modName.indexOf(mod) !== -1).length > 0) {
+  if (verboseModDebug.some(mod => modName === mod || modName.startsWith(`${mod}@`))) {
     return true;
   }
 
-  return (
-    import.meta.env.REACT_APP_DEBUG_VERBOSE === 'all' ||
-    !!(
-      import.meta.env.REACT_APP_DEBUG_VERBOSE &&
-      import.meta.env.REACT_APP_DEBUG_VERBOSE?.indexOf(modName) !== -1
-    )
+  const configured = import.meta.env.REACT_APP_DEBUG_VERBOSE;
+  if (configured === 'all') {
+    return true;
+  }
+  return Boolean(
+    configured &&
+      configured
+        .split(/\s+/)
+        .some((mod: string) => mod && (modName === mod || modName.startsWith(`${mod}@`)))
   );
 }
 

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { ALL_SEVERITIES, detectSeverity, filterLogsBySeverity } from './logSeverityFilter';
 
 describe('logSeverityFilter', () => {
@@ -97,6 +98,22 @@ describe('logSeverityFilter', () => {
     it('returns only structureless logs if no severities are selected', () => {
       const result = filterLogsBySeverity(logs, []);
       expect(result).toEqual(['Plain text log without severity']);
+    });
+
+    it('does not treat four duplicate selections as all severity levels', () => {
+      fc.assert(
+        fc.property(fc.constantFrom('error', 'warn', 'info', 'debug'), severity => {
+          const selections = Array(4).fill(severity);
+          const expected = filterLogsBySeverity(
+            ['[ERROR]', '[WARN]', '[INFO]', '[DEBUG]'],
+            [severity]
+          );
+          expect(
+            filterLogsBySeverity(['[ERROR]', '[WARN]', '[INFO]', '[DEBUG]'], selections)
+          ).toEqual(expected);
+        }),
+        { seed: 20261230, numRuns: 20 }
+      );
     });
   });
 

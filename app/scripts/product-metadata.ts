@@ -80,9 +80,12 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
   if (
     metadata.productName !== undefined &&
     (metadata.productName.trim() === '' ||
+      metadata.productName.trim() !== metadata.productName ||
       metadata.productName === '.' ||
       metadata.productName === '..' ||
-      /[/\\\u0000-\u001f\u007f]/.test(metadata.productName))
+      /[<>:"/\\|?*\u0000-\u001f\u007f]/.test(metadata.productName) ||
+      metadata.productName.endsWith('.') ||
+      /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(metadata.productName))
   ) {
     throw new Error('Build manifest product.productName must be a safe directory name');
   }
@@ -111,10 +114,7 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
     if (
       !Array.isArray(schemes) ||
       schemes.length === 0 ||
-      schemes.some(
-        scheme =>
-          typeof scheme !== 'string' || !protocolSchemePattern.test(scheme)
-      )
+      schemes.some(scheme => typeof scheme !== 'string' || !protocolSchemePattern.test(scheme))
     ) {
       throw new Error(
         'Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes'

@@ -138,13 +138,26 @@ export function getSchedulingPolicyKind(
 export function getDisruptionMode(
   mode: PodGroupSpec['disruptionMode']
 ): 'Pod' | 'PodGroup' | undefined {
-  if (typeof mode === 'string') {
+  if (mode === 'Pod' || mode === 'PodGroup') {
     return mode;
   }
-  if (mode?.single) {
+  if (!mode || typeof mode !== 'object' || Array.isArray(mode)) {
+    return undefined;
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(mode, 'single') &&
+    mode.single &&
+    typeof mode.single === 'object' &&
+    !Array.isArray(mode.single)
+  ) {
     return 'Pod';
   }
-  if (mode?.all) {
+  if (
+    Object.prototype.hasOwnProperty.call(mode, 'all') &&
+    mode.all &&
+    typeof mode.all === 'object' &&
+    !Array.isArray(mode.all)
+  ) {
     return 'PodGroup';
   }
   return undefined;

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { handleLogoutPathUpdate } from './TopBar.utils';
 
@@ -86,5 +87,28 @@ describe('handleLogoutPathUpdate', () => {
       historyPush
     );
     expect(historyPush).toHaveBeenCalledWith('/c/cluster1/namespaces/default/pods/my-pod');
+  });
+
+  it('round-trips encoded cluster names while removing one cluster', () => {
+    const nameUnit = fc.constantFrom('a', 'b', ' ', '+', '%', '-', '_');
+    fc.assert(
+      fc.property(
+        fc.string({ unit: nameUnit, minLength: 1, maxLength: 12 }),
+        fc.string({ unit: nameUnit, minLength: 1, maxLength: 12 }),
+        (logout, remaining) => {
+          const path = `/c/${encodeURIComponent(logout)}+${encodeURIComponent(remaining)}/pods`;
+          handleLogoutPathUpdate(logout, path, historyPush);
+          expect(historyPush).toHaveBeenCalledWith(`/c/${encodeURIComponent(remaining)}/pods`);
+          historyPush.mockClear();
+        }
+      ),
+      { seed: 20261230, numRuns: 50 }
+    );
+  });
+
+  it('preserves a malformed encoded path when no cluster matches', () => {
+    const path = '/c/bad%name+other/pods';
+    handleLogoutPathUpdate('missing', path, historyPush);
+    expect(historyPush).toHaveBeenCalledWith(path);
   });
 });

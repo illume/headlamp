@@ -34,8 +34,9 @@ describe('addBackstageAuthHeaders', () => {
         ),
         entries => {
           const result = new Headers(addBackstageAuthHeaders(entries));
-          for (const [name, value] of entries) {
-            expect(result.get(name)).toContain(value);
+          const original = new Headers(entries);
+          for (const [name] of entries) {
+            expect(result.get(name)).toBe(original.get(name));
           }
           expect(result.get('X-BACKSTAGE-TOKEN')).toBe('token');
         }

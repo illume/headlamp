@@ -40,6 +40,10 @@ export function handleLogoutPathUpdate(
         }
       });
       const remainingClustersInPath = clustersInPath.filter(c => c !== clusterToLogout);
+      if (remainingClustersInPath.length === clustersInPath.length) {
+        historyPush(currentPath);
+        return;
+      }
       if (remainingClustersInPath.length > 0) {
         const newClusterParam = remainingClustersInPath.map(encodeURIComponent).join('+');
         const newPath = currentPath.replace(`/c/${currentClusterParam}`, `/c/${newClusterParam}`);

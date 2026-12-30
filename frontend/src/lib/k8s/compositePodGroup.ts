@@ -81,10 +81,23 @@ export interface KubeCompositePodGroup extends KubeObjectInterface {
 export function getCompositeDisruptionMode(
   mode: PodGroupDisruptionMode | undefined
 ): 'Single' | 'All' | undefined {
-  if (mode?.single) {
+  if (!mode || typeof mode !== 'object' || Array.isArray(mode)) {
+    return undefined;
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(mode, 'single') &&
+    mode.single &&
+    typeof mode.single === 'object' &&
+    !Array.isArray(mode.single)
+  ) {
     return 'Single';
   }
-  if (mode?.all) {
+  if (
+    Object.prototype.hasOwnProperty.call(mode, 'all') &&
+    mode.all &&
+    typeof mode.all === 'object' &&
+    !Array.isArray(mode.all)
+  ) {
     return 'All';
   }
   return undefined;

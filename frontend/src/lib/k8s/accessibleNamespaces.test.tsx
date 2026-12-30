@@ -15,8 +15,8 @@
  */
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import * as fc from 'fast-check';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { PropsWithChildren, useState } from 'react';
 import AllowedNamespacesSelectorGate, {
   AllowedNamespacesSelectorProvider,

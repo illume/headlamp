@@ -56,7 +56,10 @@ describe('actionButtonsSlice', () => {
         fc.property(fc.integer({ min: 2, max: 8 }), count => {
           let state = initialState;
           for (let index = 0; index < count; index++) {
-            state = reducer(state, setDetailsViewHeaderAction(() => index));
+            state = reducer(
+              state,
+              setDetailsViewHeaderAction(() => index)
+            );
           }
           const ids = state.headerActions.map(action => action.id);
           expect(new Set(ids).size).toBe(ids.length);

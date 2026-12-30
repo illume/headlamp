@@ -65,9 +65,7 @@ export function configureMonacoLoader(language?: string) {
     paths: {
       vs: url,
     },
-    ...(monacoLanguage
-      ? { 'vs/nls': { availableLanguages: { '*': monacoLanguage } } }
-      : {}),
+    ...(monacoLanguage ? { 'vs/nls': { availableLanguages: { '*': monacoLanguage } } } : {}),
   });
 }
 

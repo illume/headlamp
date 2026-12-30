@@ -24,23 +24,49 @@ export const ANSI_RESET = '\x1b[0m';
  * @returns The colorized log entry string
  */
 export function colorizePrettifiedLog(logEntry: string): string {
-  try {
-    const jsonToken =
-      /("(?:\\.|[^"\\])*")(\s*:)|(:)(\s*)("(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/g;
-    return logEntry.replace(
-      jsonToken,
-      (match, stringToken: string, keyColon: string, valueColon: string, spacing: string) => {
-        if (keyColon) {
-          return `${ANSI_BLUE}${stringToken}${ANSI_RESET}${keyColon}`;
+  let result = '';
+  let previousToken = '';
+
+  for (let index = 0; index < logEntry.length; index++) {
+    const character = logEntry[index];
+    if (character === '"') {
+      const start = index;
+      index++;
+      while (index < logEntry.length) {
+        if (logEntry[index] === '\\') {
+          index += 2;
+          continue;
         }
-        if (valueColon) {
-          const value = match.slice(valueColon.length + spacing.length);
-          return `${valueColon}${spacing}${ANSI_GREEN}${value}${ANSI_RESET}`;
+        if (logEntry[index] === '"') {
+          break;
         }
-        return match;
+        index++;
       }
-    );
-  } catch {
-    return logEntry;
+      const token = logEntry.slice(start, index + 1);
+      let nextNonWhitespace = index + 1;
+      while (/\s/.test(logEntry[nextNonWhitespace] ?? '')) nextNonWhitespace++;
+      const isKey = logEntry[nextNonWhitespace] === ':';
+      const color = isKey ? ANSI_BLUE : previousToken === ':' ? ANSI_GREEN : '';
+      result += color ? `${color}${token}${ANSI_RESET}` : token;
+      previousToken = 'string';
+      continue;
+    }
+
+    if (previousToken === ':' && !/\s/.test(character)) {
+      const primitive = logEntry
+        .slice(index)
+        .match(/^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/)?.[0];
+      if (primitive) {
+        result += `${ANSI_GREEN}${primitive}${ANSI_RESET}`;
+        index += primitive.length - 1;
+        previousToken = 'primitive';
+        continue;
+      }
+    }
+
+    result += character;
+    if (/\S/.test(character)) previousToken = character;
   }
+
+  return result;
 }

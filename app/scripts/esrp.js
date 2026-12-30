@@ -62,8 +62,8 @@ const AUTH_JSON = {
 };
 
 function getFileList(rootDir) {
-  let files = {};
-  let dirs = ['.'];
+  const files = {};
+  const dirs = ['.'];
   while (dirs.length > 0) {
     const dirName = dirs.shift();
     const curDir = path.join(rootDir, dirName);

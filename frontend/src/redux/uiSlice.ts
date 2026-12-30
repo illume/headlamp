@@ -68,7 +68,7 @@ export const uiSlice = createSlice({
     setFunctionsToOverride(state, action: PayloadAction<FunctionsToOverride>) {
       const functionToOverride = action.payload;
       for (const key in functionToOverride) {
-        if (functionToOverride.hasOwnProperty(key)) {
+        if (Object.prototype.hasOwnProperty.call(functionToOverride, key)) {
           (state.functionsToOverride as Record<string, any>)[key] =
             functionToOverride[key as keyof FunctionsToOverride];
         }

@@ -26,6 +26,9 @@ const recentClustersStorageKey = 'recent_clusters';
 export function setRecentCluster(cluster: string | Cluster) {
   const recentClusters = getRecentClusters();
   const clusterName = typeof cluster === 'string' ? cluster : cluster.name;
+  if (!clusterName) {
+    return;
+  }
   const currentClusters = recentClusters.filter(name => name !== clusterName);
   const newClusters = [clusterName, ...currentClusters].slice(0, 3);
   try {
@@ -70,5 +73,5 @@ export function getRecentClusters(): string[] {
     return [];
   }
 
-  return recentClusters as string[];
+  return [...new Set(recentClusters.filter(Boolean))].slice(0, 3);
 }

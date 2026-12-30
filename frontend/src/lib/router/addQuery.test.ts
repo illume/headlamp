@@ -22,7 +22,9 @@ describe('addQuery', () => {
     fc.assert(
       fc.property(
         fc.dictionary(
-          fc.string({ minLength: 1, maxLength: 8 }).filter(key => !['__proto__', 'tableName'].includes(key)),
+          fc
+            .string({ minLength: 1, maxLength: 8 })
+            .filter(key => !['__proto__', 'tableName'].includes(key)),
           fc.string({ maxLength: 12 }),
           { minKeys: 0, maxKeys: 6 }
         ),

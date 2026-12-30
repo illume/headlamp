@@ -58,7 +58,16 @@ import {
 
 const require = createRequire(import.meta.url);
 const { getConfig } = require('app-builder-lib/out/util/config/config');
+const { sign: signWithEsrp } = require('../scripts/esrp.js');
 const appPath = path.resolve(__dirname, '..');
+
+describe('ESRP signing options', () => {
+  it('reports invalid operations without treating the operations object as an array', () => {
+    expect(() => signWithEsrp('esrp.exe', 'invalid', __filename)).toThrow(
+      /Invalid operation.*apple-sign.*apple-notarize.*windows-sign/
+    );
+  });
+});
 
 describe('build resource validation', () => {
   it.each([null, [], 'manifest'])('rejects an invalid manifest value: %j', manifest => {
@@ -645,14 +654,23 @@ describe('product metadata', () => {
     );
   });
 
-  it.each(['', '.', '..', '../outside', 'name/path', 'name\\path'])(
-    'rejects an unsafe product directory name: %s',
-    productName => {
-      expect(() => applyProductMetadata({}, { product: { productName } })).toThrow(
-        'safe directory name'
-      );
-    }
-  );
+  it.each([
+    '',
+    '.',
+    '..',
+    '../outside',
+    'name/path',
+    'name\\path',
+    'name:',
+    ' name',
+    'name ',
+    'name.',
+    'CON',
+  ])('rejects an unsafe product directory name: %s', productName => {
+    expect(() => applyProductMetadata({}, { product: { productName } })).toThrow(
+      'safe directory name'
+    );
+  });
 
   it('applies product identity while preserving unrelated defaults', () => {
     const defaults = {
@@ -850,7 +868,9 @@ describe('product metadata', () => {
     schemes => {
       expect(() =>
         applyProductMetadata({}, { product: { protocols: { name: 'example', schemes } } })
-      ).toThrow('Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes');
+      ).toThrow(
+        'Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes'
+      );
     }
   );
 

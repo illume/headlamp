@@ -442,9 +442,13 @@ const clusterActionSlice = createSlice({
       if (Object.keys(actionOptions).length === 0) {
         delete state[id];
       } else {
-        const { snackbarProps, ...otherActionOptions } = actionOptions;
-        state[id] = { ...state[id], ...otherActionOptions, id };
-        state[id].snackbarProps = snackbarProps as any; // any because snackbarProps is problematic to ts
+        if (Object.prototype.hasOwnProperty.call(actionOptions, 'snackbarProps')) {
+          const { snackbarProps, ...otherActionOptions } = actionOptions;
+          state[id] = { ...state[id], ...otherActionOptions, id };
+          state[id].snackbarProps = snackbarProps as any; // any because snackbarProps is problematic to ts
+        } else {
+          state[id] = { ...state[id], ...actionOptions, id } as any;
+        }
       }
     },
 

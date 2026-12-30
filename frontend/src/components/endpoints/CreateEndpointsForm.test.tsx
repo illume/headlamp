@@ -16,6 +16,7 @@
 
 import '../../i18n/config';
 import { fireEvent, render } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/k8s/namespace', () => ({
@@ -24,8 +25,13 @@ vi.mock('../../lib/k8s/namespace', () => ({
 
 const { default: CreateEndpointsForm } = await import('./CreateEndpointsForm');
 const { EndpointSubsetsField } = await import('./EndpointSubsetsField');
-const { getEndpointIPIssue, isValidEndpointHostname, isValidEndpointIP, isValidQualifiedName } =
-  await import('./endpointsValidation');
+const {
+  areSubsetsValid,
+  getEndpointIPIssue,
+  isValidEndpointHostname,
+  isValidEndpointIP,
+  isValidQualifiedName,
+} = await import('./endpointsValidation');
 
 describe('isValidQualifiedName', () => {
   it.each([
@@ -38,6 +44,31 @@ describe('isValidQualifiedName', () => {
     'a'.repeat(63),
   ])('accepts qualified name %s', name => {
     expect(isValidQualifiedName(name)).toBe(true);
+  });
+
+  describe('endpoint port names', () => {
+    it('rejects duplicate names regardless of port numbers', () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 1, max: 65535 }),
+          fc.integer({ min: 1, max: 65535 }),
+          (a, b) => {
+            expect(
+              areSubsetsValid([
+                {
+                  addresses: [{ ip: '10.0.0.1' }],
+                  ports: [
+                    { name: 'http', port: a },
+                    { name: 'http', port: b },
+                  ],
+                },
+              ])
+            ).toBe(false);
+          }
+        ),
+        { seed: 20261230, numRuns: 50 }
+      );
+    });
   });
 
   it.each([

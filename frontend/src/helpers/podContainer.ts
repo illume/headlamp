@@ -62,19 +62,30 @@ export function getDefaultContainer(item: Pod): string {
     return '';
   }
 
+  const mainContainerNames = new Set(
+    (item.spec?.containers ?? []).map(container => container.name)
+  );
+  const initContainerNames = new Set(
+    (item.spec?.initContainers ?? []).map(container => container.name)
+  );
+
   const annotatedName = item.metadata?.annotations?.['kubectl.kubernetes.io/default-container'];
   if (annotatedName && getAllContainers(item).some(c => c.name === annotatedName)) {
     return annotatedName;
   }
 
   // Prefer a running main container
-  const runningMain = item.status?.containerStatuses?.find(s => s.state?.running);
+  const runningMain = item.status?.containerStatuses?.find(
+    status => status.state?.running && mainContainerNames.has(status.name)
+  );
   if (runningMain) {
     return runningMain.name;
   }
 
   // Otherwise use running init container
-  const runningInit = item.status?.initContainerStatuses?.find(s => s.state?.running);
+  const runningInit = item.status?.initContainerStatuses?.find(
+    status => status.state?.running && initContainerNames.has(status.name)
+  );
   if (runningInit) {
     return runningInit.name;
   }

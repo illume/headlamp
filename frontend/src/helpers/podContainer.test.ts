@@ -60,9 +60,9 @@ describe('getDefaultContainer', () => {
   it('only selects running statuses that belong to a declared container', () => {
     fc.assert(
       fc.property(
-        fc.array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 8 }).map(names => [
-          ...new Set(names),
-        ]),
+        fc
+          .array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 8 })
+          .map(names => [...new Set(names)]),
         names => {
           const pod = {
             metadata: { name: 'pod' },

@@ -15,6 +15,7 @@
  */
 
 import { act, renderHook } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { useRecent } from './useRecent';
 
 describe('useRecent', () => {
@@ -61,6 +62,40 @@ describe('useRecent', () => {
     expect(result.current[0]).not.toHaveProperty('oldest');
     expect(result.current[0]).toHaveProperty('newest', 2);
     expect(result.current[0]).toHaveProperty('new-item');
+  });
+
+  it('stores prototype-sensitive IDs as own entries', () => {
+    const { result } = renderHook(() => useRecent('recent-special', 10));
+    fc.assert(
+      fc.property(fc.constantFrom('__proto__', 'constructor', 'toString'), id => {
+        act(() => result.current[1](id));
+        expect(Object.prototype.hasOwnProperty.call(result.current[0], id)).toBe(true);
+        expect(typeof result.current[0][id]).toBe('number');
+      }),
+      { seed: 20261230, numRuns: 10 }
+    );
+  });
+
+  it('uses the latest maxItems value after rerender', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 2 }), maxItems => {
+        const key = `recent-limit-${maxItems}`;
+        localStorage.setItem(key, JSON.stringify({ oldest: 1, newest: 2 }));
+        const { result, rerender, unmount } = renderHook(({ max }) => useRecent(key, max), {
+          initialProps: { max: 3 },
+        });
+        rerender({ max: maxItems });
+        act(() => {
+          result.current[1]('new');
+        });
+        expect(Object.keys(result.current[0]).length).toBeLessThanOrEqual(maxItems);
+        expect(
+          Object.keys(JSON.parse(localStorage.getItem(key) ?? '{}')).length
+        ).toBeLessThanOrEqual(maxItems);
+        unmount();
+      }),
+      { seed: 20261230, numRuns: 10 }
+    );
   });
 
   describe('when maxItems is zero', () => {

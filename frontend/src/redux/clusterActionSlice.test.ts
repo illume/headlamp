@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import * as fc from 'fast-check';
 import { configureStore, Middleware } from '@reduxjs/toolkit';
+import * as fc from 'fast-check';
 import clusterActionSliceReducer, {
   CallbackAction,
   cancelClusterAction,

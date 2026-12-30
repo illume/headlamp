@@ -102,6 +102,22 @@ describe('copy-assets', () => {
         );
       }
     );
+
+    it.runIf(process.platform !== 'win32')('rejects a symlinked destination directory', () => {
+      const root = createTempDir('headlamp-copy-icons-destination-symlink-');
+      const sourceDir = path.join(root, 'frontend-build');
+      const outside = path.join(root, 'outside');
+      const destinationDir = path.join(root, 'icons');
+      fs.mkdirSync(sourceDir);
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(sourceDir, 'icon.png'), 'icon');
+      fs.symlinkSync(outside, destinationDir);
+
+      expect(() => copyIcons({ sourceDir, destinationDir })).toThrow(
+        /destination path must be a real directory/
+      );
+      expect(fs.existsSync(path.join(outside, 'icon.png'))).toBe(false);
+    });
   });
 
   describe('copyPlugins', () => {
