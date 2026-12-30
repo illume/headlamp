@@ -484,6 +484,11 @@ func buildPortForwardURL(host, namespace, podName, targetPort string) (*url.URL,
 	escapedPrefix := ""
 	if hostURL.RawPath != "" {
 		escapedPrefix = strings.TrimSuffix(hostURL.EscapedPath(), "/")
+		unescapedPrefix, err := url.PathUnescape(escapedPrefix)
+		if err != nil {
+			return nil, fmt.Errorf("invalid REST config host path: %w", err)
+		}
+		prefix = unescapedPrefix
 	}
 
 	hostURL.Path = fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/portforward", prefix, namespace, podName)
