@@ -1451,6 +1451,26 @@ describe('archive and process cleanup', () => {
     );
   });
 
+  test.each(['\t', '\n', '\r'])(
+    'rejects WHATWG-stripped control characters in archive dot segments: %j',
+    async control => {
+      const bytes = Buffer.from('plugin');
+      const checksum = crypto.createHash('sha256').update(bytes).digest('hex');
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, body: [bytes] });
+
+      await expect(
+        pluginManagement.PluginManager.installFromPluginPkg(
+          {
+            ...metadata,
+            archiveURL: `https://github.com/example/plugin/releases/v1/.${control}./plugin.tar.gz`,
+            archiveChecksum: checksum,
+          },
+          path.join(root, 'unsafe-control')
+        )
+      ).rejects.toThrow('Invalid file name in archive URL');
+    }
+  );
+
   test('saves a safe plain file before rejecting it as an invalid plugin bundle', async () => {
     const bytes = Buffer.from('plain tool');
     const checksum = crypto.createHash('sha256').update(bytes).digest('hex');

@@ -2673,6 +2673,7 @@ async function downloadAndExtractSingleArchive(
   const parsedArchive = new URL(archiveURL);
   const preprocessedArchiveURL = archiveURL
     .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')
+    .replace(/[\t\n\r]/g, '')
     .replaceAll('\\', '/');
   const rawPathMatch = preprocessedArchiveURL.match(
     /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(?<path>\/[^?#]*)?/i
