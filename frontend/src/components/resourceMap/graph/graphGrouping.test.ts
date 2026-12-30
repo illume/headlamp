@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
+import fc from 'fast-check';
 import { KubeMetadata } from '../../../lib/k8s/KubeMetadata';
 import { KubeObject } from '../../../lib/k8s/KubeObject';
-import fc from 'fast-check';
 import {
   collapseGraph,
   findGroupContaining,

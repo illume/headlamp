@@ -251,7 +251,10 @@ function quoteWindowsCommandArg(value: string): string {
 
 /** Resolves Azure CLI without allowing cmd.exe to search the current directory. */
 async function resolveWindowsAzureCli(environment: NodeJS.ProcessEnv): Promise<string> {
-  for (const directory of environment.PATH?.split(';') ?? []) {
+  const searchPath = Object.entries(environment).find(
+    ([name, value]) => name.toUpperCase() === 'PATH' && value !== undefined
+  )?.[1];
+  for (const directory of searchPath?.split(';') ?? []) {
     if (!path.win32.isAbsolute(directory)) {
       continue;
     }

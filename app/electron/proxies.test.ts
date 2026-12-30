@@ -324,6 +324,22 @@ describe('buildProxySpawnSpec', () => {
     expect(spec.args.at(-1)).toMatch(/^""C:\\trusted\\az\.cmd" /);
   });
 
+  it('finds Windows Azure CLI through case variants of the PATH key', async () => {
+    for (const key of ['PATH', 'Path', 'path', 'PaTh']) {
+      statMock.mockClear();
+      const spec = await buildProxySpawnSpec(
+        proxyRequest('cluster-a'),
+        47011,
+        'win32',
+        'C:\\Windows\\cmd.exe',
+        { [key]: 'C:\\Azure\\bin' }
+      );
+
+      expect(statMock).toHaveBeenCalledWith('C:\\Azure\\bin\\az.cmd');
+      expect(spec.args.at(-1)).toMatch(/^""C:\\Azure\\bin\\az\.cmd" /);
+    }
+  });
+
   it('rejects Windows executable paths that cmd.exe would expand', async () => {
     await expect(
       buildProxySpawnSpec(proxyRequest('cluster-a'), 47011, 'win32', 'C:\\Windows\\cmd.exe', {

@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
+import fc from 'fast-check';
 import App from '../../../App';
 import Pod from '../../../lib/k8s/pod';
-import fc from 'fast-check';
 import { detectGraphChanges, shouldUseIncrementalUpdate } from './graphIncrementalUpdate';
 import { GraphEdge, GraphNode } from './graphModel';
 

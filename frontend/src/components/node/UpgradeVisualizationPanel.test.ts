@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
+import { describe, expect, it, vi } from 'vitest';
 
 // Mock the K8s modules to avoid circular import issues in the test environment
 vi.mock('../../lib/k8s/event', () => ({ default: {} }));

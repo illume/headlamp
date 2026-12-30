@@ -558,7 +558,7 @@ const groupByProperty = (
   const ungroupedNodes: GraphNode[] = [];
   for (const node of nodes) {
     const property = accessor(node);
-    if (property == null) {
+    if (property === null || property === undefined) {
       ungroupedNodes.push(node);
       continue;
     }
@@ -570,16 +570,19 @@ const groupByProperty = (
     }
   }
 
-  const groups = Array.from(groupedNodes, ([property, components]): GraphNode => ({
-    id: getGroupId(label, property),
-    nodes: components,
-    edges: [],
-    subtitle: label,
-    label: property,
-  }));
+  const groups = Array.from(
+    groupedNodes,
+    ([property, components]): GraphNode => ({
+      id: getGroupId(label, property),
+      nodes: components,
+      edges: [],
+      subtitle: label,
+      label: property,
+    })
+  );
   const result = groups.flatMap(group => {
     const hasOneMember = group.nodes?.length === 1;
-    return hasOneMember && !allowSingleMemberGroup ? group.nodes : [group];
+    return hasOneMember && !allowSingleMemberGroup ? group.nodes ?? [] : [group];
   });
 
   return [...result, ...ungroupedNodes];

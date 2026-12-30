@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package kubeconfig
+package kubeconfig //nolint:testpackage // Fuzz target exercises the value-copy semantics directly.
 
 import (
 	"encoding/json"

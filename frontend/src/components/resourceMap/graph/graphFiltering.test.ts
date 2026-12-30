@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
+import fc from 'fast-check';
 import App from '../../../App';
 import CertificateSigningRequest from '../../../lib/k8s/certificateSigningRequest';
 import { KubeMetadata } from '../../../lib/k8s/KubeMetadata';
 import Pod from '../../../lib/k8s/pod';
-import fc from 'fast-check';
 import { filterGraph, filterGraphIncremental, GraphFilter } from './graphFiltering';
 import { GraphEdge, GraphNode } from './graphModel';
 

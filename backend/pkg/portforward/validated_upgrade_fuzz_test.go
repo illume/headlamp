@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package portforward
+package portforward //nolint:testpackage // Fuzz target exercises the unexported round tripper.
 
 import (
 	"context"
@@ -48,7 +48,10 @@ func FuzzValidatedWebSocketRoundTripPreservesRequest(f *testing.F) {
 			},
 		}
 
-		_, _ = roundTripper.RoundTrip(request.WithContext(context.Background()))
+		response, _ := roundTripper.RoundTrip(request.WithContext(context.Background()))
+		if response != nil && response.Body != nil {
+			_ = response.Body.Close()
+		}
 
 		if request.URL.String() != originalURL {
 			t.Fatalf("RoundTrip changed request URL from %q to %q", originalURL, request.URL)
