@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -179,6 +180,18 @@ func TestResponseWriterWriteCommitsOKStatus(t *testing.T) {
 	require.Equal(t, http.StatusOK, writer.statusCode)
 }
 
+func TestResponseWriterForwardsInformationalBeforeFinalStatus(t *testing.T) {
+	recorder := &fuzzHeaderRecorder{header: make(http.Header)}
+	writer := newResponseWriter(recorder)
+
+	writer.WriteHeader(http.StatusEarlyHints)
+	writer.WriteHeader(http.StatusCreated)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, []int{http.StatusEarlyHints, http.StatusCreated}, recorder.codes)
+	require.Equal(t, http.StatusCreated, writer.statusCode)
+}
+
 func TestRequestHandlerRecordingMethods(t *testing.T) {
 	preserveOtelGlobals(t)
 
@@ -255,24 +268,34 @@ func FuzzResponseWriterCommitsFirstStatus(f *testing.F) {
 		wrapper := newResponseWriter(recorder)
 
 		for _, operation := range operations {
-			if operation%2 == 0 {
+			switch operation % 3 {
+			case 0:
+				wrapper.WriteHeader(http.StatusEarlyHints)
+			case 1:
 				wrapper.WriteHeader(http.StatusCreated)
-			} else {
+			default:
 				wrapper.WriteHeader(http.StatusAccepted)
 			}
 		}
 
-		if len(recorder.codes) != 1 {
-			t.Fatalf("forwarded %d header writes for %d operations, want 1: %v",
-				len(recorder.codes), len(operations), recorder.codes)
+		firstFinalIndex := slices.IndexFunc(operations, func(operation byte) bool {
+			return operation%3 != 0
+		})
+		if firstFinalIndex < 0 {
+			if wrapper.statusCode != http.StatusOK || len(recorder.codes) != len(operations) {
+				t.Fatalf("informational-only response recorded incorrectly: status %d, codes %v",
+					wrapper.statusCode, recorder.codes)
+			}
+			return
 		}
 
 		want := http.StatusCreated
-		if operations[0]%2 != 0 {
+		if operations[firstFinalIndex]%3 != 1 {
 			want = http.StatusAccepted
 		}
-		if recorder.codes[0] != want || wrapper.statusCode != want {
-			t.Fatalf("first status was %d/%d, want %d", recorder.codes[0], wrapper.statusCode, want)
+		if recorder.codes[len(recorder.codes)-1] != want || wrapper.statusCode != want {
+			t.Fatalf("first final status was %d/%d, want %d",
+				recorder.codes[len(recorder.codes)-1], wrapper.statusCode, want)
 		}
 	})
 }
