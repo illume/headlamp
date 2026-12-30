@@ -50,6 +50,7 @@ var (
 type cacheValue[T any] struct {
 	value     T
 	expiresAt time.Time
+	revision  *struct{ _ byte }
 }
 type cache[T any] struct {
 	store           map[string]cacheValue[T]
@@ -87,23 +88,53 @@ func (c *cache[T]) UpdateIf(ctx context.Context, key string, value T, matches fu
 		return errors.New("cache update matcher is required")
 	}
 
-	c.lock.Lock()
-	defer c.lock.Unlock()
+	c.lock.RLock()
 
 	if err := ctx.Err(); err != nil {
+		c.lock.RUnlock()
 		return err
 	}
 
 	current, ok := c.store[key]
 	if !ok || (!current.expiresAt.IsZero() && !current.expiresAt.After(time.Now())) {
+		c.lock.RUnlock()
 		return ErrNotFound
 	}
 
-	if !matches(current.value) {
+	revision := current.revision
+	currentValue := current.value
+	c.lock.RUnlock()
+
+	// Matchers are caller-provided. Do not invoke them while holding the cache
+	// lock: they may legitimately inspect the same cache.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if !matches(currentValue) {
 		return errors.New("cache entry changed")
 	}
 
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	current, ok = c.store[key]
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if !ok || (!current.expiresAt.IsZero() && !current.expiresAt.After(time.Now())) {
+		return ErrNotFound
+	}
+
+	if current.revision != revision {
+		return errors.New("cache entry changed")
+	}
+
+	// Setters and deletes replace the revision, so this is still a
+	// compare-and-swap even when T itself is not comparable.
 	current.value = value
+	current.revision = &struct{ _ byte }{}
 	c.store[key] = current
 
 	return nil
@@ -130,6 +161,7 @@ func (c *cache[T]) SetWithTTL(ctx context.Context, key string, value T, ttl time
 	c.store[key] = cacheValue[T]{
 		value:     value,
 		expiresAt: expiresAt,
+		revision:  &struct{ _ byte }{},
 	}
 
 	return nil

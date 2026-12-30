@@ -18,6 +18,35 @@ const fs = require('fs');
 const path = require('path');
 const child_process = require('child_process');
 
+function updatePackageLockContent(content, packageName, tgzFile, pluginVersion) {
+  const localSpecifier = `file:../${tgzFile}`;
+  const packageLock = JSON.parse(content.replaceAll(packageName, '$${name}'));
+  function replaceLocalSpecifiers(value) {
+    if (Array.isArray(value)) {
+      value.forEach(replaceLocalSpecifiers);
+      return;
+    }
+    if (!value || typeof value !== 'object') {
+      return;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (child === localSpecifier) {
+        value[key] = '^$${headlamp-plugin-version}';
+      } else {
+        replaceLocalSpecifiers(child);
+      }
+    }
+  }
+  replaceLocalSpecifiers(packageLock);
+  const headlampPluginLock = packageLock.packages?.['node_modules/@kinvolk/headlamp-plugin'];
+  if (headlampPluginLock) {
+    headlampPluginLock.resolved =
+      `https://registry.npmjs.org/@kinvolk/headlamp-plugin/-/headlamp-plugin-${pluginVersion}.tgz`;
+    delete headlampPluginLock.integrity;
+  }
+  return JSON.stringify(packageLock, null, 2) + '\n';
+}
+
 /**
  * Copies the package-lock.json file to the template folder and modifies its contents.
  */
@@ -88,48 +117,21 @@ function copyPackageLock() {
   console.log('copy_package_lock: Cleaning up temporary package...');
   fs.rmSync(packageName, { recursive: true, force: true });
 
-  // replace in file template/package-lock.json  packageName with $${name}
-  // just do a search / replace in the file
   let packageLockContent = fs.readFileSync('template/package-lock.json', 'utf8');
-  // Use a replacer function so the replacement string is inserted literally as $${name}
-  packageLockContent = packageLockContent.replace(new RegExp(packageName, 'g'), () => '$${name}');
 
-  // Replace the packed dependency with the version placeholder used by generated plugins.
   const mainPackageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const pluginVersion = mainPackageJson.version;
-  const tgzPattern = new RegExp(`"@kinvolk/headlamp-plugin": "file:\\.\\./${tgzFile.replace(/\./g, '\\.')}"`, 'g');
-  packageLockContent = packageLockContent.replace(
-    tgzPattern,
-    () => '"@kinvolk/headlamp-plugin": "^$${headlamp-plugin-version}"'
+  packageLockContent = updatePackageLockContent(
+    packageLockContent,
+    packageName,
+    tgzFile,
+    pluginVersion
   );
-
-  // Also replace the resolved fields for @kinvolk/headlamp-plugin in 
-  // template/package-lock.json to match the version from main package.json
-  //
-  // Example of the change:
-  //    "packages": {
-  //      ...
-  //      "node_modules/@kinvolk/headlamp-plugin": {
-  //        ...
-  // -      "resolved": "file:../kinvolk-headlamp-plugin-0.13.0-alpha.13.tgz",
-  // +      "resolved": "https://registry.npmjs.org/@kinvolk/headlamp-plugin/-/headlamp-plugin-0.13.0-alpha.13.tgz",
-  const resolvedPattern = new RegExp(`"resolved": "file:\\.\\./${tgzFile.replace(/\./g, '\\.')}"`, 'g');
-  const resolvedReplacement = `"resolved": "https://registry.npmjs.org/@kinvolk/headlamp-plugin/-/headlamp-plugin-${pluginVersion}.tgz"`;
-  packageLockContent = packageLockContent.replace(resolvedPattern, resolvedReplacement);
-
-  // Leave out the integrity of @kinvolk/headlamp-plugin. It's the one of the local
-  // "npm pack" above, and the published package never matches it (it even contains
-  // this file), so "npm ci" would fail with EINTEGRITY after "create --noinstall".
-  // "create" sets the integrity from the npm registry when it installs.
-  const packageLock = JSON.parse(packageLockContent);
-  const headlampPluginLock = packageLock.packages?.['node_modules/@kinvolk/headlamp-plugin'];
-  if (headlampPluginLock) {
-    delete headlampPluginLock.integrity;
-  }
-  packageLockContent = JSON.stringify(packageLock, null, 2) + '\n';
 
   fs.writeFileSync('template/package-lock.json', packageLockContent);
   console.log('copy_package_lock: Updated template/package-lock.json');
 }
 
 copyPackageLock();
+
+module.exports = { updatePackageLockContent };

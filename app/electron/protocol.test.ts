@@ -138,6 +138,14 @@ describe('isProtocolUrl', () => {
 
     expect(isProtocolUrl('x://a', 'X')).toBe(true);
   });
+
+  it('rejects authorities whose ignored details change the routable route', () => {
+    const unsafeAuthorities = ['cluster:1', 'cluster:65535', '.cluster', 'cluster.', 'a..b'];
+
+    for (const authority of unsafeAuthorities) {
+      expect(isProtocolUrl(`my-desktop://${authority}/route`, 'my-desktop'), authority).toBe(false);
+    }
+  });
 });
 
 describe('findProtocolUrl', () => {

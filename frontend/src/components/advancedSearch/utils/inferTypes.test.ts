@@ -177,6 +177,39 @@ declare var status: "Available" | "Running";`;
     expect(generateGlobalVarDeclarations(objects)).toBe(expected);
   });
 
+  it('skips reserved binding names that cannot declare global variables', () => {
+    const reserved = [
+      'await',
+      'class',
+      'const',
+      'enum',
+      'implements',
+      'interface',
+      'package',
+      'private',
+      'protected',
+      'public',
+      'static',
+      'yield',
+    ];
+
+    fc.assert(
+      fc.property(fc.constantFrom(...reserved), key => {
+        const declaration = generateGlobalVarDeclarations([{ [key]: 1, valid: 2 }]);
+        const diagnostics = ts.transpileModule(declaration, {
+          reportDiagnostics: true,
+          compilerOptions: { target: ts.ScriptTarget.ESNext },
+        }).diagnostics;
+
+        expect(declaration).toBe('declare var valid: number;');
+        expect(diagnostics?.filter(item => item.category === ts.DiagnosticCategory.Error)).toEqual(
+          []
+        );
+      }),
+      { seed: 20261230, examples: [['class']] }
+    );
+  });
+
   it('should return Record<string, any> for objects with too many keys', () => {
     const manyKeys: Record<string, any> = {};
     for (let i = 0; i < 30; i++) {

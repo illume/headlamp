@@ -113,6 +113,20 @@ describe('loadNotifications', () => {
 });
 
 describe('notifications', () => {
+  it('uses unambiguous notification identities when message and cluster contain commas', () => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), fc.string(), fc.string(), (left, right, a, b) => {
+        const first = new Notification({ date: 1, message: left, cluster: right });
+        const second = new Notification({ date: 1, message: a, cluster: b });
+
+        if (left !== a || right !== b) {
+          expect(first.id).not.toBe(second.id);
+        }
+      }),
+      { seed: 20261230, examples: [['', ',', ',', '']] }
+    );
+  });
+
   it('preserves falsy explicit dates and cluster names', () => {
     fc.assert(
       fc.property(fc.constantFrom(0, '', null), clusterOrDate => {

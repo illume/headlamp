@@ -206,6 +206,14 @@ func ParseClusterAndTokenWithBaseURL(r *http.Request, baseURL string) (string, s
 		cluster = matches[1]
 	}
 
+	authorizationValues := r.Header.Values("Authorization")
+	// Repeated credentials are ambiguous even when their values happen to
+	// match. Reject the whole transport instead of authenticating the first
+	// one according to Header.Get's order.
+	if len(authorizationValues) > 1 {
+		return cluster, ""
+	}
+
 	// Try Authorization header first (for backward compatibility)
 	token := BearerTokenValue(r.Header.Get("Authorization"))
 	if strings.Contains(token, ",") {

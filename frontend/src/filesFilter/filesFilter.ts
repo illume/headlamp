@@ -33,6 +33,12 @@ function regexMatches(pattern: RegExp, value: string): boolean {
   return matches;
 }
 
+function ignoredPath(options: Options, value: string): boolean {
+  return Array.isArray(options.ignore)
+    ? options.ignore.some(ignore => regexMatches(ignore, value))
+    : regexMatches(options.ignore, value);
+}
+
 /**
  * Synchronously matches files based on the provided regex pattern and options.
  *
@@ -47,14 +53,19 @@ export function sync(regexPattern: string, options: Options): string[] {
   const filePattern = new RegExp(regexPattern);
 
   walkSync(baseDir, {
+    deepFilter: entry => {
+      const relativePath = path.relative(baseDir, entry.path).replace(/\\/g, '/');
+      return !ignoredPath(options, relativePath);
+    },
     entryFilter: entry => {
+      if (!entry.dirent.isFile()) {
+        return false;
+      }
       const relativePath = path.relative(baseDir, entry.path);
       // Normalize path to handle windows paths.
       const normalizedPath = relativePath.replace(/\\/g, '/');
       const fileTest = regexMatches(filePattern, normalizedPath);
-      const ignoreTest = Array.isArray(options.ignore)
-        ? options.ignore.some(ignore => regexMatches(ignore, normalizedPath))
-        : regexMatches(options.ignore, normalizedPath);
+      const ignoreTest = ignoredPath(options, normalizedPath);
 
       return fileTest && !ignoreTest;
     },

@@ -139,6 +139,20 @@ describe('getShellEnv', () => {
     );
   });
 
+  it('selects shell arguments from the executable name, not a directory name', async () => {
+    const execute = vi.fn().mockResolvedValue('FROM_BASH=result\0');
+    const shells = ['/opt/zsh/bin/bash', '/home/zsh-config/bin/sh', '/tools/ZSH-helper/fish'];
+
+    for (const shell of shells) {
+      await getShellEnv(dependencies({ getShell: vi.fn().mockResolvedValue(shell), execute }));
+    }
+
+    expect(execute).toHaveBeenCalledTimes(shells.length);
+    for (const call of execute.mock.calls) {
+      expect(call[1]).toEqual(['--login', '-c', 'env -0']);
+    }
+  });
+
   it('passes the shell path as a literal executable instead of shell syntax', async () => {
     const execute = vi.fn().mockResolvedValue('FROM_SHELL=result\0');
     const shell = "/opt/My Shell/bin/zsh'; touch /tmp/injected; '";
@@ -147,7 +161,7 @@ describe('getShellEnv', () => {
 
     expect(execute).toHaveBeenCalledWith(
       shell,
-      ['--login', '--interactive', '-c', 'env -0'],
+      ['--login', '-c', 'env -0'],
       expect.any(Object),
     );
   });

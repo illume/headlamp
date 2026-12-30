@@ -173,7 +173,11 @@ export async function getShellEnv(
 
   // For Unix-like systems, get the shell
   const shell = await dependencies.getShell();
-  const isZsh = shell.includes('zsh');
+  const shellName = path
+    .basename(shell)
+    .toLowerCase()
+    .replace(/\.exe$/, '');
+  const isZsh = shellName === 'zsh';
   // interactive is supported only on zsh
   const shellArgs = isZsh ? ['--login', '--interactive', '-c'] : ['--login', '-c'];
 

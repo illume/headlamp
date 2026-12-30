@@ -35,7 +35,7 @@ import (
 //
 // Returns ("", false) when the path must be rejected.
 func urlToRel(urlPath string) (string, bool) {
-	if strings.ContainsRune(urlPath, '\\') {
+	if strings.ContainsAny(urlPath, "\\\x00") {
 		return "", false
 	}
 

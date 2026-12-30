@@ -97,4 +97,31 @@ describe('filesFilter', () => {
       { seed: 0x5eed, numRuns: 20 }
     );
   });
+
+  it('returns only files and prunes ignored directories', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[a-z]{1,12}$/).filter(name => name !== 'node_modules'),
+        name => {
+          const ignoredDir = path.join(testDir, name);
+          const ignoredFile = path.join(ignoredDir, `${name}.tsx`);
+          fs.mkdirSync(ignoredDir, { recursive: true });
+          fs.writeFileSync(ignoredFile, '');
+          try {
+            const files = sync('.*', {
+              baseDir: testDir,
+              ignore: new RegExp(`^${name}$`, 'g'),
+            });
+
+            expect(files.every(file => fs.statSync(file).isFile())).toBe(true);
+            expect(files).not.toContain(ignoredFile);
+            expect(files).not.toContain(ignoredDir);
+          } finally {
+            fs.rmSync(ignoredDir, { recursive: true, force: true });
+          }
+        }
+      ),
+      { seed: 20261230, numRuns: 20, examples: [['ignored']] }
+    );
+  });
 });

@@ -66,6 +66,40 @@ func TestCacheEvictionPanicRecovery(t *testing.T) {
 	}
 }
 
+func FuzzUpdateIfMatcherCanInspectCache(f *testing.F) {
+	f.Add("key", "value")
+	f.Add("", "")
+
+	f.Fuzz(func(t *testing.T, key, value string) {
+		if len(key) > 256 || len(value) > 1024 {
+			t.Skip()
+		}
+
+		c := New[string]()
+		if err := c.Set(t.Context(), key, value); err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			done <- c.UpdateIf(t.Context(), key, value+"-updated", func(expected string) bool {
+				actual, err := c.Get(t.Context(), key)
+				return err == nil && actual == expected
+			})
+		}()
+
+		select {
+		case err := <-done:
+			_ = c.Close()
+			if err != nil {
+				t.Fatalf("UpdateIf matcher inspecting cache failed: %v", err)
+			}
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("UpdateIf matcher deadlocked while inspecting the cache")
+		}
+	})
+}
+
 func FuzzCacheHonorsCanceledContext(f *testing.F) {
 	f.Add("", "")
 

@@ -197,6 +197,28 @@ describe('secure storage validation', () => {
       }
     }
   );
+
+  it('does not follow or remove a pre-existing temporary-file symlink', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'headlamp-secure-storage-symlink-'));
+    const storagePath = path.join(directory, 'secure-storage.json');
+    const victimPath = path.join(directory, 'victim.txt');
+    const now = 1_700_000_000_000;
+    const temporaryPath = `${storagePath}.tmp-${process.pid}-${now}`;
+    fs.writeFileSync(victimPath, 'unchanged');
+    fs.symlinkSync(victimPath, temporaryPath);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+
+    try {
+      expect(() =>
+        writeSecureStorageFile(storagePath, { 'plugin:token': 'ciphertext' })
+      ).toThrow();
+      expect(fs.readFileSync(victimPath, 'utf8')).toBe('unchanged');
+      expect(fs.lstatSync(temporaryPath).isSymbolicLink()).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('PluginSecureStorage', () => {

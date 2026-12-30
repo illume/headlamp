@@ -36,14 +36,19 @@ const homedir = os.homedir();
 const tmpdir = os.tmpdir();
 const { env } = process;
 
-function assertPathSegment(value: string) {
+function assertPathSegment(value: string, platform: NodeJS.Platform = process.platform) {
   if (
     value === '' ||
     value === '.' ||
     value === '..' ||
     value.includes('/') ||
     value.includes('\\') ||
-    value.includes('\0')
+    value.includes('\0') ||
+    (platform === 'win32' &&
+      (value.endsWith('.') ||
+        value.endsWith(' ') ||
+        /[<>:"|?*\u0001-\u001f\u007f]/.test(value) ||
+        /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value)))
   ) {
     throw new TypeError('Expected a path-safe application name');
   }

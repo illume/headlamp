@@ -15,7 +15,7 @@
  */
 
 import * as fc from 'fast-check';
-import { asQuery, combinePath } from './formatUrl';
+import { asQuery, buildUrl, combinePath } from './formatUrl';
 
 describe('formatUrl', () => {
   it('omits undefined query values', () => {
@@ -34,6 +34,27 @@ describe('formatUrl', () => {
         }
       ),
       { numRuns: 50 }
+    );
+  });
+
+  it('appends generated query parameters to an existing query before the fragment', () => {
+    fc.assert(
+      fc.property(
+        fc.dictionary(
+          fc.stringMatching(/^[a-z][a-z0-9]{0,5}$/),
+          fc.string({ maxLength: 12 }),
+          { minKeys: 1, maxKeys: 4 }
+        ),
+        fc.stringMatching(/^[a-z0-9-]{1,12}$/),
+        (query, fragment) => {
+          const result = new URL(buildUrl(`/api?watch=1#${fragment}`, query), 'https://example.com');
+
+          expect(result.searchParams.get('watch')).toBe('1');
+          expect(Object.fromEntries(result.searchParams)).toMatchObject(query);
+          expect(result.hash).toBe(`#${fragment}`);
+        }
+      ),
+      { seed: 20261230, examples: [[{ limit: '5' }, 'details']] }
     );
   });
 });

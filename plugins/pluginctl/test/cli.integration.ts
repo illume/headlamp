@@ -102,6 +102,15 @@ test('extracts one package or a directory of packages without including unrelate
   );
 });
 
+test('creates nested extraction paths for generated package directory names', () => {
+  for (const name of ['plain', 'with.space', 'with-unicode-雪']) {
+    const root = plugin(name);
+    const output = path.join(directory, 'generated', name, 'plugins');
+    run(['extract', root, output]);
+    assert.equal(fs.readFileSync(path.join(output, name, 'main.js'), 'utf8'), `// ${name} plugin`);
+  }
+});
+
 test('rejects nonexistent packages, empty directories, and invalid package metadata', () => {
   const missing = path.join(directory, 'missing');
   const empty = path.join(directory, 'empty');
@@ -114,8 +123,65 @@ test('rejects nonexistent packages, empty directories, and invalid package metad
   assert.match(run(['package', missing], 1).stderr, /does not exist/);
   assert.match(run(['package', empty], 1).stderr, /Failed to read package.json/);
   fs.writeFileSync(path.join(empty, 'package.json'), '{"name":"empty","version":"1"}');
-  assert.match(run(['package', empty], 1).stderr, /Failed to extract plugin package/);
+  assert.match(run(['package', empty], 1).stderr, /valid semantic version/);
   assert.deepEqual(fs.readdirSync(path.join(directory, 'tmp')), []);
+});
+
+test('rejects archive manifest and extraDist path traversal before writing output', () => {
+  const invalidVersions = [
+    '../outside',
+    'part/../../../outside',
+    '1.2.3\narchive',
+    'not-semver',
+    '',
+  ];
+  for (const [index, version] of invalidVersions.entries()) {
+    const root = plugin(`invalid-${index}`, { version });
+    const output = path.join(directory, `invalid-${index}-archives`);
+    assert.match(run(['package', root, output], 1).stderr, /valid semantic version/);
+    assert.ok(!fs.existsSync(output) || fs.readdirSync(output).length === 0);
+  }
+
+  for (const [index, extraDist] of [
+    { '../outside.txt': './package.json' },
+    { 'inside.txt': '../outside.txt' },
+  ].entries()) {
+    const root = plugin(`traversal-${index}`, { headlamp: { extraDist } });
+    fs.writeFileSync(path.join(path.dirname(root), 'outside.txt'), 'outside');
+    const escaped = path.join(directory, `escaped-${index}.txt`);
+    assert.match(
+      run(['package', root, path.join(directory, `traversal-${index}-archives`)], 1).stderr,
+      /escapes the (dist|package) directory/
+    );
+    assert.ok(!fs.existsSync(escaped));
+  }
+
+  if (process.platform !== 'win32') {
+    const outside = path.join(directory, 'outside-symlink-target');
+    fs.writeFileSync(outside, 'outside');
+    const root = plugin('symlink-traversal', {
+      headlamp: { extraDist: { 'inside.txt': './link-outside' } },
+    });
+    fs.symlinkSync(outside, path.join(root, 'link-outside'));
+    assert.match(
+      run(['package', root, path.join(directory, 'symlink-archives')], 1).stderr,
+      /escapes the package directory/
+    );
+  }
+});
+
+test('packages valid build metadata and reports the archive checksum', () => {
+  const version = '1.2.3+metadata.4';
+  const root = plugin('metadata', { version });
+  const output = path.join(directory, 'metadata-archives');
+  const result = run(['package', root, output]);
+  const archive = path.join(output, `example-metadata-${version}.tar.gz`);
+  assert.ok(fs.existsSync(archive));
+  assert.ok(
+    result.stdout.includes(
+      crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex')
+    )
+  );
 });
 
 test('removes the packaging temp directory when extraction throws', () => {

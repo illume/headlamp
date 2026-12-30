@@ -115,7 +115,7 @@ export class Notification implements NotificationIface {
       }
     }
     // generate the id based on the message and the date attached to a notification
-    this.id = encodeBase64(`${this.date},${this.message},${this.cluster}`);
+    this.id = encodeBase64(JSON.stringify([this.date, this.message, this.cluster]));
   }
 
   prepareMessage(message: string) {

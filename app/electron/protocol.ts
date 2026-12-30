@@ -88,11 +88,12 @@ export function isProtocolUrl(value: string, protocolScheme: string): boolean {
       return false;
     }
     const url = new URL(value);
+    const hostnameLabels = url.hostname.split('.');
     return (
       url.protocol === `${protocolScheme.toLowerCase()}:` &&
-      url.hostname !== '' &&
-      url.hostname !== '.' &&
-      url.hostname !== '..' &&
+      url.host === url.hostname &&
+      hostnameLabels.length > 0 &&
+      hostnameLabels.every(label => label !== '') &&
       !url.hostname.includes('%') &&
       url.username === '' &&
       url.password === ''

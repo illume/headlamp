@@ -30,6 +30,7 @@ func FuzzNormalizeServerURL(f *testing.F) {
 	f.Add("https://example.com/")
 	f.Add("https://example.com/path/")
 	f.Add("http://example.com:9123/api/v1/?q=1#fragment")
+	f.Add("https://example.com/api%2Fv1/")
 	f.Add("")
 	f.Add("/")
 	f.Add("not a url")
@@ -55,6 +56,16 @@ func FuzzNormalizeServerURL(f *testing.F) {
 		if err == nil && parsed.Scheme != "" && parsed.Host != "" {
 			if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
 				t.Errorf("normalizeServerURL(%q) = %q retained query or fragment", host, result)
+			}
+		}
+
+		original, err := url.Parse(host)
+		if err == nil && original.Scheme != "" && original.Host != "" && original.RawPath != "" {
+			wantEscapedPath := strings.TrimRight(original.EscapedPath(), "/")
+			if normalized, parseErr := url.Parse(result); parseErr == nil &&
+				normalized.EscapedPath() != wantEscapedPath {
+				t.Errorf("normalizeServerURL(%q) escaped path = %q, want %q",
+					host, normalized.EscapedPath(), wantEscapedPath)
 			}
 		}
 	})

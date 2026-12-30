@@ -207,6 +207,19 @@ test('listing a fork returns only its run, artifact and Actions URLs and keeps J
   assert.equal(run.artifacts[0].downloadUrl, download);
 });
 
+test('run-count CLI parsing rejects non-decimal integers instead of truncating them', t => {
+  const w = new Workspace(t);
+  for (const value of ['0', '1.5', '1e2', '2junk', 'Infinity', '9007199254740992']) {
+    const result = runCli(
+      w,
+      ['ci', 'app', '--list', '--latest', value, '--repo', fork],
+      { GITHUB_TOKEN: 'test' },
+      false
+    );
+    assert.match(result.stderr, /positive integer/, value);
+  }
+});
+
 test('release check distinguishes a draft, a rehearsal and a publicly signed prerelease', t => {
   const w = new Workspace(t);
   const version = '1.2.3-rc.1';

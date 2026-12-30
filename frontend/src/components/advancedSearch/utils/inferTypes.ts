@@ -118,6 +118,58 @@ function aggregateTypeInfo(value: any, node: TypeInfoNode, parentObjectCount: nu
 }
 
 const validIdentifierRegex = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
+const reservedBindingNames = new Set([
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'instanceof',
+  'interface',
+  'let',
+  'new',
+  'null',
+  'package',
+  'private',
+  'protected',
+  'public',
+  'return',
+  'static',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+]);
+
+function isBindingIdentifier(value: string): boolean {
+  return validIdentifierRegex.test(value) && !reservedBindingNames.has(value);
+}
 
 function formatStringLiteral(value: string): string {
   return JSON.stringify(value)
@@ -274,7 +326,7 @@ export function generateGlobalVarDeclarations(
   const sortedKeys = Array.from(topLevelPropertyNodes.keys()).sort();
 
   for (const key of sortedKeys) {
-    if (validIdentifierRegex.test(key)) {
+    if (isBindingIdentifier(key)) {
       const propertyNode = topLevelPropertyNodes.get(key)!;
       propertyNode.parentObjectCount = propertyNode.presenceCount; // Set for type generation
 

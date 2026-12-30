@@ -64,4 +64,30 @@ describe('Windows environment paths', () => {
       Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform });
     }
   });
+
+  it('rejects every unsafe Windows application-name character deterministically', () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
+    const unsafeNames = [
+      'with:colon',
+      'with|pipe',
+      'with?query',
+      'with*wildcard',
+      'with"quote',
+      'trailing.',
+      'trailing ',
+      'CON',
+      'nul.txt',
+      'LPT1',
+      `control${String.fromCharCode(31)}`,
+    ];
+
+    try {
+      for (const name of unsafeNames) {
+        expect(() => envPaths(name, { suffix: '' }), name).toThrow('path-safe application name');
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform });
+    }
+  });
 });

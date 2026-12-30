@@ -105,6 +105,10 @@ const fs = require('fs-extra');
 const headlampPluginPkg = require('./package.json');
 const frontendPkg = require('../../frontend/package.json');
 
+function keysFromANotInB(a, b) {
+  return Object.keys(a).filter(k => !Object.hasOwn(b, k));
+}
+
 /**
  * Update dependencies from frontend/package.json into headlamp-plugin/packages.json
  *
@@ -160,10 +164,6 @@ function updateDependencies(packageJsonPath, checkOnly) {
   // We want to find if packages are removed from frontend/package.json too.
   function checkRemovedDependencies(checkOnly) {
     // Are any in the output which aren't in the input anymore?
-    function keysFromANotInB(a, b) {
-      return Object.keys(a).filter(k => !(k in b));
-    }
-
     const notIn = keysFromANotInB(headlampPluginPkg.dependencies, allFrontendDependencies).filter(
       k => !dependenciesFrontDoesNotHave.has(k)
     );
@@ -195,10 +195,6 @@ function updateDependencies(packageJsonPath, checkOnly) {
    * The new dependencies which were added from frontend/ to headlamp-plugin/
    */
   function checkAddedDependencies(dependencies, dependenciesOriginal) {
-    function keysFromANotInB(a, b) {
-      return Object.keys(a).filter(k => !(k in b));
-    }
-
     const notIn = keysFromANotInB(dependencies, dependenciesOriginal);
 
     if (notIn.length > 0) {

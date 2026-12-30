@@ -136,3 +136,30 @@ func FuzzBearerTokenValue(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseClusterAndTokenRejectsRepeatedAuthorization(f *testing.F) {
+	f.Add("******", "******")
+	f.Add("token", "")
+
+	f.Fuzz(func(t *testing.T, first, second string) {
+		if len(first) > 1024 || len(second) > 1024 {
+			t.Skip()
+		}
+
+		request, err := http.NewRequest(
+			http.MethodGet, "http://example.test/clusters/test/api/v1/pods", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Add("Authorization", first)
+		request.Header.Add("Authorization", second)
+
+		cluster, token := auth.ParseClusterAndToken(request)
+		if cluster != "test" {
+			t.Fatalf("cluster = %q, want test", cluster)
+		}
+		if token != "" {
+			t.Fatalf("repeated Authorization headers authenticated as %q", token)
+		}
+	})
+}

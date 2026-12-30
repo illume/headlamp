@@ -30,6 +30,7 @@ func FuzzURLToRel(f *testing.F) {
 	f.Add("/C:/Windows/system32")
 	f.Add("//server/share")
 	f.Add("/a/b/../../../outside")
+	f.Add("/bad\x00path")
 	f.Add("")
 	f.Add("/")
 
@@ -49,6 +50,9 @@ func FuzzURLToRel(f *testing.F) {
 		}
 		if strings.ContainsRune(rel, '\\') {
 			t.Fatalf("urlToRel(%q) retained a backslash in %q", urlPath, rel)
+		}
+		if strings.ContainsRune(rel, '\x00') {
+			t.Fatalf("urlToRel(%q) retained a NUL byte in %q", urlPath, rel)
 		}
 	})
 }

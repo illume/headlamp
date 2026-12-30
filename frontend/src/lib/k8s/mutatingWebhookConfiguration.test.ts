@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { getExcludedAdmissionWebhookResources } from './mutatingWebhookConfiguration';
 
 describe('getExcludedAdmissionWebhookResources', () => {
@@ -70,12 +71,12 @@ describe('getExcludedAdmissionWebhookResources', () => {
   });
 
   it.each([
-    ['*/*', ['selfsubjectreviews', 'tokenreviews']],
-    ['tokenreviews/*', ['tokenreviews']],
+    ['*/*', []],
+    ['tokenreviews/*', []],
     ['tokenreviews/', []],
     ['tokenreviews/*/status', []],
     ['*/status', []],
-  ])('matches resource and subresource wildcard %s', (resource, expected) => {
+  ])('does not treat a subresource-only rule %s as a base-resource match', (resource, expected) => {
     expect(
       getExcludedAdmissionWebhookResources([
         {
@@ -90,6 +91,28 @@ describe('getExcludedAdmissionWebhookResources', () => {
         },
       ])
     ).toEqual(expected);
+  });
+
+  it('does not apply generated subresource patterns to base review requests', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('*/*', 'tokenreviews/*', 'tokenreviews/scale'), pattern => {
+        expect(
+          getExcludedAdmissionWebhookResources([
+            {
+              rules: [
+                {
+                  apiGroups: ['authentication.k8s.io'],
+                  apiVersions: ['v1'],
+                  operations: ['CREATE'],
+                  resources: [pattern],
+                },
+              ],
+            },
+          ])
+        ).toEqual([]);
+      }),
+      { seed: 20261230, examples: [['tokenreviews/*']] }
+    );
   });
 
   it('matches LocalSubjectAccessReview rules at namespace scope', () => {

@@ -478,12 +478,20 @@ function environmentName(key: string): string {
 /**
  * Normalizes a koanf-style HEADLAMP_CONFIG environment key.
  * @param envKey - Environment variable name to inspect.
+ * @param platform - Platform whose environment key casing rules apply.
  * @returns A hyphenated lowercase suffix, or undefined without the prefix.
  */
-function normalizedHeadlampConfigEnvKey(envKey: string): string | undefined {
+function normalizedHeadlampConfigEnvKey(
+  envKey: string,
+  platform: NodeJS.Platform = process.platform
+): string | undefined {
   // Match backend/pkg/config/config.go (koanf env.Provider("HEADLAMP_CONFIG_", ...)):
-  // prefix match is case-sensitive uppercase, and only the suffix is lowercased and hyphenated.
-  if (!envKey.startsWith(HEADLAMP_CONFIG_ENV_PREFIX)) {
+  // POSIX environment keys are case-sensitive. Windows environment keys are not.
+  const prefixMatches =
+    platform === 'win32'
+      ? envKey.toUpperCase().startsWith(HEADLAMP_CONFIG_ENV_PREFIX)
+      : envKey.startsWith(HEADLAMP_CONFIG_ENV_PREFIX);
+  if (!prefixMatches) {
     return undefined;
   }
   return envKey.slice(HEADLAMP_CONFIG_ENV_PREFIX.length).toLowerCase().replaceAll('_', '-');
@@ -522,12 +530,14 @@ function hasCommandLineValue(
  * @param policy - Selected managed policy.
  * @param environment - Base backend environment.
  * @param commandLine - Backend command-line arguments already selected by the app.
+ * @param platform - Platform whose environment key casing rules apply.
  * @returns Sanitized environment and source diagnostics for every allowlisted key.
  */
 export function applyManagedBackendPolicy(
   policy: ManagedPolicy,
   environment: NodeJS.ProcessEnv,
-  commandLine: string[]
+  commandLine: string[],
+  platform: NodeJS.Platform = process.platform
 ): { environment: NodeJS.ProcessEnv; diagnostics: PolicyDiagnostic[] } {
   const result = { ...environment };
   // Desktop admin settings discovery is owned by loadManagedPolicy and passed via --settings.
@@ -540,7 +550,7 @@ export function applyManagedBackendPolicy(
       delete result[envKey];
       continue;
     }
-    const normalized = normalizedHeadlampConfigEnvKey(envKey);
+    const normalized = normalizedHeadlampConfigEnvKey(envKey, platform);
     if (normalized !== undefined && result[envKey] !== undefined) {
       existingEnvKeys.add(normalized);
     }
