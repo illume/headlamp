@@ -36,16 +36,16 @@ resolved indexes pass validation. Requires Docker Buildx and registry access.
 
 function extractImages(content) {
   const images = [];
-  const instruction = /^\s*(?:FROM\s+(?:--platform=\S+\s+)?|ARG\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*)([^\s@]+)@(sha256:[a-f0-9]{64})(?=\s|$)/i;
+  const instruction = /^\s*(?:FROM\s+(?:--platform=\S+\s+)?|ARG\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(["']?)([^\s"'@]+)@(sha256:[a-f0-9]{64})\1(?=\s|$)/i;
   let offset = 0;
   for (const [index, line] of content.split("\n").entries()) {
     const match = instruction.exec(line);
     if (match) {
       images.push({
-        image: match[1],
-        digest: match[2],
+        image: match[2],
+        digest: match[3],
         lineNumber: index + 1,
-        start: offset + match.index + match[0].length - match[2].length,
+        start: offset + match.index + match[0].lastIndexOf(match[3]),
       });
     } else if (/^\s*(?:FROM|ARG)\s+/i.test(line) && /@sha256:/i.test(line)) {
       throw new Error(`Malformed pinned image on line ${index + 1}: ${line}`);

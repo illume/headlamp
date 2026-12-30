@@ -157,5 +157,9 @@ export function detectGraphChanges(
  * Incremental updates are faster when less than 20% of the graph changes
  */
 export function shouldUseIncrementalUpdate(changes: GraphChanges): boolean {
-  return changes.changePercentage < 20;
+  return (
+    changes.addedEdges.size === 0 &&
+    changes.deletedEdges.size === 0 &&
+    changes.changePercentage < 20
+  );
 }

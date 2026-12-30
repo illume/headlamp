@@ -83,8 +83,11 @@ export function readProtocolScheme(manifestPath: string): string {
  */
 export function isProtocolUrl(value: string, protocolScheme: string): boolean {
   try {
+    if (!VALID_PROTOCOL_SCHEME.test(protocolScheme)) {
+      return false;
+    }
     const url = new URL(value);
-    return url.protocol === `${protocolScheme}:` && url.hostname !== '';
+    return url.protocol === `${protocolScheme.toLowerCase()}:` && url.hostname !== '';
   } catch {
     return false;
   }

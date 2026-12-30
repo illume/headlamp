@@ -50,10 +50,10 @@ function contents(directory) {
 }
 
 test("extracts FROM and ARG pins, ignoring comments and variable-only stages", () => {
-  const source = `# FROM ignored:1@${oldDigest}\nARG BASE=host:5000/base:1@${oldDigest}\nFROM --platform=linux/arm64 node:22@${oldDigest} as build\nFROM \${BASE}\n`;
+  const source = `# FROM ignored:1@${oldDigest}\nARG BASE=host:5000/base:1@${oldDigest}\nARG QUOTED="node:22@${oldDigest}"\nFROM --platform=linux/arm64 node:22@${oldDigest} as build\nFROM \${BASE}\n`;
   const images = extractImages(source);
   assert.deepEqual(images.map(image => [image.image, image.lineNumber]),
-    [["host:5000/base:1", 2], ["node:22", 3]]);
+    [["host:5000/base:1", 2], ["node:22", 3], ["node:22", 4]]);
   for (const image of images)
     assert.equal(source.slice(image.start, image.start + oldDigest.length), oldDigest);
 });

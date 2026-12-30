@@ -373,7 +373,43 @@ async function copyExtraDistFiles(packagePath = '.') {
 
       // Process all entries in extraDist
       for (const [target, source] of Object.entries(extraDist)) {
-        const targetPath = path.join(distFolder, target);
+        const normalizedTarget = target.replace(/[\\/]/g, path.sep);
+        const targetPath = path.resolve(distFolder, normalizedTarget);
+        const relativeTarget = path.relative(distFolder, targetPath);
+        if (
+          relativeTarget === '' ||
+          relativeTarget === '..' ||
+          relativeTarget.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relativeTarget) ||
+          path.posix.isAbsolute(target) ||
+          path.win32.isAbsolute(target) ||
+          /^[A-Za-z]:/.test(target)
+        ) {
+          throw new Error(`Invalid extraDist target "${target}"`);
+        }
+        let existingAncestor = targetPath;
+        const missingSegments = [];
+        while (!fs.existsSync(existingAncestor)) {
+          missingSegments.unshift(path.basename(existingAncestor));
+          existingAncestor = path.dirname(existingAncestor);
+        }
+        const projectedTarget = path.resolve(fs.realpathSync(existingAncestor), ...missingSegments);
+        const relativeProjectedTarget = path.relative(fs.realpathSync(distFolder), projectedTarget);
+        if (
+          relativeProjectedTarget === '' ||
+          relativeProjectedTarget === '..' ||
+          relativeProjectedTarget.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relativeProjectedTarget)
+        ) {
+          throw new Error(`Invalid extraDist target "${target}"`);
+        }
+        try {
+          if (fs.lstatSync(targetPath).isSymbolicLink()) {
+            throw new Error(`Invalid extraDist target "${target}"`);
+          }
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
         const sourcePath = path.resolve(packagePath, source);
 
         // Skip if source doesn't exist
@@ -406,6 +442,7 @@ async function copyExtraDistFiles(packagePath = '.') {
     console.log('Successfully copied extra dist files');
   } catch (error) {
     console.error('Error copying extra dist files:', error);
+    throw error;
   }
 }
 
@@ -456,7 +493,13 @@ async function createArchive(pluginDir, outputDir) {
   const tempFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'headlamp-plugin-'));
 
   // Make sure any extraDist files are in the dist folder before extraction
-  await copyExtraDistFiles(pluginPath);
+  try {
+    await copyExtraDistFiles(pluginPath);
+  } catch (error) {
+    fs.rmSync(tempFolder, { recursive: true, force: true });
+    console.error(`Error: Failed to copy extra dist files. Not creating archive.`);
+    return 1;
+  }
 
   if (extract(pluginPath, tempFolder, false) !== 0) {
     console.error(

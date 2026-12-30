@@ -73,6 +73,20 @@ test('hash cache requires both content and matching git state and surfaces unava
   assert.equal(utils.getRemoteGitHash('https://example.test/repo'), null);
 });
 
+test('hash lookups return no hash when git succeeds without a matching revision', t => {
+  const { sdk } = fixture(t);
+  const utils = load('scripts/git-hash-utils.js', {
+    mocks: {
+      child_process: {
+        execFileSync: (_cmd, args) => (args[0] === 'ls-remote' ? '' : '\n'),
+      },
+    },
+  });
+
+  assert.equal(utils.getLocalGitHash('plugins/examples', sdk), null);
+  assert.equal(utils.getRemoteGitHash('https://example.test/empty'), null);
+});
+
 test('example bundling excludes generated assets and skips unchanged trees', t => {
   const { dir, sdk } = fixture(t);
   const source = path.join(dir, 'plugins/examples/demo');

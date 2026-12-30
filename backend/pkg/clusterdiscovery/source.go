@@ -217,8 +217,9 @@ func ConnectionCluster(cluster *api.Cluster) (*api.Cluster, error) {
 	if cluster.ProxyURL != "" {
 		proxy, err := url.Parse(cluster.ProxyURL)
 		if err != nil || proxy.Hostname() == "" ||
+			proxy.User != nil ||
 			(proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
-			return nil, errors.New("discovery proxy must be an HTTP, HTTPS or SOCKS5 URL")
+			return nil, errors.New("discovery proxy must be an HTTP, HTTPS or SOCKS5 URL without credentials")
 		}
 	}
 

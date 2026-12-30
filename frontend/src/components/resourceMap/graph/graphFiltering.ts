@@ -251,7 +251,7 @@ export function filterGraph(nodes: GraphNode[], edges: GraphEdge[], filters: Gra
  */
 export function filterGraphIncremental(
   prevFilteredNodes: GraphNode[],
-  _prevFilteredEdges: GraphEdge[], // Unused: edges rebuilt from scratch for correctness
+  prevFilteredEdges: GraphEdge[],
   addedNodeIds: Set<string>,
   modifiedNodeIds: Set<string>,
   deletedNodeIds: Set<string>,
@@ -271,6 +271,21 @@ export function filterGraphIncremental(
   // Build lookups for fast access
   const prevFilteredNodeIds = new Set(prevFilteredNodes.map(n => n.id));
   const currentNodeMap = new Map(currentNodes.map(n => [n.id, n]));
+  const currentEdgesByIdentity = new Set(
+    currentEdges.map(edge =>
+      JSON.stringify([edge.id, edge.source, edge.target, edge.nonGroupingSide])
+    )
+  );
+  if (
+    prevFilteredEdges.some(
+      edge =>
+        !currentEdgesByIdentity.has(
+          JSON.stringify([edge.id, edge.source, edge.target, edge.nonGroupingSide])
+        )
+    )
+  ) {
+    return filterGraph(currentNodes, currentEdges, filters);
+  }
 
   // Check if any previously-filtered modified node no longer matches filters.
   // If so, fall back to full filtering since related nodes from the previous

@@ -121,6 +121,16 @@ describe('isProtocolUrl', () => {
   ])('rejects malformed URLs, other protocols, and hostless URLs: %s', value => {
     expect(isProtocolUrl(value, 'my-desktop')).toBe(false);
   });
+
+  it('matches protocol casing independently of the URL spelling', () => {
+    const casings = ['x', 'X', 'xY', 'Xy', 'XY'];
+
+    for (const scheme of casings) {
+      expect(isProtocolUrl(`${scheme}://a`, 'Xy')).toBe(scheme.toLowerCase() === 'xy');
+    }
+
+    expect(isProtocolUrl('x://a', 'X')).toBe(true);
+  });
 });
 
 describe('findProtocolUrl', () => {

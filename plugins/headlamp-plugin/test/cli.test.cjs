@@ -238,6 +238,26 @@ test('package copies locales and extra assets, computes real archive bytes, and 
   assert.equal((await run(['package', 'example', 'archives'])).status, 1);
 });
 
+test('package rejects extraDist targets that escape the dist directory', async t => {
+  fixture(t);
+  plugin('example', {
+    headlamp: {
+      extraDist: {
+        '../escaped': 'asset',
+      },
+    },
+  });
+  fs.outputFileSync('example/dist/main.js', 'main');
+  fs.writeFileSync('example/asset', 'asset');
+
+  const result = await run(['package', 'example', 'archives']);
+
+  assert.equal(result.status, 1);
+  assert.ok(!fs.existsSync('example/escaped'));
+  assert.deepEqual(fs.readdirSync('archives'), []);
+  assert.ok(result.messages.some(message => message.includes('Invalid extraDist target')));
+});
+
 test('build preserves scoped env values and maintains compressed assets without stale sidecars', async t => {
   fixture(t);
   plugin();

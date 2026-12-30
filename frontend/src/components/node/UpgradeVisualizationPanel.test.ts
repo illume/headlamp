@@ -15,6 +15,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import fc from 'fast-check';
 
 // Mock the K8s modules to avoid circular import issues in the test environment
 vi.mock('../../lib/k8s/event', () => ({ default: {} }));
@@ -319,6 +320,79 @@ describe('buildNodeUpgradeStates', () => {
       expect(state.failedStage).toBe('reimage');
       expect(state.isUpgrading).toBe(true);
       expect(state.currentStage).toBe('reimage');
+    });
+
+    it('clears a cordon failure once a retry starts', () => {
+      const events = [
+        makeEvent({
+          reason: 'Cordon',
+          message: 'Failed to cordon node node-1',
+          type: 'Warning',
+          creationTimestamp: '2025-01-01T00:01:00Z',
+        }),
+        makeEvent({
+          reason: 'Cordon',
+          message: 'Cordoning node node-1',
+          creationTimestamp: '2025-01-01T00:02:00Z',
+        }),
+      ];
+
+      const state = buildNodeUpgradeStates([makeNode('node-1')], events).get('node-1')!;
+      expect(state.currentStage).toBe('cordon');
+      expect(state.failedStage).toBeNull();
+      expect(state.failureMessage).toBeNull();
+    });
+
+    it('clears any failed stage after that stage succeeds', () => {
+      const recoveries = [
+        {
+          failedReason: 'Cordon',
+          failedMessage: 'Failed to cordon node',
+          successReason: 'Cordon',
+          successMessage: 'Cordoning node',
+        },
+        {
+          failedReason: 'Drain',
+          failedMessage: 'Error draining node',
+          successReason: 'Drain',
+          successMessage: 'Draining node',
+        },
+        {
+          failedReason: 'Upgrade',
+          failedMessage: 'Unable to delete node from API server',
+          successReason: 'Upgrade',
+          successMessage: 'Deleting node from API server',
+        },
+        {
+          failedReason: 'Upgrade',
+          failedMessage: 'Failed to reimage node',
+          successReason: 'Upgrade',
+          successMessage: 'Reimaging node',
+        },
+      ] as const;
+
+      fc.assert(
+        fc.property(fc.constantFrom(...recoveries), recovery => {
+          const events = [
+            makeEvent({
+              reason: recovery.failedReason,
+              message: recovery.failedMessage,
+              type: 'Warning',
+              creationTimestamp: '2025-01-01T00:01:00Z',
+            }),
+            makeEvent({
+              reason: recovery.successReason,
+              message: recovery.successMessage,
+              creationTimestamp: '2025-01-01T00:02:00Z',
+            }),
+          ];
+
+          const state = buildNodeUpgradeStates([makeNode('node-1')], events).get('node-1')!;
+          expect(state.failedStage).toBeNull();
+          expect(state.failureMessage).toBeNull();
+        }),
+        { seed: 0x5eed, numRuns: 20 }
+      );
     });
   });
 });

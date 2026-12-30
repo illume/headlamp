@@ -16,6 +16,7 @@
 
 import App from '../../../App';
 import Pod from '../../../lib/k8s/pod';
+import fc from 'fast-check';
 import { detectGraphChanges, shouldUseIncrementalUpdate } from './graphIncrementalUpdate';
 import { GraphEdge, GraphNode } from './graphModel';
 
@@ -284,6 +285,38 @@ describe('graphIncrementalUpdate', () => {
   });
 
   describe('shouldUseIncrementalUpdate', () => {
+    it('does not use an incremental update after one edge is deleted', () => {
+      const changes = {
+        addedNodes: new Set<string>(),
+        modifiedNodes: new Set<string>(),
+        deletedNodes: new Set<string>(),
+        addedEdges: new Set<string>(),
+        deletedEdges: new Set<string>(['edge-1']),
+        changePercentage: 0,
+      };
+
+      expect(shouldUseIncrementalUpdate(changes)).toBe(false);
+    });
+
+    it('requires a full update for every edge topology change', () => {
+      fc.assert(
+        fc.property(fc.constantFrom('addedEdges', 'deletedEdges'), changedSet => {
+          const changes = {
+            addedNodes: new Set<string>(),
+            modifiedNodes: new Set<string>(),
+            deletedNodes: new Set<string>(),
+            addedEdges: new Set<string>(),
+            deletedEdges: new Set<string>(),
+            changePercentage: 0,
+          };
+          changes[changedSet].add('edge-1');
+
+          expect(shouldUseIncrementalUpdate(changes)).toBe(false);
+        }),
+        { seed: 0x5eed, numRuns: 20 }
+      );
+    });
+
     it('should recommend incremental update for small changes', () => {
       const changes = {
         addedNodes: new Set<string>(['node-1']),

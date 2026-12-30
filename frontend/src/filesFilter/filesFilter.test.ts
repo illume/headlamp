@@ -15,6 +15,7 @@
  */
 
 import * as fs from 'fs';
+import fc from 'fast-check';
 import * as path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sync } from './filesFilter';
@@ -64,6 +65,36 @@ describe('filesFilter', () => {
         path.join(testDir, 'file_old.tsx'),
         path.join(testDir, 'file_empty.tsx'),
       ])
+    );
+  });
+
+  it('uses stateful ignore patterns independently for every path', () => {
+    const names = ['global-ignore-0.tsx', 'global-ignore-1.tsx', 'global-ignore-2.tsx'];
+    for (const name of names) fs.writeFileSync(path.join(testDir, name), '');
+    try {
+      const files = sync('^.*\\.tsx$', { baseDir: testDir, ignore: /global-ignore-/g });
+      expect(files.some(file => names.includes(path.basename(file)))).toBe(false);
+    } finally {
+      for (const name of names) fs.rmSync(path.join(testDir, name), { force: true });
+    }
+  });
+
+  it('does not leak paths through a global ignore expression', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 100_000 }), suffix => {
+        const names = [0, 1, 2].map(index => `property-ignore-${suffix}-${index}.tsx`);
+        for (const name of names) fs.writeFileSync(path.join(testDir, name), '');
+        try {
+          const files = sync('^.*\\.tsx$', {
+            baseDir: testDir,
+            ignore: /property-ignore-/g,
+          });
+          expect(files.some(file => names.includes(path.basename(file)))).toBe(false);
+        } finally {
+          for (const name of names) fs.rmSync(path.join(testDir, name), { force: true });
+        }
+      }),
+      { seed: 0x5eed, numRuns: 20 }
     );
   });
 });

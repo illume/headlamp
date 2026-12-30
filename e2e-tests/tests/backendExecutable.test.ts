@@ -49,6 +49,19 @@ describe('configuredBackendExecutable', () => {
     ).toBe(path.resolve(invocationDirectory, '../backend/headlamp-server'));
   });
 
+  test.each(['.', '..'])('resolves the path segment %p from the invocation directory', segment => {
+    const invocationDirectory = path.resolve('test-invocation');
+
+    expect(
+      configuredBackendExecutable(
+        {
+          HEADLAMP_E2E_BACKEND: segment,
+        },
+        invocationDirectory
+      )
+    ).toBe(path.resolve(invocationDirectory, segment));
+  });
+
   test('preserves bare commands for PATH lookup', () => {
     expect(
       configuredBackendExecutable(

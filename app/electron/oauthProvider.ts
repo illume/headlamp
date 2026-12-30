@@ -15,9 +15,10 @@
  */
 
 const VALID_PROVIDER_ID = /^[a-z0-9][a-z0-9._-]*$/i;
-const VALID_HOSTNAME = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i;
+const VALID_HOSTNAME_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const VALID_PATHNAME = /^\/[A-Za-z0-9/._~-]*$/;
 const MAX_PROVIDER_ID_LENGTH = 128;
+const MAX_HOSTNAME_LENGTH = 253;
 
 /** Identifies the protocol route owned by an OAuth provider. */
 export interface OAuthProviderCallback {
@@ -84,6 +85,14 @@ function isValidPathname(pathname: string): boolean {
   );
 }
 
+/** Checks a hostname as a sequence of non-empty DNS labels. */
+function isValidHostname(hostname: string): boolean {
+  return (
+    hostname.length <= MAX_HOSTNAME_LENGTH &&
+    hostname.split('.').every(label => VALID_HOSTNAME_LABEL.test(label))
+  );
+}
+
 /**
  * Validates an OAuth provider registration before storing it.
  *
@@ -101,7 +110,7 @@ function isValidRegistration(registration: unknown): registration is OAuthProvid
     candidate.id.length <= MAX_PROVIDER_ID_LENGTH &&
     VALID_PROVIDER_ID.test(candidate.id) &&
     typeof candidate.callback?.hostname === 'string' &&
-    VALID_HOSTNAME.test(candidate.callback.hostname) &&
+    isValidHostname(candidate.callback.hostname) &&
     typeof candidate.callback?.pathname === 'string' &&
     isValidPathname(candidate.callback.pathname) &&
     typeof candidate.handleCallback === 'function'
@@ -155,7 +164,7 @@ export function dispatchOAuthCallback(
   protocolScheme: string,
   reportError?: OAuthCallbackErrorReporter
 ): boolean {
-  if (url.protocol !== `${protocolScheme}:`) {
+  if (url.protocol !== `${protocolScheme.toLowerCase()}:`) {
     return false;
   }
   const entry = providersByCallback.get(callbackKey(url.hostname, url.pathname));

@@ -16,6 +16,7 @@
 
 import { KubeMetadata } from '../../../lib/k8s/KubeMetadata';
 import { KubeObject } from '../../../lib/k8s/KubeObject';
+import fc from 'fast-check';
 import {
   collapseGraph,
   findGroupContaining,
@@ -173,6 +174,55 @@ describe('groupGraph', () => {
   ];
 
   const edges: GraphEdge[] = [];
+
+  it('groups the valid namespace named undefined', () => {
+    const node: GraphNode = {
+      id: 'pod',
+      kubeObject: {
+        kind: 'Pod',
+        metadata: { name: 'pod', namespace: 'undefined' },
+      } as KubeObject,
+    };
+
+    const graph = groupGraph([node], [], {
+      groupBy: 'namespace',
+      namespaces: [],
+      k8sNodes: [],
+    });
+
+    expect(graph.nodes?.map(group => group.id)).toEqual(['Namespace-undefined']);
+    expect(graph.nodes?.[0].nodes).toEqual([node]);
+  });
+
+  it('preserves every literal namespace group', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('undefined', 'null', 'undefined-prod', 'null-prod', 'ordinary'),
+        namespace => {
+          const node: GraphNode = {
+            id: `pod-${namespace}`,
+            kubeObject: {
+              kind: 'Pod',
+              metadata: { name: namespace, namespace },
+            } as KubeObject,
+          };
+
+          const graph = groupGraph([node], [], {
+            groupBy: 'namespace',
+            namespaces: [],
+            k8sNodes: [],
+          });
+
+          expect(graph.nodes?.[0]).toMatchObject({
+            id: `Namespace-${namespace}`,
+            label: namespace,
+            nodes: [node],
+          });
+        }
+      ),
+      { seed: 0x5eed, numRuns: 25 }
+    );
+  });
 
   it('groups nodes by namespace', () => {
     const groupedGraph = groupGraph(nodes, edges, {

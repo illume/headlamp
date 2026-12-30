@@ -93,6 +93,10 @@ func DecodeClusterFromURL(segment string) (string, error) {
 		return "", errors.New("cluster URL segment is not valid UTF-8")
 	}
 
+	if EncodeClusterForURL(string(cluster)) != segment {
+		return "", errors.New("cluster URL segment is not canonical base64url")
+	}
+
 	return string(cluster), nil
 }
 

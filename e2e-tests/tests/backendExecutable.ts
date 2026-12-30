@@ -35,7 +35,7 @@ export function configuredBackendExecutable(
   if (
     !configured ||
     path.isAbsolute(configured) ||
-    path.basename(configured) === configured
+    (path.basename(configured) === configured && configured !== '.' && configured !== '..')
   ) {
     return configured;
   }

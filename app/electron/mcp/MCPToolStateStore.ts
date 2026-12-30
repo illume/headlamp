@@ -704,7 +704,7 @@ export function validateToolArgs(
             const nonNullTypes = propType.filter(t => t !== 'null');
             const matches = nonNullTypes.some(t => {
               if (t === 'string') return actualType === 'string';
-              if (t === 'number') return actualType === 'number';
+              if (t === 'number') return actualType === 'number' && Number.isFinite(args[propName]);
               if (t === 'integer') return Number.isInteger(args[propName]);
               if (t === 'boolean') return actualType === 'boolean';
               if (t === 'array') return Array.isArray(args[propName]);
@@ -733,7 +733,10 @@ export function validateToolArgs(
               error: `Parameter '${propName}' should be a string, got ${actualType}`,
             };
           }
-          if (propType === 'number' && actualType !== 'number') {
+          if (
+            propType === 'number' &&
+            (actualType !== 'number' || !Number.isFinite(args[propName]))
+          ) {
             return {
               valid: false,
               error: `Parameter '${propName}' should be a number, got ${actualType}`,

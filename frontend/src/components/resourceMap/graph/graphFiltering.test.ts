@@ -18,6 +18,7 @@ import App from '../../../App';
 import CertificateSigningRequest from '../../../lib/k8s/certificateSigningRequest';
 import { KubeMetadata } from '../../../lib/k8s/KubeMetadata';
 import Pod from '../../../lib/k8s/pod';
+import fc from 'fast-check';
 import { filterGraph, filterGraphIncremental, GraphFilter } from './graphFiltering';
 import { GraphEdge, GraphNode } from './graphModel';
 
@@ -83,6 +84,56 @@ describe('filtering through shared resources', () => {
     );
 
     expect(ids(result)).toEqual(['claim-a', 'class', 'pod-a', 'template-a']);
+  });
+
+  it('removes a related node after its last connecting edge is deleted', () => {
+    const graphNodes = [node('match', 'a', 'error'), node('related', 'a')];
+    const graphEdges = [{ id: 'match-related', source: 'match', target: 'related' }];
+    const filters: GraphFilter[] = [{ type: 'hasErrors' }];
+    const previous = filterGraph(graphNodes, graphEdges, filters);
+
+    const result = filterGraphIncremental(
+      previous.nodes,
+      previous.edges,
+      new Set(),
+      new Set(['match']),
+      new Set(),
+      graphNodes,
+      [],
+      filters
+    );
+
+    expect(ids(result)).toEqual(['match']);
+  });
+
+  it('keeps incremental filtering equivalent to full filtering after edge removal', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 8 }), suffix => {
+        const matchId = `match-${suffix}`;
+        const relatedId = `related-${suffix}`;
+        const graphNodes = [node(matchId, 'a', 'error'), node(relatedId, 'a')];
+        const edge = { id: `edge-${suffix}`, source: matchId, target: relatedId };
+        const filters: GraphFilter[] = [{ type: 'hasErrors' }];
+        const previous = filterGraph(graphNodes, [edge], filters);
+        const incremental = filterGraphIncremental(
+          previous.nodes,
+          previous.edges,
+          new Set(),
+          new Set([matchId]),
+          new Set(),
+          graphNodes,
+          [],
+          filters
+        );
+        const complete = filterGraph(graphNodes, [], filters);
+
+        expect(incremental.nodes.map(item => item.id).sort()).toEqual(
+          complete.nodes.map(item => item.id).sort()
+        );
+        expect(incremental.edges).toEqual(complete.edges);
+      }),
+      { seed: 0x5eed, numRuns: 30 }
+    );
   });
 });
 

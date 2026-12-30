@@ -2317,25 +2317,32 @@ export function normalizeChecksum(checksum: string): string {
  * @returns true if the archiveURL looks good.
  */
 export function validateArchiveURL(archiveURL: string): boolean {
-  const githubRegex = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(releases|archive)\/.*$/;
-  const bitbucketRegex = /^https:\/\/bitbucket\.org\/[^/]+\/[^/]+\/(downloads|get)\/.*$/;
-  const gitlabRegex = /^https:\/\/gitlab\.com\/[^/]+\/[^/]+\/(-\/archive|releases)\/.*$/;
-  // For testing purposes, we allow localhost URLs.
-  const localRegex = /^https?:\/\/localhost(:\d+)?\/.*$/;
-
-  // @todo There is a test plugin at https://github.com/yolossn/headlamp-plugins/
-  // need to move that somewhere else, or test differently.
+  let url: URL;
+  try {
+    url = new URL(archiveURL);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password) return false;
 
   const urlGood =
-    githubRegex.test(archiveURL) ||
-    bitbucketRegex.test(archiveURL) ||
-    gitlabRegex.test(archiveURL) ||
-    archiveURL.startsWith('https://github.com/yolossn/headlamp-plugins/');
+    (url.protocol === 'https:' &&
+      url.host === 'github.com' &&
+      (/^\/[^/]+\/[^/]+\/(?:releases|archive)\//.test(url.pathname) ||
+        url.pathname.startsWith('/yolossn/headlamp-plugins/'))) ||
+    (url.protocol === 'https:' &&
+      url.host === 'bitbucket.org' &&
+      /^\/[^/]+\/[^/]+\/(?:downloads|get)\//.test(url.pathname)) ||
+    (url.protocol === 'https:' &&
+      url.host === 'gitlab.com' &&
+      /^\/[^/]+\/[^/]+\/(?:-\/archive|releases)\//.test(url.pathname));
 
-  if (localhostDownloadsEnabledForTesting) {
-    return urlGood || localRegex.test(archiveURL);
-  }
-  return urlGood;
+  const localGood =
+    localhostDownloadsEnabledForTesting &&
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
+    url.hostname === 'localhost' &&
+    url.pathname !== '';
+  return urlGood || localGood;
 }
 
 /**

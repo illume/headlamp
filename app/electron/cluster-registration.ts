@@ -610,7 +610,12 @@ export function validateGeneratedKubeconfig(kubeconfigYaml: string): void {
   }
   let server: URL;
   try {
-    if (cluster.cluster.server !== cluster.cluster.server.trim()) throw new Error();
+    if (
+      cluster.cluster.server !== cluster.cluster.server.trim() ||
+      /[\u0000-\u0020\u007f]/.test(cluster.cluster.server)
+    ) {
+      throw new Error();
+    }
     server = new URL(cluster.cluster.server);
   } catch {
     throw new Error(

@@ -104,6 +104,23 @@ describe('filterUserOwnedPids', () => {
       }
     });
 
+    it('accepts only decimal process identifiers in tasklist output', async () => {
+      const restore = mockPlatform('win32');
+
+      try {
+        userInfoMock.mockReturnValue({ username: 'alice' });
+
+        for (const field of ['1x', 'x1', '+1', '-1', '01']) {
+          mockExecFileResult(
+            `"headlamp-server.exe","${field}","Console","1","1 K","Running","MACHINE\\alice","0:00:01","N/A"`
+          );
+          expect(await filterUserOwnedPids([1])).toEqual([]);
+        }
+      } finally {
+        restore();
+      }
+    });
+
     it('fails closed and returns no PIDs when tasklist fails', async () => {
       const restore = mockPlatform('win32');
 
