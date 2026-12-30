@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -551,6 +552,25 @@ func TestResetClientsetCacheAppliesDefaultCapacity(t *testing.T) {
 
 	require.Equal(t, DefaultMaxClientsets, getMaxClientsetsLimit())
 	require.Equal(t, DefaultMaxClientsets, defaultClientsetCache.MaxClientsetsForTesting())
+}
+
+func TestSetMaxClientsetsDoesNotOverflow(t *testing.T) {
+	cache := NewClientsetCache()
+	key := "connection\x00revision\x00token"
+	shard := cache.shardForPrefix("connection\x00revision")
+	now := time.Now()
+
+	shard.mu.Lock()
+	shard.putClientsetLocked(key, &CachedClientSet{
+		clientset:      &kubernetes.Clientset{},
+		lastUsed:       now,
+		accessSequence: cache.accessSequence.Add(1),
+	})
+	shard.mu.Unlock()
+	cache.cachedCount.Store(1)
+
+	require.NoError(t, cache.SetMaxClientsets(math.MaxInt))
+	require.Equal(t, 1, cache.Len())
 }
 
 //nolint:funlen // Controlled interleaving needs explicit lifecycle steps.

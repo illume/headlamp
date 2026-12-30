@@ -151,6 +151,19 @@ describe('getShellEnv', () => {
     );
   });
 
+  it('preserves newline continuations in fallback env values', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const execute = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('env -0 unsupported'))
+      .mockResolvedValueOnce('FIRST=line one\nline two\n\nline four\nSECOND=two\n');
+
+    await expect(getShellEnv(dependencies({ execute }))).resolves.toMatchObject({
+      FIRST: 'line one\nline two\n\nline four',
+      SECOND: 'two',
+    });
+  });
+
   it('returns the process environment when shell queries fail', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

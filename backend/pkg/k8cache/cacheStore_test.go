@@ -259,6 +259,12 @@ func TestStripBaseURL(t *testing.T) {
 
 // TestGenerateKey checks that distinct resources and response variants cannot collide.
 func TestGenerateKey(t *testing.T) {
+	_, err := k8cache.GenerateKey(nil, "connection")
+	assert.Error(t, err)
+
+	_, err = k8cache.GenerateRequestKey(nil, "connection")
+	assert.Error(t, err)
+
 	pairs := [][2]string{
 		{"/api/v1/namespaces/ns/pods/shared", "/api/v1/namespaces/ns/secrets/shared"},
 		{"/apis/apps/v1/namespaces/ns/deployments/app", "/apis/apps/v1beta1/namespaces/ns/deployments/app"},

@@ -187,12 +187,17 @@ export async function getShellEnv(
     }
 
     const processLines = (separator: string) => {
-      return stdout.split(separator).reduce((acc, line) => {
+      const lines = stdout.split(separator);
+      let currentKey: string | undefined;
+      return lines.reduce((acc, line, index) => {
         const firstEqualIndex = line.indexOf('=');
         if (firstEqualIndex > 0) {
           const key = line.slice(0, firstEqualIndex);
           const value = line.slice(firstEqualIndex + 1);
           acc[key] = value;
+          currentKey = key;
+        } else if (separator === '\n' && currentKey !== undefined && index < lines.length - 1) {
+          acc[currentKey] += `\n${line}`;
         }
         return acc;
       }, {} as NodeJS.ProcessEnv);

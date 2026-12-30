@@ -21,7 +21,10 @@
 import _ from 'lodash';
 
 const RAM_TYPES = ['Bi', 'Ki', 'Mi', 'Gi', 'Ti', 'Pi', 'Ei'];
-const UNITS = ['B', 'K', 'M', 'G', 'T', 'P', 'E'];
+const DECIMAL_UNITS = ['B', 'K', 'M', 'G', 'T', 'P', 'E'];
+const BINARY_UNITS = ['Ki', 'Mi', 'Gi', 'Ti', 'Pi', 'Ei'];
+const QUANTITY_RE =
+  /^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(Ki|Mi|Gi|Ti|Pi|Ei|[munBkKMGTPE]|[eE][+-]?\d+)?$/;
 
 export const TO_GB = 1024 * 1024 * 1024;
 export const TO_ONE_M_CPU = 1000000;
@@ -38,45 +41,30 @@ export function parseRam(value: string) {
 function parseUnitsOfBytes(value: string): number {
   if (!value) return 0;
 
-  // Fractional byte suffixes are milli (m), micro (u), and nano (n).
-  // Support integer and decimal quantities without matching other suffixes.
-  if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)[mun]$/.test(value)) {
-    const divisor = value.endsWith('n') ? 1e9 : value.endsWith('u') ? 1e6 : 1000;
-    return parseFloat(value) / divisor;
+  const match = value.match(QUANTITY_RE);
+  if (!match) {
+    return NaN;
   }
 
-  // Kubernetes spells kilo with a lowercase k in the decimal suffixes
-  // (m | "" | k | M | G | T | P | E), so 1k is 1000 while 1Ki is 1024. The
-  // uppercase K is not a valid suffix, but it has been read as kilo here for a
-  // long time, so it stays accepted.
-  const groups = value.match(/(\d+(?:\.\d+)?)([BkKMGTPEe])?(i)?(\d+)?/) || [];
-  const number = parseFloat(groups[1]) * (value.startsWith('-') ? -1 : 1);
-
-  // number ex. 1000
-  if (groups[2] === undefined) {
-    return number;
+  const number = Number(match[1]);
+  const suffix = match[2] ?? '';
+  if (/^[eE][+-]?\d+$/.test(suffix)) {
+    return number * 10 ** Number(suffix.slice(1));
   }
 
-  // number with exponent ex. 1e3
-  if (groups[4] !== undefined) {
-    return number * 10 ** parseInt(groups[4], 10);
+  if (suffix === 'm' || suffix === 'u' || suffix === 'n') {
+    const divisor = suffix === 'm' ? 1000 : suffix === 'u' ? 1e6 : 1e9;
+    return number / divisor;
   }
 
-  // The binary suffixes are Ki, Mi, Gi and so on, all with an uppercase letter.
-  // There is no lowercase ki, so it is left unparsed rather than read as 1024.
-  if (groups[2] === 'k' && groups[3] !== undefined) {
-    return number;
+  const binaryIndex = BINARY_UNITS.indexOf(suffix);
+  if (binaryIndex !== -1) {
+    return number * 1024 ** (binaryIndex + 1);
   }
 
-  const unitIndex = _.indexOf(UNITS, groups[2] === 'k' ? 'K' : groups[2]);
-
-  // Unit + i ex. 1Ki
-  if (groups[3] !== undefined) {
-    return number * 1024 ** unitIndex;
-  }
-
-  // Unit ex. 1K
-  return number * 1000 ** unitIndex;
+  const decimalUnit = suffix === '' ? 'B' : suffix === 'k' ? 'K' : suffix;
+  const decimalIndex = DECIMAL_UNITS.indexOf(decimalUnit);
+  return number * 1000 ** decimalIndex;
 }
 
 export function unparseRam(value: number) {
@@ -95,13 +83,27 @@ export function unparseRam(value: number) {
 export function parseCpu(value: string) {
   if (!value) return 0;
 
-  // parseFloat (not parseInt) so decimal-core quantities like "0.5" or "1.5"
-  // keep their fractional part. Suffixed forms still parse ("500m" -> 500).
-  const number = parseFloat(value);
-  if (value.endsWith('n')) return number;
-  if (value.endsWith('u')) return number * 1000;
-  if (value.endsWith('m')) return number * 1000 * 1000;
-  return number * 1000 * 1000 * 1000;
+  const match = value.match(QUANTITY_RE);
+  if (!match) {
+    return NaN;
+  }
+
+  const number = Number(match[1]);
+  const suffix = match[2] ?? '';
+  if (suffix === 'n') return number;
+  if (suffix === 'u') return number * 1000;
+  if (suffix === 'm') return number * 1000 * 1000;
+  if (/^[eE][+-]?\d+$/.test(suffix)) {
+    return number * 10 ** Number(suffix.slice(1)) * TO_ONE_CPU;
+  }
+
+  const binaryIndex = BINARY_UNITS.indexOf(suffix);
+  if (binaryIndex !== -1) {
+    return number * 1024 ** (binaryIndex + 1) * TO_ONE_CPU;
+  }
+
+  const decimalUnit = suffix === 'k' ? 'K' : suffix || 'B';
+  return number * 1000 ** DECIMAL_UNITS.indexOf(decimalUnit) * TO_ONE_CPU;
 }
 
 export function unparseCpu(value: string) {

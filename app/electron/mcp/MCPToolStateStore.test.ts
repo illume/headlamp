@@ -217,6 +217,20 @@ describe('parseServerNameToolName', () => {
   });
 });
 
+describe('validateToolArgs', () => {
+  it.each([-1, 0, 1, 42])('accepts integer input %s', value => {
+    expect(validateToolArgs({ properties: { value: { type: 'integer' } } }, { value })).toEqual({
+      valid: true,
+    });
+  });
+
+  it.each([-1.5, 0.5, 1.1, NaN, Infinity, '1'])('rejects non-integer input %s', value => {
+    expect(validateToolArgs({ properties: { value: { type: 'integer' } } }, { value }).valid).toBe(
+      false
+    );
+  });
+});
+
 describe('summarizeMcpToolStateChanges', () => {
   it('returns zero changes for identical empty configs', () => {
     const res = summarizeMcpToolStateChanges({}, {});

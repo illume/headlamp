@@ -79,6 +79,10 @@ func (c *cache[T]) Set(ctx context.Context, key string, value T) error {
 
 // UpdateIf replaces a live entry only if it still matches the caller's expected value.
 func (c *cache[T]) UpdateIf(ctx context.Context, key string, value T, matches func(T) bool) error {
+	if matches == nil {
+		return errors.New("cache update matcher is required")
+	}
+
 	c.lock.Lock()
 	defer c.lock.Unlock()
 

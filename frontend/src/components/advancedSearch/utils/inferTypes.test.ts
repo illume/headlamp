@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
+import * as ts from 'typescript';
 import { generateGlobalVarDeclarations } from './inferTypes';
 
 describe('generateGlobalVarDeclarations', () => {
@@ -109,6 +111,49 @@ declare var status: "Available" | "Running";`;
       'declare var value: "\\"quote\\"" | "backslash\\\\" | "both\\\\\\"" | "plain";';
 
     expect(generateGlobalVarDeclarations(objects)).toBe(expected);
+  });
+
+  it('should escape control characters and newlines in string literals', () => {
+    expect(generateGlobalVarDeclarations([{ value: '\0\b\t\n\f\r' }])).toBe(
+      'declare var value: "\\u0000\\b\\t\\n\\f\\r";'
+    );
+    expect(generateGlobalVarDeclarations([{ root: { 'line\n"\\': true } }])).toBe(
+      'declare var root: {\n  "line\\n\\"\\\\": boolean;\n};'
+    );
+  });
+
+  it('produces syntactically valid TypeScript for escaped values and property names', () => {
+    const specialCharacters = fc.constantFrom(
+      'a',
+      '"',
+      '\\',
+      '\0',
+      '\b',
+      '\t',
+      '\n',
+      '\f',
+      '\r',
+      '\u001f',
+      '\u2028',
+      '\u2029'
+    );
+    fc.assert(
+      fc.property(
+        fc.string({ unit: specialCharacters, minLength: 1, maxLength: 12 }),
+        fc.string({ unit: specialCharacters, maxLength: 18 }),
+        (key, value) => {
+          const declaration = generateGlobalVarDeclarations([{ root: { [key]: value } }]);
+          const diagnostics = ts.transpileModule(declaration, {
+            reportDiagnostics: true,
+            compilerOptions: { target: ts.ScriptTarget.ESNext },
+          }).diagnostics;
+
+          expect(
+            diagnostics?.filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)
+          ).toEqual([]);
+        }
+      )
+    );
   });
 
   it('should handle keys that are not valid identifiers by skipping them', () => {

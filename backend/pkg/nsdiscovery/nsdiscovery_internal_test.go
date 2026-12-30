@@ -246,3 +246,35 @@ func TestCacheKeyDoesNotContainToken(t *testing.T) {
 	assert.NotEqual(t, key, CacheKey("cluster", "other-token"))
 	assert.NotEqual(t, key, CacheKey("other", "secret-token"))
 }
+
+func TestDiscoverCacheReturnsIndependentResults(t *testing.T) {
+	d := New()
+	d.store("key", Result{Status: StatusRestricted, Namespaces: []string{"safe"}})
+
+	first, ok := d.cached("key")
+	require.True(t, ok)
+	first.Namespaces[0] = "mutated"
+
+	second, ok := d.cached("key")
+	require.True(t, ok)
+	assert.Equal(t, []string{"safe"}, second.Namespaces)
+}
+
+func FuzzCacheKeyFieldBoundaries(f *testing.F) {
+	f.Add("cluster", "user", "token")
+	f.Add("", "middle", "")
+	f.Add("日本語", "\x00", "token")
+
+	f.Fuzz(func(t *testing.T, first, middle, last string) {
+		if len(first)+len(middle)+len(last) > 4096 {
+			t.Skip()
+		}
+
+		left := CacheKey(first, middle+"\x00"+last)
+		right := CacheKey(first+"\x00"+middle, last)
+		if left == right {
+			t.Fatalf("cache key collision for (%q,%q) and (%q,%q)",
+				first, middle+"\x00"+last, first+"\x00"+middle, last)
+		}
+	})
+}

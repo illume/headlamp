@@ -64,16 +64,48 @@ test('name injection walks from source files, skips malformed parents, and prese
   fs.writeFileSync('nested/package.json', '{');
   const plugin = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
   const file = path.join(dir, 'nested/src/component.tsx');
-  assert.equal(plugin.transform('useTranslation()', file), 'useTranslation("@example/parent")');
-  assert.equal(plugin.transform('useTranslation("explicit")', file), null);
+  const imported = "import { useTranslation } from '@kinvolk/headlamp-plugin/lib';\n";
+  assert.equal(
+    plugin.transform(imported + 'useTranslation()', file),
+    imported + 'useTranslation("@example/parent")'
+  );
+  assert.equal(plugin.transform(imported + 'useTranslation("explicit")', file), null);
+  assert.equal(plugin.transform('useTranslation()', file), null);
+  assert.equal(
+    plugin.transform(imported + 'const text = "useTranslation()"; // useTranslation()', file),
+    null
+  );
   assert.equal(plugin.transform('const x = 1;', file), null);
   assert.equal(plugin.transform('useTranslation()', file + '.css'), null);
   plugin.buildStart();
-  assert.equal(plugin.transform('useTranslation( )', file), 'useTranslation("@example/parent")');
+  assert.equal(
+    plugin.transform(imported + 'useTranslation( )', file),
+    imported + 'useTranslation("@example/parent" )'
+  );
   fs.unlinkSync('package.json');
   const orphan = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
   assert.equal(
     orphan.transform('useTranslation()', path.join(path.parse(dir).root, 'orphan.ts')),
+    null
+  );
+});
+
+test('name injection supports aliases and bounded source forms', t => {
+  const dir = fixture(t);
+  const file = path.join(dir, 'component.tsx');
+  fs.writeFileSync('package.json', JSON.stringify({ name: 'property-plugin' }));
+  const plugin = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
+
+  const source = `import { useTranslation as translate } from '@kinvolk/headlamp-plugin/i18n';
+export const first = translate();
+export const second = translate();
+export const explicit = translate("other");`;
+  assert.equal(
+    plugin.transform(source, `${file}?direct&v=1`),
+    source.replaceAll('translate()', 'translate("property-plugin")')
+  );
+  assert.equal(
+    plugin.transform("import { useTranslation } from 'other-package'; useTranslation()", file),
     null
   );
 });

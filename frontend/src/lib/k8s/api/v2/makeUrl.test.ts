@@ -75,6 +75,10 @@ describe('makeUrl', () => {
     );
   });
 
+  it('omits undefined query values', () => {
+    expect(makeUrl('/api/v1/pods', { watch: undefined, limit: 5 })).toBe('/api/v1/pods?limit=5');
+  });
+
   it('preserves generated query values while normalizing paths', () => {
     fc.assert(
       fc.property(

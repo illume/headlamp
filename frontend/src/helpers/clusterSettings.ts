@@ -56,6 +56,25 @@ export const DEFAULT_POD_DEBUG_IMAGE = 'docker.io/library/busybox:latest';
 
 const clusterSettingsListeners = new Set<() => void>();
 
+function sanitizeClusterSettings(raw: Record<string, unknown>): ClusterSettings {
+  const settings = { ...raw } as ClusterSettings;
+  if (settings.allowedNamespaces !== undefined) {
+    if (Array.isArray(settings.allowedNamespaces)) {
+      settings.allowedNamespaces = settings.allowedNamespaces.filter(
+        (namespace): namespace is string => typeof namespace === 'string'
+      );
+    } else {
+      delete settings.allowedNamespaces;
+    }
+  }
+  for (const key of ['defaultNamespace', 'allowedNamespacesSelector', 'currentName'] as const) {
+    if (settings[key] !== undefined && typeof settings[key] !== 'string') {
+      delete settings[key];
+    }
+  }
+  return settings;
+}
+
 function notifyClusterSettingsListeners() {
   for (const listener of clusterSettingsListeners) {
     listener();
@@ -114,7 +133,7 @@ export function loadClusterSettings(clusterName: string): ClusterSettings {
       console.warn(`cluster_settings.${clusterName} is not an object, falling back to {}.`);
       return {};
     }
-    return parsed as ClusterSettings;
+    return sanitizeClusterSettings(parsed as Record<string, unknown>);
   } catch (error) {
     console.warn(`Failed to parse cluster_settings.${clusterName}, falling back to {}:`, error);
   }
@@ -173,7 +192,11 @@ export function loadResolvedAllowedNamespaces(
       typeof parsed !== 'object' ||
       typeof (parsed as ResolvedAllowedNamespacesCache).selector !== 'string' ||
       !Array.isArray((parsed as ResolvedAllowedNamespacesCache).namespaces) ||
-      typeof (parsed as ResolvedAllowedNamespacesCache).resolvedAt !== 'number'
+      !(parsed as ResolvedAllowedNamespacesCache).namespaces.every(
+        namespace => typeof namespace === 'string'
+      ) ||
+      typeof (parsed as ResolvedAllowedNamespacesCache).resolvedAt !== 'number' ||
+      !Number.isFinite((parsed as ResolvedAllowedNamespacesCache).resolvedAt)
     ) {
       return null;
     }

@@ -15,6 +15,7 @@
  */
 
 import { renderHook } from '@testing-library/react';
+import * as fc from 'fast-check';
 import React from 'react';
 import { Provider } from 'react-redux';
 import store from '../redux/stores/store';
@@ -401,6 +402,18 @@ describe('normalizeUnit', () => {
     it('handles negative quantities gracefully instead of "NaN undefined"', () => {
       expect(normalizeUnit('memory', '-1')).toBe('-1 Bytes');
       expect(normalizeUnit('memory', '-1Gi')).toBe('-1.07 GB');
+    });
+
+    it('caps oversized memory quantities at the largest displayed unit', () => {
+      fc.assert(
+        fc.property(fc.integer({ min: 25, max: 400 }), fc.boolean(), (exponent, negative) => {
+          const quantity = `${negative ? '-' : ''}1e${exponent}`;
+          const normalized = normalizeUnit('memory', quantity);
+
+          expect(normalized).toMatch(/ YB$/);
+          expect(normalized).not.toContain('undefined');
+        })
+      );
     });
   });
 

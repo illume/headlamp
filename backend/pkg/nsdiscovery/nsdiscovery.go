@@ -26,6 +26,7 @@ package nsdiscovery
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"sort"
@@ -177,8 +178,16 @@ func (d *Discoverer) timeNow() time.Time {
 // CacheKey builds a cache key for a cluster and user token without keeping the
 // token itself in memory.
 func CacheKey(cluster, token string) string {
-	sum := sha256.Sum256([]byte(cluster + "\x00" + token))
-	return hex.EncodeToString(sum[:])
+	hash := sha256.New()
+	var size [8]byte
+
+	for _, part := range []string{cluster, token} {
+		binary.BigEndian.PutUint64(size[:], uint64(len(part)))
+		_, _ = hash.Write(size[:])
+		_, _ = hash.Write([]byte(part))
+	}
+
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // Discover returns the namespaces the user behind userClient can access.
@@ -209,7 +218,7 @@ func (d *Discoverer) Discover(
 		return Result{}, err
 	}
 
-	return value.(Result), nil
+	return cloneResult(value.(Result)), nil
 }
 
 func (d *Discoverer) cached(key string) (Result, bool) {
@@ -221,7 +230,7 @@ func (d *Discoverer) cached(key string) (Result, bool) {
 		return Result{}, false
 	}
 
-	return entry.result, true
+	return cloneResult(entry.result), true
 }
 
 func (d *Discoverer) store(key string, result Result) {
@@ -246,7 +255,17 @@ func (d *Discoverer) store(key string, result Result) {
 		d.cache = make(map[string]cacheEntry)
 	}
 
-	d.cache[key] = cacheEntry{result: result, expiresAt: now.Add(d.ttl())}
+	d.cache[key] = cacheEntry{result: cloneResult(result), expiresAt: now.Add(d.ttl())}
+}
+
+func cloneResult(result Result) Result {
+	if result.Namespaces == nil {
+		return result
+	}
+
+	result.Namespaces = append([]string{}, result.Namespaces...)
+
+	return result
 }
 
 // Invalidate drops all cached results.

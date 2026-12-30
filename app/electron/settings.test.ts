@@ -103,6 +103,15 @@ describe('settings load/save', () => {
     expect(res).toEqual({});
   });
 
+  it.each(['null', '[]', '"settings"', '42', 'true'])(
+    'loadSettings returns {} for non-object JSON %s',
+    content => {
+      fs.writeFileSync(filePath, content, 'utf-8');
+
+      expect(loadSettings(filePath)).toEqual({});
+    }
+  );
+
   it('loadSettings returns {} when reading a directory path (read error)', () => {
     // point to a directory to force read error
     const dirPath = os.tmpdir();

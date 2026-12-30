@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -250,7 +251,7 @@ func GeneratePluginPaths(
 
 	// Add shipped plugins (lowest priority)
 	for _, pluginURL := range pluginListURLStatic {
-		pluginName := filepath.Base(pluginURL)
+		pluginName := pluginNameFromURLPath(pluginURL)
 		pluginList = append(pluginList, PluginMetadata{
 			Path:   pluginURL,
 			Type:   PluginTypeShipped,
@@ -261,7 +262,7 @@ func GeneratePluginPaths(
 
 	// Add user-installed plugins (medium priority)
 	for _, pluginURL := range pluginListURLUser {
-		pluginName := filepath.Base(pluginURL)
+		pluginName := pluginNameFromURLPath(pluginURL)
 		pluginList = append(pluginList, PluginMetadata{
 			Path:   pluginURL,
 			Type:   PluginTypeUser,
@@ -275,7 +276,7 @@ func GeneratePluginPaths(
 	// (has isManagedByHeadlampPlugin=true), treat it as a user plugin instead.
 	// This handles migration from older versions where catalog plugins were installed to plugins/ directory.
 	for _, pluginURL := range pluginListURLDev {
-		pluginName := filepath.Base(pluginURL)
+		pluginName := pluginNameFromURLPath(pluginURL)
 		pluginType := PluginTypeDevelopment
 
 		// Check if this is a catalog-installed plugin that needs migration
@@ -363,7 +364,7 @@ func logPluginGroup(plugins []string, baseDir, pluginType, listingMsg, emptyMsg 
 		logger.Log(logger.LevelInfo, map[string]string{"directory": baseDir}, nil, listingMsg)
 
 		for _, plugin := range plugins {
-			name := getPluginName(filepath.Join(baseDir, filepath.Base(plugin)))
+			name := getPluginName(filepath.Join(baseDir, pluginNameFromURLPath(plugin)))
 			logger.Log(logger.LevelInfo, map[string]string{"plugin": name, "type": pluginType}, nil, "Found plugin")
 		}
 	} else {
@@ -432,11 +433,25 @@ func pluginBasePathListForDir(pluginDir string, baseURL string) ([]string, error
 			}
 		}
 
-		pluginFileURL := path.Join(baseURL, f.Name())
+		pluginFileURL := pluginURLPath(baseURL, f.Name())
 		pluginListURLs = append(pluginListURLs, pluginFileURL)
 	}
 
 	return pluginListURLs, nil
+}
+
+func pluginURLPath(baseURL, name string) string {
+	return path.Join(baseURL, url.PathEscape(name))
+}
+
+func pluginNameFromURLPath(pluginURL string) string {
+	name := path.Base(pluginURL)
+	decoded, err := url.PathUnescape(name)
+	if err != nil {
+		return name
+	}
+
+	return decoded
 }
 
 func pluginDirEntries(pluginDir string) ([]fs.DirEntry, error) {

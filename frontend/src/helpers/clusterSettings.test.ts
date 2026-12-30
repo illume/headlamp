@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import {
   ALLOWED_NAMESPACES_SELECTOR_MAX_AGE_MS,
   clearResolvedAllowedNamespaces,
@@ -234,6 +235,29 @@ describe('clusterSettings', () => {
       expect(loadResolvedAllowedNamespaces('prod')).toBeNull();
     });
 
+    it('rejects malformed namespace entries in stored cache payloads', () => {
+      fc.assert(
+        fc.property(
+          fc.array(fc.oneof(fc.string(), fc.integer()), { minLength: 1, maxLength: 8 }),
+          namespaces => {
+            localStorage.setItem(
+              'cluster_allowed_namespaces_selector_cache.prod',
+              JSON.stringify({
+                selector: 'team=frontend',
+                namespaces,
+                resolvedAt: 1,
+              })
+            );
+
+            const cache = loadResolvedAllowedNamespaces('prod');
+            expect(
+              cache === null || cache.namespaces.every(value => typeof value === 'string')
+            ).toBe(true);
+          }
+        )
+      );
+    });
+
     it('is a no-op when the cluster name is empty', () => {
       storeResolvedAllowedNamespaces('', 'team=frontend', ['a']);
       expect(localStorage.getItem('cluster_allowed_namespaces_selector_cache.')).toBeNull();
@@ -249,6 +273,32 @@ describe('clusterSettings', () => {
   describe('getCombinedAllowedNamespaces', () => {
     it('returns an empty list when nothing is configured', () => {
       expect(getCombinedAllowedNamespaces('prod')).toEqual([]);
+    });
+
+    it('sanitizes malformed allowed namespace settings', () => {
+      fc.assert(
+        fc.property(fc.jsonValue(), value => {
+          localStorage.setItem(
+            'cluster_settings.prod',
+            JSON.stringify({
+              allowedNamespaces: value,
+              allowedNamespacesSelector: value,
+            })
+          );
+
+          const settings = loadClusterSettings('prod');
+          expect(
+            settings.allowedNamespaces === undefined ||
+              (Array.isArray(settings.allowedNamespaces) &&
+                settings.allowedNamespaces.every(namespace => typeof namespace === 'string'))
+          ).toBe(true);
+          expect(
+            settings.allowedNamespacesSelector === undefined ||
+              typeof settings.allowedNamespacesSelector === 'string'
+          ).toBe(true);
+          expect(() => getCombinedAllowedNamespaces('prod')).not.toThrow();
+        })
+      );
     });
 
     it('returns the manually configured namespaces', () => {

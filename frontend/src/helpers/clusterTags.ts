@@ -102,8 +102,17 @@ export function sanitizeClusterTags(raw: unknown): ClusterTags {
   }
   const tags: ClusterTags = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value === 'string' && isValidTagKey(key) && isValidTagValue(value)) {
-      tags[key] = value;
+    if (
+      typeof value === 'string' &&
+      (key === '__proto__' || isValidTagKey(key)) &&
+      isValidTagValue(value)
+    ) {
+      Object.defineProperty(tags, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
   }
   return tags;

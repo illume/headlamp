@@ -36,7 +36,11 @@ export function makeUrl(urlParts: any[] | string, query: Record<string, any> = {
           .map(it => (typeof it === 'string' ? it : String(it)))
           .filter(Boolean)
           .join('/');
-  const queryString = new URLSearchParams(query).toString();
+  const queryString = new URLSearchParams(
+    Object.entries(query)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => [key, String(value)])
+  ).toString();
   const fullUrl = queryString ? `${url}?${queryString}` : url;
 
   // replace multiple slashes with a single one

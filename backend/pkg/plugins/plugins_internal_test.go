@@ -17,10 +17,46 @@ limitations under the License.
 package plugins
 
 import (
+	"net/url"
+	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+func FuzzPluginURLPathRoundTrip(f *testing.F) {
+	f.Add("ordinary")
+	f.Add("plugin#one")
+	f.Add("question?")
+	f.Add("percent%2F")
+	f.Add("日本語")
+
+	f.Fuzz(func(t *testing.T, name string) {
+		if name == "" || name == "." || name == ".." ||
+			len(name) > 1024 || strings.ContainsRune(name, '/') || strings.ContainsRune(name, '\x00') {
+			t.Skip()
+		}
+
+		pluginURL := pluginURLPath("plugins", name)
+		parsed, err := url.Parse(pluginURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if parsed.RawQuery != "" || parsed.Fragment != "" {
+			t.Fatalf("plugin name %q became URL query or fragment in %q", name, pluginURL)
+		}
+
+		if got := path.Base(parsed.Path); got != name {
+			t.Fatalf("plugin URL %q decoded name %q, want %q", pluginURL, got, name)
+		}
+
+		if got := pluginNameFromURLPath(pluginURL); got != name {
+			t.Fatalf("pluginNameFromURLPath(%q) = %q, want %q", pluginURL, got, name)
+		}
+	})
+}
 
 func TestIsSubdirectory(t *testing.T) {
 	parent := filepath.FromSlash("/plugins")

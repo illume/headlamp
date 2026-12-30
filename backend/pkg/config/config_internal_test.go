@@ -18,9 +18,12 @@ package config
 
 import (
 	"flag"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,5 +64,74 @@ func TestConfigParseAndDirHelpers(t *testing.T) {
 		cfg := &Config{InCluster: false, KubeConfigPath: ""}
 		require.NoError(t, setKubeConfigPath(cfg))
 		assert.NotEmpty(t, cfg.KubeConfigPath)
+	})
+}
+
+func TestValidateBaseURL(t *testing.T) {
+	tests := []struct {
+		name      string
+		baseURL   string
+		wantError bool
+	}{
+		{name: "empty"},
+		{name: "path", baseURL: "/headlamp"},
+		{name: "relative", baseURL: "headlamp", wantError: true},
+		{name: "protocol relative URL", baseURL: "//evil.example", wantError: true},
+		{name: "absolute URL", baseURL: "https://evil.example", wantError: true},
+		{name: "query", baseURL: "/headlamp?next=/", wantError: true},
+		{name: "empty query", baseURL: "/headlamp?", wantError: true},
+		{name: "fragment", baseURL: "/headlamp#section", wantError: true},
+		{name: "JavaScript quote", baseURL: "/headlamp';alert(1)//", wantError: true},
+		{name: "CSS terminator", baseURL: "/headlamp)url(javascript:alert(1)", wantError: true},
+		{name: "encoded path", baseURL: "/headlamp%2Fadmin", wantError: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateBaseURL(tc.baseURL)
+			assert.Equal(t, tc.wantError, err != nil)
+		})
+	}
+}
+
+func FuzzValidateBaseURL(f *testing.F) {
+	for _, value := range []string{
+		"",
+		"/headlamp",
+		"//evil.example",
+		"/headlamp?next=/",
+		"/headlamp#section",
+		"/headlamp';alert(1)//",
+		"/headlamp)url(javascript:alert(1)",
+		"/headlamp%2Fadmin",
+		"\u2028evil",
+	} {
+		f.Add(value)
+	}
+
+	f.Fuzz(func(t *testing.T, value string) {
+		if validateBaseURL(value) != nil {
+			return
+		}
+
+		parsed, err := url.Parse(value)
+		if err != nil {
+			t.Fatalf("accepted base URL %q does not parse: %v", value, err)
+		}
+
+		if value != "" &&
+			(!strings.HasPrefix(value, "/") || strings.HasPrefix(value, "//") ||
+				parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil ||
+				parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" ||
+				parsed.Path != value) {
+			t.Fatalf("accepted base URL %q is not an absolute path", value)
+		}
+
+		for _, character := range value {
+			if unicode.IsControl(character) || character == '\u2028' || character == '\u2029' ||
+				strings.ContainsRune(`"'<>\\() `, character) {
+				t.Fatalf("accepted base URL %q contains unsafe character %q", value, character)
+			}
+		}
 	})
 }

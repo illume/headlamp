@@ -386,6 +386,23 @@ plugins:
       expect(fs.existsSync(path.join(tempDir, expectedFolderName))).toBe(true);
     }, 10000);
 
+    test.each(['?tab=readme', '#readme', '?tab=readme#version'])(
+      'retains configured plugin folders when source URL has %s',
+      async suffix => {
+        const source = `${PLUGIN_DATA[0].source}${suffix}`;
+        await fsp.mkdir(path.join(tempDir, PLUGIN_DATA[0].name));
+        await fsp.writeFile(
+          configPath,
+          `plugins:\n  - name: ${PLUGIN_DATA[0].name}\n    source: ${source}\n`
+        );
+        installMock.mockImplementation(async () => {});
+
+        await installer.installFromConfig(configPath);
+
+        expect(fs.existsSync(path.join(tempDir, PLUGIN_DATA[0].name))).toBe(true);
+      }
+    );
+
     it('installs and extracts a requested version with the real installer', async () => {
       installMock.mockRestore();
       const sourceFolder = path.join(tempDir, 'package-bulk');

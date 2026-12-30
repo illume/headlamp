@@ -739,6 +739,12 @@ export function validateToolArgs(
               error: `Parameter '${propName}' should be a number, got ${actualType}`,
             };
           }
+          if (propType === 'integer' && !Number.isInteger(args[propName])) {
+            return {
+              valid: false,
+              error: `Parameter '${propName}' should be an integer, got ${actualType}`,
+            };
+          }
           if (propType === 'boolean' && actualType !== 'boolean') {
             return {
               valid: false,
@@ -762,7 +768,7 @@ export function validateToolArgs(
           }
 
           // If the types are not covered above? We warn, and skip validation.
-          if (!['string', 'number', 'boolean', 'array', 'object'].includes(propType)) {
+          if (!['string', 'number', 'integer', 'boolean', 'array', 'object'].includes(propType)) {
             console.warn(`Unsupported parameter type in schema: ${propType}`);
 
             // return {

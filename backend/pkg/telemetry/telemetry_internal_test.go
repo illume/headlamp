@@ -46,6 +46,55 @@ func preserveOtelGlobals(t *testing.T) {
 }
 
 func TestNewTelemetryWithTracingAndMetrics(t *testing.T) {
+	t.Run("rejects nil required options", func(t *testing.T) {
+		disabled := false
+		enabled := true
+		version := "1.0.0"
+
+		tests := []struct {
+			name   string
+			config cfg.Config
+			err    string
+		}{
+			{
+				name: "service version",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", TracingEnabled: &disabled, MetricsEnabled: &disabled,
+				},
+				err: "service version cannot be nil",
+			},
+			{
+				name: "tracing enabled",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", ServiceVersion: &version, MetricsEnabled: &disabled,
+				},
+				err: "tracing enabled cannot be nil",
+			},
+			{
+				name: "metrics enabled",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", ServiceVersion: &version, TracingEnabled: &disabled,
+				},
+				err: "metrics enabled cannot be nil",
+			},
+			{
+				name: "sampling rate",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", ServiceVersion: &version,
+					TracingEnabled: &enabled, MetricsEnabled: &disabled,
+				},
+				err: "sampling rate cannot be nil when tracing is enabled",
+			},
+		}
+
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				_, err := NewTelemetry(test.config)
+				require.ErrorContains(t, err, test.err)
+			})
+		}
+	})
+
 	t.Run("enabled tracing stdout and metrics", func(t *testing.T) {
 		preserveOtelGlobals(t)
 
@@ -105,6 +154,29 @@ func TestNewTelemetryWithTracingAndMetrics(t *testing.T) {
 		require.NoError(t, errNoExp)
 		assert.NotNil(t, exp)
 	})
+}
+
+func TestResponseWriterUsesFirstStatus(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writer := newResponseWriter(recorder)
+
+	writer.WriteHeader(http.StatusCreated)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, http.StatusCreated, recorder.Code)
+	require.Equal(t, http.StatusCreated, writer.statusCode)
+}
+
+func TestResponseWriterWriteCommitsOKStatus(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writer := newResponseWriter(recorder)
+
+	_, err := writer.Write([]byte("body"))
+	require.NoError(t, err)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, http.StatusOK, writer.statusCode)
 }
 
 func TestRequestHandlerRecordingMethods(t *testing.T) {

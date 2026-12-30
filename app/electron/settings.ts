@@ -78,7 +78,7 @@ function asSettingsObject(value: unknown): Record<string, any> {
 export function loadSettings(settingsPath: string): Record<string, any> {
   try {
     const data = fs.readFileSync(settingsPath, 'utf-8');
-    return JSON.parse(data);
+    return asSettingsObject(JSON.parse(data));
   } catch (error) {
     return {};
   }

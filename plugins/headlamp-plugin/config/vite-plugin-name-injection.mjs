@@ -20,6 +20,36 @@
  */
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
+
+function translationImports(sourceFile) {
+  const bindings = new Set();
+
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !(
+        statement.moduleSpecifier.text === '@kinvolk/headlamp-plugin' ||
+        statement.moduleSpecifier.text.startsWith('@kinvolk/headlamp-plugin/')
+      )
+    ) {
+      continue;
+    }
+
+    const namedBindings = statement.importClause?.namedBindings;
+    if (!namedBindings || !ts.isNamedImports(namedBindings)) {
+      continue;
+    }
+    for (const element of namedBindings.elements) {
+      if ((element.propertyName ?? element.name).text === 'useTranslation') {
+        bindings.add(element.name.text);
+      }
+    }
+  }
+
+  return bindings;
+}
 
 export function pluginNameInjection() {
   let pluginName = null;
@@ -51,7 +81,8 @@ export function pluginNameInjection() {
     // Transform code to inject plugin name into useTranslation calls
     transform(code, id) {
       // Only transform TypeScript/JavaScript files that import useTranslation
-      if (!/\.(tsx?|jsx?)$/.test(id)) return null;
+      const sourcePath = id.split(/[?#]/, 1)[0];
+      if (!/\.(tsx?|jsx?)$/.test(sourcePath)) return null;
       if (!code.includes('useTranslation')) return null;
 
       // Determine plugin name: prefer the name found at buildStart, but if not
@@ -85,29 +116,47 @@ export function pluginNameInjection() {
 
       if (!localPluginName) return null;
 
-      // Transform useTranslation/registerPluginSettings calls using the resolved name
-      let transformedCode = code;
-      let hasTransformations = false;
-
+      const sourceFile = ts.createSourceFile(
+        sourcePath,
+        code,
+        ts.ScriptTarget.Latest,
+        true,
+        sourcePath.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+      const bindings = translationImports(sourceFile);
+      if (bindings.size === 0) return null;
       const nameLiteral = JSON.stringify(localPluginName);
+      const insertions = [];
 
-      // Transform useTranslation() calls without parameters
-      const useTranslationMatches = transformedCode.match(/\buseTranslation\(\s*\)/g);
-      if (useTranslationMatches) {
-        console.log(`🔄 Found ${useTranslationMatches.length} useTranslation() calls to transform`);
-        transformedCode = transformedCode.replace(
-          /\buseTranslation\(\s*\)/g,
-          `useTranslation(${nameLiteral})`
-        );
-        hasTransformations = true;
+      function visit(node) {
+        if (
+          ts.isCallExpression(node) &&
+          node.arguments.length === 0 &&
+          ts.isIdentifier(node.expression) &&
+          bindings.has(node.expression.text)
+        ) {
+          const openingParenthesis = code.indexOf('(', node.expression.end);
+          if (openingParenthesis >= 0 && openingParenthesis < node.end) {
+            insertions.push(openingParenthesis + 1);
+          }
+        }
+        ts.forEachChild(node, visit);
       }
+      visit(sourceFile);
+      if (insertions.length === 0) return null;
 
-      if (hasTransformations) {
-        console.log(`🔄 Transformed useTranslation() calls in ${path.relative(process.cwd(), id)}`);
-        return transformedCode;
+      let transformedCode = code;
+      for (const position of insertions.sort((a, b) => b - a)) {
+        transformedCode =
+          transformedCode.slice(0, position) + nameLiteral + transformedCode.slice(position);
       }
-
-      return null;
+      console.log(
+        `🔄 Transformed ${insertions.length} useTranslation() calls in ${path.relative(
+          process.cwd(),
+          id
+        )}`
+      );
+      return transformedCode;
     },
   };
 }

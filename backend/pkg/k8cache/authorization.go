@@ -24,6 +24,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -173,7 +174,7 @@ func (c *ClientsetCache) SetMaxClientsets(limit int) error {
 
 	c.maxClientsets.Store(int64(limit))
 	c.capacityMu.Lock()
-	keys := c.evictLeastRecentlyUsedLocked(limit + 1)
+	keys := c.evictAboveCapacityLocked(limit)
 	c.capacityMu.Unlock()
 	logClientsetEvictions("capacity configuration", keys)
 
@@ -202,6 +203,21 @@ func redactClientsetCacheKey(cacheKey string) string {
 
 func (c *ClientsetCache) evictLeastRecentlyUsedLocked(maxLimit int) []string {
 	return c.evictLeastRecentlyUsedLockedWithShard(maxLimit, nil)
+}
+
+func (c *ClientsetCache) evictAboveCapacityLocked(limit int) []string {
+	if c.cachedCount.Load() <= int64(limit) {
+		return nil
+	}
+
+	// maxLimit is an exclusive boundary; every valid limit below MaxInt has a
+	// representable successor.
+	maxLimit := math.MaxInt
+	if limit < math.MaxInt {
+		maxLimit = limit + 1
+	}
+
+	return c.evictLeastRecentlyUsedLocked(maxLimit)
 }
 
 type clientsetEvictionCandidate struct {
@@ -1115,7 +1131,7 @@ func (c *ClientsetCache) finishInFlight(
 	if c.cachedCount.Load() > int64(limit) {
 		c.capacityMu.Lock()
 		evictedKeys = append(evictedKeys,
-			c.evictLeastRecentlyUsedLocked(limit+1)...)
+			c.evictAboveCapacityLocked(limit)...)
 		c.capacityMu.Unlock()
 	}
 

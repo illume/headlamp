@@ -82,10 +82,16 @@ func TestCache(t *testing.T) {
 
 func TestCacheConditionalUpdate(t *testing.T) {
 	ch := cache.New[string]()
+	t.Cleanup(func() { _ = ch.Close() })
+
 	ctx := t.Context()
 	matches := func(value string) bool { return value == "original" }
 	require.ErrorIs(t, ch.UpdateIf(ctx, "key", "updated", matches), cache.ErrNotFound)
 	require.NoError(t, ch.Set(ctx, "key", "original"))
+	require.Error(t, ch.UpdateIf(ctx, "key", "replacement", nil))
+	unchanged, err := ch.Get(ctx, "key")
+	require.NoError(t, err)
+	require.Equal(t, "original", unchanged)
 	require.NoError(t, ch.UpdateIf(ctx, "key", "updated", matches))
 	require.Error(t, ch.UpdateIf(ctx, "key", "stale", matches))
 	value, err := ch.Get(ctx, "key")

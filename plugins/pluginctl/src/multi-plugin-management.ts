@@ -462,13 +462,10 @@ export class MultiPluginManager {
 
     // after installation, clean up plugins that are not in the config
     const configuredPlugins = new Set<string>(
-      config.plugins.map(
-        p =>
-          p.source
-            .replace(/^\/+|\/+$/g, '') // remove leading and trailing slashes
-            .split('/')
-            .pop()!
-      )
+      config.plugins.map(plugin => {
+        const pathname = new URL(plugin.source).pathname.replace(/\/+$/, '');
+        return pathname.slice(pathname.lastIndexOf('/') + 1);
+      })
     );
     this._cleanupUnusedPlugins(configuredPlugins);
 

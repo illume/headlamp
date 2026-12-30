@@ -113,6 +113,12 @@ function aggregateTypeInfo(value: any, node: TypeInfoNode, parentObjectCount: nu
 
 const validIdentifierRegex = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
 
+function formatStringLiteral(value: string): string {
+  return JSON.stringify(value)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 /**
  * Recursively generates a TypeScript type string from a TypeInfoNode.
  * Uses string literal types if the number of distinct strings is below MAX_STRING_LITERALS.
@@ -135,11 +141,8 @@ function generateTypeString(
   if (node.hasStringType) {
     // Check if we should use literals (size > 0 and within limit)
     if (node.stringLiterals.size > 0 && node.stringLiterals.size < MAX_STRING_LITERALS) {
-      // Add quoted literals
       node.stringLiterals.forEach(literal => {
-        // Basic escaping for quotes inside the string literal itself
-        const escapedLiteral = literal.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        types.push(`"${escapedLiteral}"`);
+        types.push(formatStringLiteral(literal));
       });
     } else {
       // Fallback to generic 'string' if too many literals or none were stored
@@ -161,7 +164,7 @@ function generateTypeString(
       const isOptional =
         propertyNode.parentObjectCount > 0 &&
         propertyNode.presenceCount < propertyNode.parentObjectCount;
-      const formattedKey = validIdentifierRegex.test(key) ? key : `"${key}"`;
+      const formattedKey = validIdentifierRegex.test(key) ? key : formatStringLiteral(key);
       const optionalMarker = isOptional ? '?' : '';
       const propertyTypeString = generateTypeString(
         propertyNode,

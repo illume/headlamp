@@ -19,6 +19,7 @@ package plugins_test
 import (
 	"context"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -178,6 +179,32 @@ func TestGeneratePluginPaths(t *testing.T) {
 		pathList, err = plugins.GeneratePluginPaths("", "", testDirName)
 		require.NoError(t, err)
 		require.Empty(t, pathList)
+	})
+
+	t.Run("EscapedPluginPath", func(t *testing.T) {
+		pluginName := "plugin#one"
+		subDir := filepath.Join(testDirName, pluginName)
+		require.NoError(t, os.Mkdir(subDir, 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(subDir, "main.js"), nil, 0o600))
+		require.NoError(t, os.WriteFile(
+			filepath.Join(subDir, "package.json"),
+			[]byte(`{"name":"display-name"}`),
+			0o600,
+		))
+
+		pathList, err := plugins.GeneratePluginPaths("", "", testDirName)
+		require.NoError(t, err)
+		require.Len(t, pathList, 1)
+		require.Equal(t, "plugins/plugin%23one", pathList[0].Path)
+		require.Equal(t, pluginName, pathList[0].Name)
+
+		parsed, err := url.Parse(pathList[0].Path)
+		require.NoError(t, err)
+		require.Empty(t, parsed.Fragment)
+		require.Empty(t, parsed.RawQuery)
+		require.Equal(t, "plugins/"+pluginName, parsed.Path)
+
+		require.NoError(t, os.RemoveAll(subDir))
 	})
 
 	t.Run("StaticPluginPaths", func(t *testing.T) {

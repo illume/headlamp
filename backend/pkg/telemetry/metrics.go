@@ -200,7 +200,8 @@ func (m *Metrics) RequestCounterMiddleware(next http.Handler) http.Handler {
 // captures the status code of the response for metrics collection.
 type responseWriter struct {
 	http.ResponseWriter
-	statusCode int
+	statusCode  int
+	wroteHeader bool
 }
 
 // newResponseWriter creates a new responseWriter instance that wraps an existing http.ResponseWriter.
@@ -216,8 +217,20 @@ func newResponseWriter(w http.ResponseWriter) *responseWriter {
 // capture the response status code before delegating to the wrapped ResponseWriter.
 // This method updates the internal statusCode field and then calls the wrapped ResponseWriter's WriteHeader method.
 func (rw *responseWriter) WriteHeader(code int) {
-	rw.statusCode = code
+	if !rw.wroteHeader {
+		rw.statusCode = code
+		rw.wroteHeader = true
+	}
+
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *responseWriter) Write(body []byte) (int, error) {
+	if !rw.wroteHeader {
+		rw.wroteHeader = true
+	}
+
+	return rw.ResponseWriter.Write(body)
 }
 
 // Hijack implements the http.Hijacker interface to support WebSocket connections.

@@ -58,6 +58,18 @@ func NewTelemetry(cfg cfg.Config) (*Telemetry, error) {
 	if cfg.ServiceName == "" {
 		return nil, fmt.Errorf("service name cannot be empty")
 	}
+	if cfg.ServiceVersion == nil {
+		return nil, fmt.Errorf("service version cannot be nil")
+	}
+	if cfg.TracingEnabled == nil {
+		return nil, fmt.Errorf("tracing enabled cannot be nil")
+	}
+	if cfg.MetricsEnabled == nil {
+		return nil, fmt.Errorf("metrics enabled cannot be nil")
+	}
+	if *cfg.TracingEnabled && cfg.SamplingRate == nil {
+		return nil, fmt.Errorf("sampling rate cannot be nil when tracing is enabled")
+	}
 
 	t := &Telemetry{
 		config: cfg,
@@ -280,7 +292,7 @@ func createTracingExporter(cfg cfg.Config) (trace.SpanExporter, error) {
 func createOTLPExporter(cfg cfg.Config) (trace.SpanExporter, error) {
 	var client otlptrace.Client
 
-	if *cfg.UseOTLPHTTP {
+	if cfg.UseOTLPHTTP != nil && *cfg.UseOTLPHTTP {
 		client = otlptracehttp.NewClient(
 			otlptracehttp.WithEndpoint(*cfg.OTLPEndpoint),
 			otlptracehttp.WithInsecure(),

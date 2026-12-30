@@ -23,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,6 +32,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/knadh/koanf"
 	"github.com/knadh/koanf/providers/basicflag"
@@ -241,6 +243,28 @@ func (c *Config) validateAPIProxy() error {
 	return nil
 }
 
+func validateBaseURL(baseURL string) error {
+	if baseURL == "" {
+		return nil
+	}
+
+	parsed, err := url.Parse(baseURL)
+	if err != nil || !strings.HasPrefix(baseURL, "/") || strings.HasPrefix(baseURL, "//") ||
+		parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil || parsed.Opaque != "" ||
+		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.Path != baseURL {
+		return errors.New("base-url must be an absolute path without query or fragment")
+	}
+
+	for _, character := range baseURL {
+		if unicode.IsControl(character) || character == '\u2028' || character == '\u2029' ||
+			strings.ContainsRune(`"'<>\\() `, character) {
+			return errors.New("base-url contains unsafe path characters")
+		}
+	}
+
+	return nil
+}
+
 // Validate checks option values and their combinations, including the dynamic
 // cluster network and port allowances, and returns the first problem found.
 //
@@ -265,8 +289,8 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if c.BaseURL != "" && !strings.HasPrefix(c.BaseURL, "/") {
-		return errors.New("base-url needs to start with a '/' or be empty")
+	if err := validateBaseURL(c.BaseURL); err != nil {
+		return err
 	}
 
 	if err := c.validateTTLAndCache(); err != nil {
@@ -284,15 +308,20 @@ func (c *Config) Validate() error {
 			return errors.New("service-name is required when tracing is enabled")
 		}
 
-		if (c.JaegerEndpoint != nil && *c.JaegerEndpoint == "") &&
-			(c.OTLPEndpoint != nil && *c.OTLPEndpoint == "") &&
-			(c.StdoutTraceEnabled != nil && *c.StdoutTraceEnabled) {
-			return errors.New("at least one tracing exporter (jaeger, otlp, or stdout) must be configured")
+		if c.SamplingRate != nil && (math.IsNaN(*c.SamplingRate) || math.IsInf(*c.SamplingRate, 0)) {
+			return errors.New("sampling-rate must be a finite number")
 		}
 
 		if (c.UseOTLPHTTP != nil && *c.UseOTLPHTTP) &&
 			(c.OTLPEndpoint == nil || *c.OTLPEndpoint == "") {
 			return errors.New("otlp-endpoint must be configured when use-otlp-http is enabled")
+		}
+
+		jaegerConfigured := c.JaegerEndpoint != nil && strings.TrimSpace(*c.JaegerEndpoint) != ""
+		otlpConfigured := c.OTLPEndpoint != nil && strings.TrimSpace(*c.OTLPEndpoint) != ""
+		stdoutConfigured := c.StdoutTraceEnabled != nil && *c.StdoutTraceEnabled
+		if !jaegerConfigured && !otlpConfigured && !stdoutConfigured {
+			return errors.New("at least one tracing exporter (jaeger, otlp, or stdout) must be configured")
 		}
 	}
 
