@@ -357,7 +357,11 @@ export function expectedReleaseName(version: string): string {
  * @returns True only for a completed upload with a positive byte count.
  */
 export function releaseAssetIsReady(asset: ReleaseAsset): boolean {
-  return asset.state === 'uploaded' && asset.size > 0;
+  return (
+    asset.state === 'uploaded' &&
+    Number.isSafeInteger(asset.size) &&
+    asset.size > 0
+  );
 }
 
 /**

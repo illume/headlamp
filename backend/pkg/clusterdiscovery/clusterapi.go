@@ -240,12 +240,12 @@ func (*clusterAPISource) Build(
 // own kubeconfigs themselves, without setting a direct Cluster reference.
 func (s *clusterAPISecretConnection) matchesClusterOwner(cluster metav1.Object) bool {
 	for _, ref := range s.OwnerReferences {
-		if ref.Name != cluster.GetName() || ref.UID == "" || ref.UID != cluster.GetUID() {
-			return false
+		if ref.Name == cluster.GetName() && ref.UID != "" && ref.UID == cluster.GetUID() {
+			return true
 		}
 	}
 
-	return true
+	return len(s.OwnerReferences) == 0
 }
 
 // The cache worker and metadata workers select pairs under the runner's publication

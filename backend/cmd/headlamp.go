@@ -2428,9 +2428,20 @@ func normalizeHost(raw string) string {
 
 	host, port, err := net.SplitHostPort(raw)
 	if err != nil {
-		// No port — strip brackets from IPv6 literals (e.g. "[::1]" → "::1"),
-		// then normalize to canonical IP form if applicable.
-		stripped := strings.ToLower(strings.Trim(raw, "[]"))
+		// No port — strip one matching pair of brackets from IPv6 literals
+		// (e.g. "[::1]" → "::1"). Malformed one-sided bracket syntax must not
+		// normalize to a trusted loopback address.
+		stripped := strings.ToLower(raw)
+		if strings.HasPrefix(stripped, "[") && strings.HasSuffix(stripped, "]") {
+			unbracketed := stripped[1 : len(stripped)-1]
+			if ip := net.ParseIP(unbracketed); ip != nil {
+				return ip.String()
+			}
+
+			return stripped
+		} else if strings.ContainsAny(stripped, "[]") {
+			return stripped
+		}
 		if ip := net.ParseIP(stripped); ip != nil {
 			return ip.String()
 		}

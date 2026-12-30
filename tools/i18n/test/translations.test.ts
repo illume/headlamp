@@ -21,10 +21,12 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   copyTranslations,
+  countTranslations,
   extractEmptyTranslations,
   loadTranslationFile,
   saveTranslationFile,
 } from '../src/lib/translations';
+import { getCompletionPercentage, getProgressBar } from '../src/lib/stats';
 import { Translations } from '../src/lib/types';
 
 let testDir = '';
@@ -75,6 +77,15 @@ describe('translations module integration tests', () => {
     it('should return null for non-existent files', () => {
       const loaded = loadTranslationFile(testDir, 'de', 'translation');
       assert.equal(loaded, null);
+    });
+
+    it('should return null for translation files with non-string values', () => {
+      fs.writeFileSync(
+        path.join(testDir, 'en', 'translation.json'),
+        JSON.stringify({ key: 1 })
+      );
+
+      assert.equal(loadTranslationFile(testDir, 'en', 'translation'), null);
     });
   });
 
@@ -145,6 +156,56 @@ describe('translations module integration tests', () => {
 
       assert.equal(result.copiedCount, 1);
       assert.equal(result.updatedTranslations.key2, 'value2');
+    });
+
+    it('supports a hasOwnProperty translation without shadowing the object method', () => {
+      const source = { hasOwnProperty: 'own' };
+      const dest = { hasOwnProperty: '' };
+
+      const result = copyTranslations(source, dest);
+
+      assert.equal(result.copiedCount, 1);
+      assert.equal(result.updatedTranslations.hasOwnProperty, 'own');
+    });
+
+    it('copies __proto__ as a translation key without changing the result prototype', () => {
+      const source = JSON.parse('{"__proto__":"own"}') as Translations;
+      const result = copyTranslations(source, {}, { all: true });
+
+      assert.equal(Object.getPrototypeOf(result.updatedTranslations), Object.prototype);
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(result.updatedTranslations, '__proto__'),
+        true
+      );
+      assert.equal(result.updatedTranslations.__proto__, 'own');
+    });
+  });
+
+  describe('statistics normalization', () => {
+    it('counts malformed translation values as missing', () => {
+      assert.deepEqual(countTranslations({ one: 1 } as unknown as Translations), {
+        total: 1,
+        translated: 0,
+        empty: 1,
+      });
+    });
+
+    for (const [translated, total, expected] of [
+      [150, 100, 100],
+      [-1, 100, 0],
+      [Number.NaN, 100, 0],
+      [1, Number.POSITIVE_INFINITY, 0],
+    ] as const) {
+      it(`clamps completion percentage for ${translated} of ${total}`, () => {
+        assert.equal(getCompletionPercentage(translated, total), expected);
+      });
+    }
+
+    it('normalizes progress bar dimensions', () => {
+      assert.equal(getProgressBar(200, 3), '███');
+      assert.equal(getProgressBar(Number.NaN, 3), '░░░');
+      assert.equal(getProgressBar(50, -1), '');
+      assert.equal(getProgressBar(50, 2.9), '█░');
     });
   });
 });

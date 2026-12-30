@@ -19,7 +19,21 @@
 const fs = require('fs');
 const YAML = require('yaml');
 
-const file = fs.readFileSync('.eslintrc.yml', 'utf8');
-const rules = YAML.parse(file);
+function parseConfig(source) {
+  const config = YAML.parse(source);
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+    throw new Error('ESLint configuration must be a YAML object');
+  }
+  return config;
+}
 
-console.log('module.exports = %s;', JSON.stringify(rules, null, '  '));
+function exportConfig(config) {
+  return `module.exports = ${JSON.stringify(parseConfig(config), null, '  ')};`;
+}
+
+if (require.main === module) {
+  const file = fs.readFileSync('.eslintrc.yml', 'utf8');
+  console.log(exportConfig(file));
+}
+
+module.exports = { exportConfig, parseConfig };

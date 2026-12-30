@@ -148,6 +148,15 @@ describe('compareAsset', () => {
     assert.equal(compareAsset(Buffer.from('signature'), Buffer.from('signature')), 'ok');
   });
 
+  describe('release assets', () => {
+    it('requires a finite positive integer upload size', () => {
+      assert.equal(releaseAssetIsReady({ state: 'uploaded', size: 1 } as any), true);
+      for (const size of [0, -1, 1.5, Number.POSITIVE_INFINITY, Number.NaN]) {
+        assert.equal(releaseAssetIsReady({ state: 'uploaded', size } as any), false, String(size));
+      }
+    });
+  });
+
   it('rejects a file that is not attached', () => {
     assert.equal(compareAsset(Buffer.from('signature'), null), 'missing');
   });

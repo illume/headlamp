@@ -755,7 +755,19 @@ func decodeAddUpdateRepoRequest(
 	r.Body = http.MaxBytesReader(w, r.Body, maxRepositoryRequestBytes)
 	decoder := json.NewDecoder(r.Body)
 
-	return decoder.Decode(request)
+	if err := decoder.Decode(request); err != nil {
+		return err
+	}
+
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return err
+		}
+
+		return errors.New("request body must contain a single JSON object")
+	}
+
+	return nil
 }
 
 // Validate enforces the repository name and URL boundary accepted by the HTTP
@@ -1250,8 +1262,14 @@ func repositoryURLsEqual(first, second string) bool {
 		secondURL.Path = "/"
 	}
 
-	firstURL.Path = filepath.Clean(firstURL.Path)
-	secondURL.Path = filepath.Clean(secondURL.Path)
+	firstURL.Path = strings.TrimRight(firstURL.Path, "/")
+	secondURL.Path = strings.TrimRight(secondURL.Path, "/")
+	if firstURL.Path == "" {
+		firstURL.Path = "/"
+	}
+	if secondURL.Path == "" {
+		secondURL.Path = "/"
+	}
 
 	return firstURL.String() == secondURL.String()
 }

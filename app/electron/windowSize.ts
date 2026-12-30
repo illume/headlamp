@@ -19,12 +19,13 @@ export default function calculateWindowSize(
   withMargin: boolean
 ) {
   const [maxWidth, maxHeight] = [1920, 1080];
-  const { width, height } = workArea;
+  const width = Number.isFinite(workArea.width) ? Math.max(1, workArea.width) : 1;
+  const height = Number.isFinite(workArea.height) ? Math.max(1, workArea.height) : 1;
   const marginHeight = withMargin ? 160 : 0;
   const marginWidth = withMargin ? 80 : 0;
 
   return {
-    width: (width > maxWidth ? maxWidth : width) - marginWidth,
-    height: (height > maxHeight ? maxHeight : height) - marginHeight,
+    width: Math.max(1, (width > maxWidth ? maxWidth : width) - marginWidth),
+    height: Math.max(1, (height > maxHeight ? maxHeight : height) - marginHeight),
   };
 }

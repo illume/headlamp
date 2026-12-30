@@ -170,6 +170,10 @@ func GetAuthenticator(config *api.ExecConfig, cluster *clientauthentication.Clus
 }
 
 func newAuthenticator(c *cache, isTerminalFunc func(int) bool, config *api.ExecConfig, cluster *clientauthentication.Cluster) (*Authenticator, error) {
+	if config == nil {
+		return nil, errors.New("exec plugin: config is nil")
+	}
+
 	key := cacheKey(config, cluster)
 	if a, ok := c.get(key); ok {
 		return a, nil

@@ -47,10 +47,9 @@ function backendExecutable(platform = process.platform, backendDir = BACKEND_DIR
     // 'make backend' already writes headlamp-server.exe on Windows.
     return executable;
   }
-  const executableStat = fs.statSync(executable, { throwIfNoEntry: false });
-  if (!executableStat || executableStat.mtimeMs < builtStat.mtimeMs) {
-    fs.copyFileSync(built, executable);
-  }
+  // File timestamp resolution can hide a just-rebuilt binary. Refresh the
+  // executable for every invocation so Windows cannot run stale bytes.
+  fs.copyFileSync(built, executable);
   return executable;
 }
 

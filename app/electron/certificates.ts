@@ -143,12 +143,11 @@ export function setupSystemCAs(settings: CertificateSettings = {}): void {
 export function loadCustomCAs(caPath: string): string[] {
   try {
     const caContent = fs.readFileSync(caPath, 'utf8');
-    // Split by common CA bundle delimiters
-    const caCerts = caContent
-      .split(/-----END CERTIFICATE-----/)
-      .filter(cert => cert.trim().length > 0)
-      .map(cert => cert.trim() + '\n-----END CERTIFICATE-----');
-    return caCerts;
+    return (
+      caContent.match(
+        /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g
+      ) ?? []
+    ).map(cert => cert.trim());
   } catch (error) {
     console.error(`Failed to load custom CA certificates from ${caPath}:`, error);
     return [];

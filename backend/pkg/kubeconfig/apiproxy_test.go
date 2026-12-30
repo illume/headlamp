@@ -101,6 +101,21 @@ func parseAPIProxyConfigTests(t *testing.T) []parseAPIProxyConfigTest {
 			cfg:     map[string]string{"api-proxy": "proxy.example.com"},
 			wantErr: "not a valid http(s) URL",
 		},
+		{
+			name:    "userinfo",
+			cfg:     map[string]string{"api-proxy": "https://user@proxy.example.com"},
+			wantErr: "not a valid http(s) URL",
+		},
+		{
+			name:    "query",
+			cfg:     map[string]string{"api-proxy": "https://proxy.example.com?tenant=a"},
+			wantErr: "not a valid http(s) URL",
+		},
+		{
+			name:    "fragment",
+			cfg:     map[string]string{"api-proxy": "https://proxy.example.com#route"},
+			wantErr: "not a valid http(s) URL",
+		},
 		{name: "empty_config_means_no_proxy", cfg: map[string]string{}},
 		{name: "ca_without_url_means_no_proxy", cfg: map[string]string{"api-proxy-ca-data": encoded}},
 	}

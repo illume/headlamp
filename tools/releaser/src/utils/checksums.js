@@ -13,7 +13,7 @@
 export function parseChecksums(manifest) {
   const checksums = new Map();
   if (!manifest.length) return checksums;
-  for (const line of manifest.toString('utf8').trimEnd().split(/\r?\n/)) {
+  for (const line of manifest.toString('utf8').replace(/\r?\n$/, '').split(/\r?\n/)) {
     const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
     if (!match || checksums.has(match[2])) {
       throw new Error(`Invalid or duplicate entry in checksums.txt: ${line}`);

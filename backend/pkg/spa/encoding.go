@@ -72,6 +72,10 @@ func pickEncoding(acceptEncoding string) string {
 
 		switch strings.ToLower(name) {
 		case "br":
+			if disabled["br"] {
+				continue
+			}
+
 			return "br"
 		case "*":
 			// Wildcard matches br only if br wasn't explicitly disabled

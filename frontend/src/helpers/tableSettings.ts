@@ -26,7 +26,7 @@ export function storeTableSettings(tableId: string, columns: { id?: string; show
     return;
   }
 
-  const columnsWithIds = columns.map((c, i) => ({ id: i.toString(), ...c }));
+  const columnsWithIds = columns.map((c, i) => ({ ...c, id: c.id ?? i.toString() }));
   try {
     // Delete the entry if there are no settings to store.
     if (columnsWithIds.length === 0) {

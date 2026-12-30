@@ -137,6 +137,28 @@ func TestRequiresUserAuthenticationAndMakeTransport(t *testing.T) {
 	assert.NotNil(t, rt)
 }
 
+func TestSetDiscoveryMetadataInvalidInventoryIsAtomic(t *testing.T) {
+	context := &Context{}
+	require.NoError(t, context.SetDiscoveryMetadata(map[string]json.RawMessage{
+		"clusterInventory": json.RawMessage(`{"profile":{"name":"old"}}`),
+		"custom":           json.RawMessage(`"old"`),
+	}))
+
+	err := context.SetDiscoveryMetadata(map[string]json.RawMessage{
+		"clusterInventory": json.RawMessage(`{invalid`),
+		"custom":           json.RawMessage(`"new"`),
+	})
+	require.Error(t, err)
+	assert.Equal(t, `"old"`, string(context.DiscoveryMetadata["custom"]))
+	require.NotNil(t, context.ClusterInventory)
+	assert.Equal(t, "old", context.ClusterInventory.Profile.Name)
+
+	require.NoError(t, context.SetDiscoveryMetadata(map[string]json.RawMessage{
+		"custom": json.RawMessage(`"new"`),
+	}))
+	assert.Nil(t, context.ClusterInventory)
+}
+
 func TestDynamicContextDestinationPolicy(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok")

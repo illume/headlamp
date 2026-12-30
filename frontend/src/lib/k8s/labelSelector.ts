@@ -32,12 +32,12 @@ export function matchLabelsSimplifier(
   }
 
   const segments: string[] = [];
-  for (const k in matchLabels) {
+  for (const [key, value] of Object.entries(matchLabels)) {
     if (isEqualSeperator) {
-      segments.push(`${k}=${matchLabels[k]}`);
+      segments.push(`${key}=${value}`);
       continue;
     }
-    segments.push(`${k}: ${matchLabels[k]}`);
+    segments.push(`${key}: ${value}`);
   }
 
   return segments;

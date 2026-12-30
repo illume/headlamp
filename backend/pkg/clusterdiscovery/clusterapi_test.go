@@ -320,6 +320,20 @@ func TestClusterAPIConnectionNameFollowsClusterUID(t *testing.T) {
 	require.Equal(t, original.ClusterID, recreated.ClusterID)
 }
 
+func TestClusterAPISecretMatchesAnyClusterOwnerReference(t *testing.T) {
+	cluster := &metav1.PartialObjectMetadata{
+		ObjectMeta: metav1.ObjectMeta{Name: "spoke", UID: "expected"},
+	}
+	connection := &clusterAPISecretConnection{ObjectMeta: metav1.ObjectMeta{
+		OwnerReferences: []metav1.OwnerReference{
+			{APIVersion: "cluster.x-k8s.io/v1beta1", Kind: "Cluster", Name: "other", UID: "other"},
+			{APIVersion: "cluster.x-k8s.io/v1beta1", Kind: "Cluster", Name: "spoke", UID: "expected"},
+		},
+	}}
+
+	require.True(t, connection.matchesClusterOwner(cluster))
+}
+
 func TestClusterAPIConfirmsSecretVersionAndClusterUIDWithoutDirectOwnership(t *testing.T) {
 	cluster, secret := capiFixture(t)
 	secret.SetOwnerReferences([]metav1.OwnerReference{{

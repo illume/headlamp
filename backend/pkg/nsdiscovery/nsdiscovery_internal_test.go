@@ -210,6 +210,20 @@ func TestDiscoverListError(t *testing.T) {
 	assert.Contains(t, err.Error(), "Headlamp service account")
 }
 
+func TestListNamespaceNamesDeduplicatesNamesAcrossPages(t *testing.T) {
+	client := fake.NewClientset()
+	client.PrependReactor("list", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &corev1.NamespaceList{Items: []corev1.Namespace{
+			{ObjectMeta: metav1.ObjectMeta{Name: "team"}},
+			{ObjectMeta: metav1.ObjectMeta{Name: "team"}},
+		}}, nil
+	})
+
+	names, err := listNamespaceNames(context.Background(), client)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"team"}, names)
+}
+
 func TestDiscoverReviewErrorIsNotCached(t *testing.T) {
 	d := New()
 

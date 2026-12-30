@@ -91,6 +91,19 @@ describe('resolveBackendToken', () => {
 });
 
 describe('waitForExternalBackend', () => {
+  it.each([
+    [{ attempts: 0 }, 'attempts'],
+    [{ attempts: 1.5 }, 'attempts'],
+    [{ retryDelayMs: -1 }, 'retry delay'],
+    [{ requestTimeoutMs: Number.POSITIVE_INFINITY }, 'request timeout'],
+  ])('rejects invalid retry configuration %j', async (options, message) => {
+    const fetchFn = vi.fn();
+    await expect(
+      waitForExternalBackend(4466, 'development-token', { ...options, fetchFn } as any)
+    ).rejects.toThrow(message);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it('retries connection failures until the external backend is ready', async () => {
     const fetchFn = vi
       .fn()

@@ -14,10 +14,12 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import App from '../../App';
 import DaemonSet from '../../lib/k8s/daemonSet';
 import Deployment from '../../lib/k8s/deployment';
+import Namespace from '../../lib/k8s/namespace';
 import Pod from '../../lib/k8s/pod';
 import StatefulSet from '../../lib/k8s/statefulSet';
 import {
@@ -233,6 +235,21 @@ describe('toKubernetesName', () => {
   it('truncates names longer than 63 characters', () => {
     const longName = 'a'.repeat(100);
     expect(toKubernetesName(longName).length).toBeLessThanOrEqual(63);
+  });
+
+  it('keeps a truncated name valid when the 63rd character is a dash', () => {
+    expect(toKubernetesName(`${'a'.repeat(62)}-suffix`)).toBe('a'.repeat(62));
+  });
+
+  it('always produces a valid DNS label for arbitrary input', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 200 }), name => {
+        const normalized = toKubernetesName(name);
+        expect(normalized.length).toBeLessThanOrEqual(63);
+        expect(normalized === '' || Namespace.isValidNamespaceFormat(normalized)).toBe(true);
+      }),
+      { seed: 20261230, numRuns: 200 }
+    );
   });
 
   it('returns empty string for invalid names', () => {

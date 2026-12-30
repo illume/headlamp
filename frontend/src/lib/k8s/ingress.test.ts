@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import App from '../../App';
 import type { IngressBackend } from './ingress';
@@ -197,6 +198,49 @@ describe('Ingress class', () => {
       const rules = ingress.getRules();
       expect(rules[0].http!.paths[0].backend.service!.name).toBe('legacy-svc');
       expect(rules[0].http!.paths[0].backend.service!.port!.number).toBe(8080);
+    });
+
+    it('preserves named legacy service ports as names', () => {
+      const data = JSON.parse(JSON.stringify(mockIngressData));
+      data.spec.rules = [
+        {
+          host: 'legacy.example.com',
+          http: {
+            paths: [{ path: '/', backend: { serviceName: 'legacy-svc', servicePort: 'http' } }],
+          },
+        },
+      ];
+
+      expect(new Ingress(data).getRules()[0].http!.paths[0].backend.service!.port).toEqual({
+        name: 'http',
+      });
+    });
+
+    it('round-trips arbitrary valid legacy port representations without numeric truncation', () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(
+            fc.integer({ min: 1, max: 65535 }),
+            fc.stringMatching(/^[1-9][0-9]{0,4}$/),
+            fc.stringMatching(/^[a-z][a-z0-9-]{0,14}$/)
+          ),
+          servicePort => {
+            const data = JSON.parse(JSON.stringify(mockIngressData));
+            data.spec.rules[0] = {
+              host: 'legacy.example.com',
+              http: {
+                paths: [{ path: '/', backend: { serviceName: 'svc', servicePort } }],
+              },
+            };
+            const port = new Ingress(data).getRules()[0].http!.paths[0].backend.service!.port;
+            const isNumeric = typeof servicePort === 'number' || /^\d+$/.test(servicePort);
+            expect(port).toEqual(
+              isNumeric ? { number: Number(servicePort) } : { name: String(servicePort) }
+            );
+          }
+        ),
+        { seed: 20261230, numRuns: 100 }
+      );
     });
 
     it('handles mixed legacy and modern backends in the same rule', () => {

@@ -111,6 +111,16 @@ export async function waitForExternalBackend(
     options.delayFn ??
     ((milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds)));
 
+  if (!Number.isSafeInteger(attempts) || attempts < 1) {
+    throw new Error('External backend readiness attempts must be a positive integer');
+  }
+  if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) {
+    throw new Error('External backend retry delay must be a non-negative number');
+  }
+  if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs <= 0) {
+    throw new Error('External backend request timeout must be a positive number');
+  }
+
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), Math.max(1, requestTimeoutMs));

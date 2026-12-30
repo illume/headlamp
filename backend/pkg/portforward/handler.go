@@ -475,8 +475,23 @@ func buildPortForwardURL(host, namespace, podName, targetPort string) (*url.URL,
 		return nil, fmt.Errorf("invalid REST config host %q: missing host", host)
 	}
 
+	if (hostURL.Scheme != "http" && hostURL.Scheme != "https") || hostURL.User != nil ||
+		hostURL.Fragment != "" {
+		return nil, fmt.Errorf("invalid REST config host %q: expected an HTTP(S) URL without userinfo or fragment", host)
+	}
+
 	prefix := strings.TrimSuffix(hostURL.Path, "/")
+	escapedPrefix := ""
+	if hostURL.RawPath != "" {
+		escapedPrefix = strings.TrimSuffix(hostURL.EscapedPath(), "/")
+	}
+
 	hostURL.Path = fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/portforward", prefix, namespace, podName)
+	if escapedPrefix != "" {
+		hostURL.RawPath = fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/portforward",
+			escapedPrefix, url.PathEscape(namespace), url.PathEscape(podName))
+	}
+
 	query := hostURL.Query()
 	// The API server decodes PodPortForwardOptions.ports and forwards each value
 	// to the kubelet's singular port query parameter.

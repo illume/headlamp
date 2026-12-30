@@ -6529,6 +6529,10 @@ func TestNormalizeHost(t *testing.T) {
 		{"[0:0:0:0:0:0:0:1]:4466", "[::1]:4466"},
 		// Long-form IPv6 without port.
 		{"[0:0:0:0:0:0:0:1]", "::1"},
+		{"[::1", "[::1"},
+		{"::1]", "::1]"},
+		{"[[::1]]", "[[::1]]"},
+		{"[localhost]", "[localhost]"},
 		{"", ""},
 	}
 
@@ -6582,6 +6586,9 @@ func TestHostValidationMiddleware(t *testing.T) {
 		{"ipv6 loopback long form with port", "[0:0:0:0:0:0:0:1]:4466", http.StatusOK},
 		{"ipv6 loopback without port", "[::1]", http.StatusOK},
 		{"ipv6 loopback long form without port", "[0:0:0:0:0:0:0:1]", http.StatusOK},
+		{"ipv6 loopback missing open bracket", "::1]", http.StatusForbidden},
+		{"ipv6 loopback missing close bracket", "[::1", http.StatusForbidden},
+		{"bracketed hostname", "[localhost]", http.StatusForbidden},
 		{"localhost without port", "localhost", http.StatusOK},
 		{"uppercase localhost", "LOCALHOST:4466", http.StatusOK},
 		{"mixed case localhost", "LocalHost:4466", http.StatusOK},
@@ -6594,10 +6601,6 @@ func TestHostValidationMiddleware(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			target := "/config"
-			if tt.host != "" {
-				target = "http://" + tt.host + "/config"
-			}
-
 			req := httptest.NewRequestWithContext(context.Background(), "GET", target, nil)
 
 			req.Host = tt.host

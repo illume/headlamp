@@ -49,6 +49,9 @@ export function checkChartLayers(
   archiveDigest: string,
   provenanceDigest: string
 ): void {
+  if (layers.length !== 2) {
+    throw new Error(`Refusing to overwrite ${ref}: expected exactly two Helm chart layers.`);
+  }
   for (const [mediaType, hash] of [
     ['application/vnd.cncf.helm.chart.content.v1.tar+gzip', archiveDigest],
     ['application/vnd.cncf.helm.chart.provenance.v1.prov', provenanceDigest],

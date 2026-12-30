@@ -22,9 +22,8 @@
 const FINGERPRINT_JOIN_LIMIT = 4096;
 
 /**
- * Separator used both when joining sort keys for the collision-free path and
- * (as a code unit) inside the hashed path. Chosen as ASCII unit-separator
- * (`\x1f`) which cannot appear in a normal sort-key string.
+ * Separator used to distinguish the encoded key entries. Entries are also
+ * length-prefixed so arbitrary input containing this separator cannot collide.
  */
 const KEY_SEPARATOR = '\x1f';
 
@@ -48,6 +47,7 @@ const KEY_SEPARATOR_CODE = KEY_SEPARATOR.charCodeAt(0);
  * shape the consumer also protects against by sorting input.
  */
 export function fingerprint(keys: string[]): string {
+  const encodedKeys = keys.map(key => `${key.length}:${key}`);
   // Compute the projected joined length incrementally with an early break:
   // for a huge key set we don't want to materialize the full joined string
   // just to discard it and fall through to the hash path. The budget is
@@ -59,8 +59,8 @@ export function fingerprint(keys: string[]): string {
   const joinPathBudget = FINGERPRINT_JOIN_LIMIT - prefixLength;
   let projectedLength = 0;
   let withinLimit = true;
-  for (let i = 0; i < keys.length; i++) {
-    projectedLength += keys[i].length + (i > 0 ? KEY_SEPARATOR.length : 0);
+  for (let i = 0; i < encodedKeys.length; i++) {
+    projectedLength += encodedKeys[i].length + (i > 0 ? KEY_SEPARATOR.length : 0);
     if (projectedLength > joinPathBudget) {
       withinLimit = false;
       break;
@@ -68,11 +68,11 @@ export function fingerprint(keys: string[]): string {
   }
   if (withinLimit) {
     // Collision-free: the joined keys themselves are the fingerprint.
-    return `${keys.length}:j:${keys.join(KEY_SEPARATOR)}`;
+    return `${keys.length}:j:${encodedKeys.join(KEY_SEPARATOR)}`;
   }
   let hashA = 0x811c9dc5 | 0; // FNV-1a 32-bit offset basis
   let hashB = 0xdeadbeef | 0; // arbitrary independent seed
-  for (const k of keys) {
+  for (const k of encodedKeys) {
     for (let i = 0; i < k.length; i++) {
       const c = k.charCodeAt(i);
       hashA = Math.imul(hashA ^ c, 0x01000193) | 0;

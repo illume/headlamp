@@ -41,7 +41,7 @@ export interface IngressRule {
 
 interface LegacyIngressBackend {
   serviceName: string;
-  servicePort: string;
+  servicePort: string | number;
 }
 
 export interface IngressBackend {
@@ -166,6 +166,13 @@ class Ingress extends KubeObject<KubeIngress> {
           const pathType = (pathEntry as { pathType?: string }).pathType;
 
           if (!!(backend as LegacyIngressBackend).serviceName) {
+            const servicePort = (backend as LegacyIngressBackend).servicePort;
+            const numericPort =
+              typeof servicePort === 'number'
+                ? servicePort
+                : /^\d+$/.test(servicePort)
+                ? Number(servicePort)
+                : undefined;
             return {
               path,
               pathType,
@@ -173,7 +180,9 @@ class Ingress extends KubeObject<KubeIngress> {
                 service: {
                   name: (backend as LegacyIngressBackend).serviceName,
                   port: {
-                    number: parseInt((backend as LegacyIngressBackend).servicePort, 10),
+                    ...(numericPort === undefined
+                      ? { name: String(servicePort) }
+                      : { number: numericPort }),
                   },
                 },
               },

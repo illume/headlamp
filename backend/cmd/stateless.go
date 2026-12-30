@@ -25,7 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -143,6 +143,18 @@ func publicStatelessClusterName(context *kubeconfig.Context) string {
 
 // MarshalCustomObject marshals the runtime.Unknown object into a CustomObject.
 func MarshalCustomObject(info runtime.Object, contextName string) (kubeconfig.CustomObject, error) {
+	infoValue := reflect.ValueOf(info)
+	if info == nil {
+		return kubeconfig.CustomObject{}, errors.New("context extension is nil")
+	}
+
+	switch infoValue.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+		if infoValue.IsNil() {
+			return kubeconfig.CustomObject{}, errors.New("context extension is nil")
+		}
+	}
+
 	// Convert the runtime.Unknown object to a byte slice
 	unknownBytes, err := json.Marshal(info)
 	if err != nil {
@@ -527,7 +539,10 @@ func websocketConnectionCapability(r *http.Request) (string, bool) {
 
 	var capability string
 
-	for _, protocol := range strings.Split(r.Header.Get("Sec-Websocket-Protocol"), ",") {
+	for _, protocol := range strings.Split(
+		strings.Join(r.Header.Values("Sec-Websocket-Protocol"), ","),
+		",",
+	) {
 		candidate, found := strings.CutPrefix(strings.TrimSpace(protocol), prefix)
 		if found {
 			if !isStatelessConnectionCapability(candidate) || (capability != "" && candidate != capability) {
@@ -542,7 +557,10 @@ func websocketConnectionCapability(r *http.Request) (string, bool) {
 }
 
 func websocketBackendConnection(r *http.Request) bool {
-	for _, protocol := range strings.Split(r.Header.Get("Sec-Websocket-Protocol"), ",") {
+	for _, protocol := range strings.Split(
+		strings.Join(r.Header.Values("Sec-Websocket-Protocol"), ","),
+		",",
+	) {
 		if strings.TrimSpace(protocol) == "headlamp.backend.connection.k8s.io" {
 			return true
 		}
@@ -556,29 +574,13 @@ func websocketBackendConnection(r *http.Request) bool {
 // server context, removing every Headlamp routing subprotocol from r so it is
 // never forwarded to the cluster.
 func consumeWebSocketRoutingProtocols(r *http.Request) (string, bool) {
-	// Expected number of submatches in the regular expression
-	const expectedSubmatches = 2
-
 	var (
-		userID        string
-		serverContext bool
+		userID         string
+		userIDConflict bool
+		serverContext  bool
 	)
 
 	rawHeader := strings.Join(r.Header.Values("Sec-Websocket-Protocol"), ",")
-	// Define a regular expression pattern for base64url.headlamp.authorization.k8s.io
-	pattern := `base64url\.headlamp\.authorization\.k8s\.io\.([a-zA-Z0-9_-]+)`
-
-	// Compile the regular expression
-	re := regexp.MustCompile(pattern)
-
-	// Find the match in the header value
-	matches := re.FindStringSubmatch(rawHeader)
-
-	// Check if a match is found
-	if len(matches) >= expectedSubmatches {
-		userID = matches[1]
-	}
-
 	// Remove Headlamp routing subprotocols so they are not forwarded upstream.
 	// Split on commas and trim space so the rewrite does not depend on ", " spacing.
 	protocols := strings.Split(rawHeader, ",")
@@ -597,11 +599,24 @@ func consumeWebSocketRoutingProtocols(r *http.Request) (string, bool) {
 			continue
 		}
 
-		if !strings.HasPrefix(protocol, webSocketOwnerProtocolPrefix) &&
-			!strings.HasPrefix(protocol, "base64url.headlamp.connection.authorization.k8s.io.") &&
-			protocol != "headlamp.backend.connection.k8s.io" {
-			updatedProtocols = append(updatedProtocols, protocol)
+		if candidate, found := strings.CutPrefix(protocol, webSocketOwnerProtocolPrefix); found {
+			if !validWebSocketOwnerProtocol(candidate) {
+				userIDConflict = true
+			} else if userID == "" {
+				userID = candidate
+			} else if userID != candidate {
+				userIDConflict = true
+			}
+
+			continue
 		}
+
+		if strings.HasPrefix(protocol, "base64url.headlamp.connection.authorization.k8s.io.") ||
+			protocol == "headlamp.backend.connection.k8s.io" {
+			continue
+		}
+
+		updatedProtocols = append(updatedProtocols, protocol)
 	}
 
 	if len(updatedProtocols) > 0 {
@@ -610,7 +625,30 @@ func consumeWebSocketRoutingProtocols(r *http.Request) (string, bool) {
 		r.Header.Del("Sec-Websocket-Protocol")
 	}
 
+	if userIDConflict {
+		userID = ""
+	}
+
 	return userID, serverContext
+}
+
+func validWebSocketOwnerProtocol(candidate string) bool {
+	if candidate == "" {
+		return false
+	}
+
+	for _, character := range candidate {
+		if (character >= 'a' && character <= 'z') ||
+			(character >= 'A' && character <= 'Z') ||
+			(character >= '0' && character <= '9') ||
+			character == '_' || character == '-' {
+			continue
+		}
+
+		return false
+	}
+
+	return true
 }
 
 // consumeWebSocketOwnerCapability returns the value of the Headlamp

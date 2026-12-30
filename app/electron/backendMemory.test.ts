@@ -28,4 +28,8 @@ describe('withBackendMemoryDefaults', () => {
   it('preserves an explicit GC target', () => {
     expect(withBackendMemoryDefaults({ GOGC: '75' }).GOGC).toBe('75');
   });
+
+  it('does not replace an explicitly empty GC override', () => {
+    expect(withBackendMemoryDefaults({ GOGC: '' }).GOGC).toBe('');
+  });
 });

@@ -1564,7 +1564,12 @@ type CommandDataPartial = Partial<CommandData>;
  * Checks to see if it's what we expect.
  */
 export function validateCommandData(eventData: CommandDataPartial): [boolean, string] {
-  if (!eventData || typeof eventData !== 'object' || eventData === null) {
+  if (
+    !eventData ||
+    typeof eventData !== 'object' ||
+    eventData === null ||
+    Array.isArray(eventData)
+  ) {
     return [false, `Invalid eventData data received: ${eventData}`];
   }
   if (typeof eventData.id !== 'string' || !eventData.id) {
@@ -1576,10 +1581,20 @@ export function validateCommandData(eventData: CommandDataPartial): [boolean, st
   if (!Array.isArray(eventData.args)) {
     return [false, `Invalid eventData.args: ${eventData.args}`];
   }
-  if (typeof eventData.options !== 'object' || eventData.options === null) {
-    return [false, `Invalid eventData.options: ${eventData.options}`];
+  if (
+    typeof eventData.options !== 'object' ||
+    eventData.options === null ||
+    Array.isArray(eventData.options) ||
+    Object.getPrototypeOf(eventData.options) !== Object.prototype
+  ) {
+    return [false, 'Invalid eventData.options: expected a plain object'];
   }
-  if (typeof eventData.permissionSecrets !== 'object' || eventData.permissionSecrets === null) {
+  if (
+    typeof eventData.permissionSecrets !== 'object' ||
+    eventData.permissionSecrets === null ||
+    Array.isArray(eventData.permissionSecrets) ||
+    Object.getPrototypeOf(eventData.permissionSecrets) !== Object.prototype
+  ) {
     return [
       false,
       `Invalid permission secrets, it is not an object: ${typeof eventData.permissionSecrets}`,

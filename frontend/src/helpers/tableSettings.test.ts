@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { loadTableSettings, storeTableSettings } from './tableSettings';
 
 describe('tableSettings', () => {
@@ -51,6 +52,31 @@ describe('tableSettings', () => {
         { id: '0', show: true },
         { id: '1', show: false },
       ]);
+    });
+
+    it('replaces explicit undefined IDs with stable numeric IDs', () => {
+      storeTableSettings('test-table', [{ id: undefined, show: true }]);
+
+      expect(loadTableSettings('test-table')).toEqual([{ id: '0', show: true }]);
+    });
+
+    it('always stores a string ID for generated column shapes', () => {
+      fc.assert(
+        fc.property(
+          fc.array(
+            fc.record({ show: fc.boolean(), id: fc.option(fc.string(), { nil: undefined }) }),
+            {
+              maxLength: 20,
+            }
+          ),
+          columns => {
+            storeTableSettings('test-table', columns);
+            expect(
+              loadTableSettings('test-table').every(column => typeof column.id === 'string')
+            ).toBe(true);
+          }
+        )
+      );
     });
 
     it('removes the entry when columns array is empty', () => {

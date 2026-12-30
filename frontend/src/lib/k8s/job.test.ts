@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import App from '../../App';
 import Job from './job';
@@ -71,6 +72,42 @@ describe('Job class', () => {
           ],
         }).getHealth()
       ).toBe('failed');
+    });
+  });
+
+  describe('getDuration', () => {
+    const makeJob = (startTime: string, completionTime: string) =>
+      new Job({
+        apiVersion: 'batch/v1',
+        kind: 'Job',
+        metadata: { name: 'test-job', namespace: 'default' },
+        spec: {},
+        status: { startTime, completionTime },
+      } as any);
+
+    it('returns -1 for invalid or backwards timestamps', () => {
+      expect(makeJob('invalid', '2026-01-01T00:00:00Z').getDuration()).toBe(-1);
+      expect(makeJob('2026-01-02T00:00:00Z', '2026-01-01T00:00:00Z').getDuration()).toBe(-1);
+    });
+
+    it('never returns a negative or non-finite duration for valid ordered dates', () => {
+      fc.assert(
+        fc.property(
+          fc.date({
+            min: new Date('2000-01-01T00:00:00Z'),
+            max: new Date('2100-01-01T00:00:00Z'),
+          }),
+          fc.integer({ min: 0, max: 10_000_000 }),
+          (start, elapsed) => {
+            const duration = makeJob(
+              start.toISOString(),
+              new Date(start.getTime() + elapsed).toISOString()
+            ).getDuration();
+            expect(duration).toBe(elapsed);
+          }
+        ),
+        { seed: 20261230, numRuns: 100 }
+      );
     });
   });
 });

@@ -76,6 +76,17 @@ describe('dynamicOwnerSession', () => {
     await expect(establishDynamicOwnerSession()).resolves.toBe(false);
   });
 
+  it('encodes cluster names as one route segment', async () => {
+    const scope = nock(baseURL)
+      .get('/config')
+      .reply(200, { clusters: [{ name: 'team/prod?region=west', meta_data: {} }] })
+      .post('/clusters/team%2Fprod%3Fregion%3Dwest/dynamic-owner-session')
+      .reply(204);
+
+    await expect(establishDynamicOwnerSession()).resolves.toBe(true);
+    expect(scope.isDone()).toBe(true);
+  });
+
   it('retries once when the backend establishes a browser generation', async () => {
     nock(baseURL)
       .get('/config')

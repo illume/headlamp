@@ -53,16 +53,19 @@ function normalizeSavedSearch(value: unknown): SavedAdvancedSearch | null {
   const maybeSearch = value as Partial<SavedAdvancedSearch>;
   if (
     typeof maybeSearch.id !== 'string' ||
+    !maybeSearch.id.trim() ||
     typeof maybeSearch.name !== 'string' ||
     typeof maybeSearch.query !== 'string' ||
     typeof maybeSearch.resources !== 'string' ||
-    typeof maybeSearch.createdAt !== 'number'
+    typeof maybeSearch.createdAt !== 'number' ||
+    !Number.isFinite(maybeSearch.createdAt) ||
+    maybeSearch.createdAt < 0
   ) {
     return null;
   }
 
   return {
-    id: maybeSearch.id,
+    id: maybeSearch.id.trim(),
     name: maybeSearch.name.trim(),
     query: maybeSearch.query.trim(),
     resources: maybeSearch.resources,

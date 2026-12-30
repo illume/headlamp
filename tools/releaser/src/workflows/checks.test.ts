@@ -57,6 +57,7 @@ test('Helm recovery compares both OCI digests with the correct layer types regar
   for (const layers of [
     [chart],
     [proof],
+    [chart, proof, { mediaType: 'application/octet-stream', digest: `sha256:${archive}` }],
     [chart, proof, { ...chart, digest: proof.digest }],
     [chart, proof, proof],
     [chart, { ...proof, digest: chart.digest }],

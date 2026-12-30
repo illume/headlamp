@@ -16,6 +16,7 @@
 
 /** A GitHub `owner/name` pair, excluding the reserved names `.`, `..`, and `*.git`. */
 const githubRepositoryPattern = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$|.*\.git$)[A-Za-z0-9._-]+$/;
+const protocolSchemePattern = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 
 /** Product identity fields consumed by Electron Builder and the app runtime. */
 export type ProductMetadata = {
@@ -101,10 +102,13 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
     if (
       !Array.isArray(schemes) ||
       schemes.length === 0 ||
-      schemes.some(scheme => typeof scheme !== 'string' || scheme === '')
+      schemes.some(
+        scheme =>
+          typeof scheme !== 'string' || !protocolSchemePattern.test(scheme)
+      )
     ) {
       throw new Error(
-        'Build manifest product.protocols.schemes must be a non-empty array of strings'
+        'Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes'
       );
     }
   }

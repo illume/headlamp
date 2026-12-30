@@ -245,6 +245,11 @@ func TestBearerTokenValue(t *testing.T) {
 	}
 }
 
+func TestGetExpiryUnixTimeUTCRejectsOutOfRangeNumericDate(t *testing.T) {
+	_, err := auth.GetExpiryUnixTimeUTC(map[string]interface{}{"exp": 1e20})
+	require.ErrorContains(t, err, "out of range")
+}
+
 func TestParseClusterAndToken(t *testing.T) {
 	for _, tt := range parseClusterAndTokenTests {
 		t.Run(tt.name, func(t *testing.T) {

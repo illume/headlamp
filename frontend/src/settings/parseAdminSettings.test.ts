@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { parseAdminSettings } from './parseAdminSettings';
 
 describe('parseAdminSettings', () => {
@@ -200,6 +201,35 @@ describe('parseAdminSettings', () => {
         { name: 'my-settings', type: 'configmap', namespace: 'custom-ns' },
         { name: 'headlamp-settings', type: 'configmap', namespace: 'headlamp-tools' },
       ]);
+    });
+
+    it('rejects blank source names and normalizes surrounding whitespace', () => {
+      const result = parseAdminSettings({
+        clusterDefinedSettings: {
+          prod: [{ name: '   ' }, { name: ' settings ', type: ' secret ', namespace: ' tools ' }],
+        },
+      });
+
+      expect(result.sources.prod).toEqual([
+        { name: 'settings', type: 'secret', namespace: 'tools' },
+      ]);
+    });
+
+    it('defaults blank source metadata for arbitrary whitespace', () => {
+      fc.assert(
+        fc.property(fc.string({ maxLength: 20 }), whitespace => {
+          const result = parseAdminSettings({
+            clusterDefinedSettings: {
+              prod: [{ name: 'settings', type: whitespace, namespace: whitespace }],
+            },
+          });
+          const source = result.sources.prod[0];
+          expect(source.name).toBe('settings');
+          expect(source.type).toBe(whitespace.trim() || 'configmap');
+          expect(source.namespace).toBe(whitespace.trim() || 'headlamp-tools');
+        }),
+        { seed: 20261230, numRuns: 100 }
+      );
     });
 
     it('returns empty sources for empty clusterDefinedSettings', () => {

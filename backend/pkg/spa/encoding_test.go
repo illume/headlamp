@@ -70,6 +70,8 @@ func TestSpaHandlerServesPrecompressedSidecar(t *testing.T) {
 		{"identity when brotli is disabled", "br;q=0", originalJS, ""},
 		{"brotli via wildcard", "*", brBytes, "br"},
 		{"q=0 for br with wildcard later still disables br", "br;q=0, *;q=0.5", originalJS, ""},
+		{"duplicate enabled brotli cannot override explicit disable",
+			"br;q=0.5, br;q=0", originalJS, ""},
 		{"unsupported encoding falls through to identity", "deflate", originalJS, ""},
 	}
 

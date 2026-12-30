@@ -832,7 +832,19 @@ describe('product metadata', () => {
     schemes => {
       expect(() =>
         applyProductMetadata({}, { product: { protocols: { name: 'example', schemes } } })
-      ).toThrow('Build manifest product.protocols.schemes must be a non-empty array of strings');
+      ).toThrow('Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes');
+    }
+  );
+
+  it.each(['1example', 'example scheme', 'example:', 'example/path'])(
+    'rejects malformed protocol scheme %j',
+    scheme => {
+      const manifest = { product: { protocols: { schemes: [scheme] } } };
+      expect(() => applyProductMetadata({}, manifest)).toThrow('valid protocol schemes');
+      const schema = JSON.parse(
+        fs.readFileSync(path.join(appPath, 'app-build-manifest.schema.json'), 'utf8')
+      );
+      expect(addFormats(new Ajv()).compile(schema)(manifest)).toBe(false);
     }
   );
 

@@ -41,12 +41,20 @@ export function getLanguageStats(localesDir: string, lang: string): LanguageStat
 }
 
 export function getCompletionPercentage(translated: number, total: number): number {
-  return total > 0 ? Math.round((translated / total) * 100) : 0;
+  if (!Number.isFinite(translated) || !Number.isFinite(total) || total <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round((translated / total) * 100)));
 }
 
 export function getProgressBar(percentage: number, length: number = 10): string {
-  const filled = Math.max(0, Math.min(length, Math.round((percentage / 100) * length)));
-  return '█'.repeat(filled) + '░'.repeat(length - filled);
+  const safeLength =
+    Number.isFinite(length) && length > 0 ? Math.floor(length) : 0;
+  const safePercentage = Number.isFinite(percentage)
+    ? Math.max(0, Math.min(100, percentage))
+    : 0;
+  const filled = Math.max(0, Math.min(safeLength, Math.round((safePercentage / 100) * safeLength)));
+  return '█'.repeat(filled) + '░'.repeat(safeLength - filled);
 }
 
 export function getStatusInfo(percentage: number): { color: string; status: string; icon: string } {

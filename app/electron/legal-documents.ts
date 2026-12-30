@@ -69,11 +69,13 @@ export function getLegalDocuments(packageConfig: unknown): LegalDocument[] {
       typeof id !== 'string' ||
       !VALID_ID.test(id) ||
       typeof title !== 'string' ||
-      title.length === 0 ||
+      title.trim().length === 0 ||
       title.length > 128 ||
+      /[\u0000-\u001f\u007f]/.test(title) ||
       typeof file !== 'string' ||
-      file.length === 0 ||
+      file.trim().length === 0 ||
       file.length > 255 ||
+      /[\u0000-\u001f\u007f]/.test(file) ||
       file.includes('/') ||
       file.includes('\\') ||
       file === '.' ||

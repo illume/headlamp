@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addSavedAdvancedSearch,
@@ -75,6 +76,44 @@ describe('savedAdvancedSearches', () => {
         createdAt: 1,
       },
     ]);
+  });
+
+  it('rejects empty ids and non-finite timestamps while normalizing valid ids', () => {
+    const base = {
+      name: 'Search',
+      query: 'true',
+      resources: 'all',
+      namespaces: [],
+    };
+    localStorage.setItem(
+      SAVED_ADVANCED_SEARCHES_KEY,
+      `[
+        ${JSON.stringify({ ...base, id: '   ', createdAt: 1 })},
+        ${JSON.stringify({ ...base, id: 'infinite', createdAt: null }).replace(
+          '"createdAt":null',
+          '"createdAt":1e400'
+        )},
+        ${JSON.stringify({ ...base, id: ' trimmed ', createdAt: 1 })}
+      ]`
+    );
+
+    expect(readSavedAdvancedSearches().map(search => search.id)).toEqual(['trimmed']);
+  });
+
+  it('only returns finite, non-negative creation times from arbitrary payloads', () => {
+    fc.assert(
+      fc.property(fc.double({ noNaN: true, min: -1e6, max: 1e6 }), createdAt => {
+        localStorage.setItem(
+          SAVED_ADVANCED_SEARCHES_KEY,
+          JSON.stringify([
+            { id: 'id', name: 'name', query: 'true', resources: 'all', namespaces: [], createdAt },
+          ])
+        );
+        const searches = readSavedAdvancedSearches();
+        expect(searches.length === 1).toBe(createdAt >= 0);
+      }),
+      { seed: 20261230, numRuns: 100 }
+    );
   });
 
   it('adds a saved search to the front of the list', () => {

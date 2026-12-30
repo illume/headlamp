@@ -190,7 +190,11 @@ func preparePortForwardTrust(kContext *kubeconfig.Context, token string, allowFi
 	authority, err := pinPortForwardAuthority(kContext)
 	if err != nil {
 		logger.Log(logger.LevelError, nil, err, "resolving portforward API proxy")
-		http.Error(w, "could not authenticate portforward request", http.StatusServiceUnavailable)
+		if errors.Is(err, kubeconfig.ErrInvalidAPIProxyURL) {
+			http.Error(w, "invalid cluster API proxy URL", http.StatusBadRequest)
+		} else {
+			http.Error(w, "could not authenticate portforward request", http.StatusServiceUnavailable)
+		}
 
 		return nil, false
 	}

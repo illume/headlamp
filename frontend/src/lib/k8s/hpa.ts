@@ -201,6 +201,53 @@ interface HPAMetrics {
   shortValue: string;
 }
 
+type CurrentMetricStatus = NonNullable<HpaStatus['currentMetrics']>[number];
+
+function currentMetricMatches(
+  spec: HpaSpec['metrics'][number],
+  status: CurrentMetricStatus
+): boolean {
+  if (spec.type !== status.type) return false;
+
+  switch (spec.type) {
+    case 'Resource': {
+      const specName = spec.resource?.name;
+      const statusName = status.resource?.name;
+      return Boolean(specName && (!statusName || statusName === specName));
+    }
+    case 'ContainerResource': {
+      const specMetric = spec.containerResource;
+      const statusMetric = status.containerResource;
+      return Boolean(
+        specMetric &&
+          (!statusMetric?.name || statusMetric.name === specMetric.name) &&
+          (!statusMetric?.container || statusMetric.container === specMetric.container)
+      );
+    }
+    case 'External':
+    case 'Pods': {
+      const specName =
+        spec.type === 'External' ? spec.external?.metric?.name : spec.pods?.metric?.name;
+      const statusMetric = spec.type === 'External' ? status.external?.metric : status.pods?.metric;
+      return Boolean(specName && (!statusMetric?.name || statusMetric.name === specName));
+    }
+    case 'Object': {
+      const specMetric = spec.object;
+      const statusMetric = status.object;
+      const specObject = specMetric?.describedObject;
+      const statusObject = statusMetric?.desiredObject;
+      return Boolean(
+        specMetric &&
+          (!statusMetric?.metric?.name || statusMetric.metric.name === specMetric.metric?.name) &&
+          (!statusObject?.kind || statusObject.kind === specObject?.kind) &&
+          (!statusObject?.name || statusObject.name === specObject?.name)
+      );
+    }
+    default:
+      return true;
+  }
+}
+
 class HPA extends KubeObject<KubeHPA> {
   static kind = 'HorizontalPodAutoscaler';
   static apiName = 'horizontalpodautoscalers';
@@ -231,9 +278,16 @@ class HPA extends KubeObject<KubeHPA> {
   metrics(t: Function): HPAMetrics[] {
     const metrics: HPAMetrics[] = [];
     const specMetrics = this.spec?.metrics || [];
+    const remainingStatuses = [...(this.status?.currentMetrics ?? [])];
     for (let iter = 0; iter < specMetrics.length; iter++) {
       const spec = specMetrics[iter];
-      const status = this.status?.currentMetrics?.[iter];
+      const exactIndex = remainingStatuses.findIndex(status => currentMetricMatches(spec, status));
+      const typeIndexes = remainingStatuses
+        .map((status, index) => (status.type === spec.type ? index : -1))
+        .filter(index => index !== -1);
+      const statusIndex =
+        exactIndex !== -1 ? exactIndex : typeIndexes.length === 1 ? typeIndexes[0] : -1;
+      const [status] = statusIndex === -1 ? [] : remainingStatuses.splice(statusIndex, 1);
       switch (spec.type) {
         case 'External':
           {

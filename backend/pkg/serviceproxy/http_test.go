@@ -20,10 +20,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/serviceproxy"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 //nolint:funlen // Table-driven test function covering HTTP streaming proxy responses.
@@ -151,6 +154,22 @@ func TestHTTPGetStream(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHTTPGetStreamRejectsCrossOriginRedirect(t *testing.T) {
+	var redirected atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	source := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
+	defer source.Close()
+
+	err := serviceproxy.HTTPGetStream(context.Background(), source.URL, httptest.NewRecorder())
+	require.ErrorContains(t, err, "redirect outside service origin")
+	assert.False(t, redirected.Load())
 }
 
 func TestHTTPGetStreamContextCancellation(t *testing.T) {

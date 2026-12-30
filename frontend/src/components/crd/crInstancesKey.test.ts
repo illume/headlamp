@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { __FINGERPRINT_JOIN_LIMIT_FOR_TESTS, fingerprint, sortKey } from './crInstancesKey';
 
@@ -74,6 +75,31 @@ describe('fingerprint', () => {
     expect(fingerprint(['ab', 'c'])).not.toBe(fingerprint(['a', 'bc']));
   });
 
+  it('does not collide when arbitrary keys contain the join separator', () => {
+    expect(fingerprint(['a\x1fb', 'c'])).not.toBe(fingerprint(['a', 'b\x1fc']));
+    fc.assert(
+      fc.property(
+        fc.array(fc.string({ maxLength: 10, unit: 'binary' }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        fc.array(fc.string({ maxLength: 10, unit: 'binary' }), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        (first, second) => {
+          if (
+            first.length === second.length &&
+            first.every((key, index) => key === second[index])
+          ) {
+            return;
+          }
+          expect(fingerprint(first)).not.toBe(fingerprint(second));
+        }
+      )
+    );
+  });
+
   it('uses the collision-free join path for small inputs', () => {
     const result = fingerprint(['c1/widget', 'c1/gadget']);
     // Sentinel `:j:` marks the join path; `:h:` marks the hash path.
@@ -92,7 +118,13 @@ describe('fingerprint', () => {
     // The boundary is inclusive (`<=`), so a single key whose length matches
     // the budget must stay on the collision-free path, not flip to the hash.
     // The final returned key's total length must also be `<= LIMIT`.
-    const atBudget = 'x'.repeat(joinBudgetFor(1));
+    let encodedBudget = joinBudgetFor(1);
+    for (;;) {
+      const next = joinBudgetFor(1) - `${encodedBudget}:`.length;
+      if (next === encodedBudget) break;
+      encodedBudget = next;
+    }
+    const atBudget = 'x'.repeat(encodedBudget);
     const result = fingerprint([atBudget]);
     expect(result.startsWith('1:j:')).toBe(true);
     expect(result.length).toBeLessThanOrEqual(__FINGERPRINT_JOIN_LIMIT_FOR_TESTS);

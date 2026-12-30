@@ -29,6 +29,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -382,7 +383,7 @@ func listNamespaceNames(ctx context.Context, lister kubernetes.Interface) ([]str
 
 	sort.Strings(names)
 
-	return names, nil
+	return append([]string(nil), slices.Compact(names)...), nil
 }
 
 // allowed checks a probe in a namespace, or across the cluster when namespace

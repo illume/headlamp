@@ -21,6 +21,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/logger"
@@ -33,7 +35,20 @@ import (
 func HTTPGetStream(ctx context.Context, uri string, w http.ResponseWriter) error {
 	setResponseSecurityHeaders(w)
 
-	cli := &http.Client{Timeout: 10 * time.Second}
+	origin, err := url.Parse(uri)
+	if err != nil {
+		return fmt.Errorf("parsing request URL: %w", err)
+	}
+	cli := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if !sameOrigin(origin, req.URL) {
+				return fmt.Errorf("refusing redirect outside service origin")
+			}
+
+			return nil
+		},
+	}
 
 	logger.Log(logger.LevelInfo, nil, nil, fmt.Sprintf("make request to %s", uri))
 
@@ -54,6 +69,12 @@ func HTTPGetStream(ctx context.Context, uri string, w http.ResponseWriter) error
 	}
 
 	return nil
+}
+
+func sameOrigin(expected, actual *url.URL) bool {
+	return expected != nil && actual != nil &&
+		strings.EqualFold(expected.Scheme, actual.Scheme) &&
+		strings.EqualFold(expected.Host, actual.Host)
 }
 
 func setResponseSecurityHeaders(w http.ResponseWriter) {
