@@ -43,6 +43,16 @@ function makePod(annotations?: Record<string, string>): Pod {
 }
 
 describe('getDefaultContainer', () => {
+  it('ignores malformed container entries in runtime pod data', () => {
+    const pod = {
+      metadata: { name: 'pod' },
+      spec: { containers: [null, { name: 'app' }], nodeName: 'node' },
+    } as unknown as Pod;
+
+    expect(() => getDefaultContainer(pod)).not.toThrow();
+    expect(getDefaultContainer(pod)).toBe('app');
+  });
+
   it('uses the first running container when there is no default-container annotation', () => {
     expect(getDefaultContainer(makePod())).toBe('istio-proxy');
   });

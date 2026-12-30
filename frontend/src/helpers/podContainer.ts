@@ -28,7 +28,12 @@ export function getAllContainers(item: Pod): Array<{ name: string }> {
     ...(item.spec?.containers ?? []),
     ...(item.spec?.initContainers ?? []),
     ...(item.spec?.ephemeralContainers ?? []),
-  ];
+  ]
+    .filter(
+      container =>
+        typeof container === 'object' && container !== null && typeof container.name === 'string'
+    )
+    .map(container => ({ name: container.name }));
 }
 
 /**
@@ -63,10 +68,10 @@ export function getDefaultContainer(item: Pod): string {
   }
 
   const mainContainerNames = new Set(
-    (item.spec?.containers ?? []).map(container => container.name)
+    (item.spec?.containers ?? []).filter(Boolean).map(container => container?.name)
   );
   const initContainerNames = new Set(
-    (item.spec?.initContainers ?? []).map(container => container.name)
+    (item.spec?.initContainers ?? []).filter(Boolean).map(container => container?.name)
   );
 
   const annotatedName = item.metadata?.annotations?.['kubectl.kubernetes.io/default-container'];
@@ -91,5 +96,7 @@ export function getDefaultContainer(item: Pod): string {
   }
 
   // Fallback to first main container
-  return item.spec?.containers?.[0]?.name ?? '';
+  return (
+    (item.spec?.containers ?? []).find(container => typeof container?.name === 'string')?.name ?? ''
+  );
 }

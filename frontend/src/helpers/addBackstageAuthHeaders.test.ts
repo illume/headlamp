@@ -22,6 +22,17 @@ vi.mock('./backstageMessageReceiver', () => ({
 }));
 
 describe('addBackstageAuthHeaders', () => {
+  it('preserves object headers through object spreading', () => {
+    const headers = {
+      ...addBackstageAuthHeaders({ 'Content-Type': 'application/json' }),
+    };
+
+    expect(headers).toEqual({
+      'Content-Type': 'application/json',
+      'X-BACKSTAGE-TOKEN': 'token',
+    });
+  });
+
   it('preserves every header when tuple-array HeadersInit is supplied', () => {
     fc.assert(
       fc.property(
