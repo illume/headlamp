@@ -39,6 +39,14 @@ import { isTrustedDocumentUrl } from './secureStorage';
 import { loadSettings, saveSettings, SETTINGS_PATH } from './settings';
 import { sanitizeExecutableEnvironment } from './shellEnv';
 
+const MAX_COMMAND_ID_LENGTH = 256;
+const MAX_COMMAND_LENGTH = 128;
+const MAX_COMMAND_ARGUMENTS = 256;
+const MAX_COMMAND_ARGUMENT_LENGTH = 64 * 1024;
+const MAX_COMMAND_ARGUMENT_BYTES = 1024 * 1024;
+const MAX_PERMISSION_SECRETS = 64;
+const MAX_PERMISSION_SECRET_NAME_LENGTH = 256;
+
 /**
  * Data sent from the renderer process when a 'run-command' event is emitted.
  */
@@ -1572,13 +1580,21 @@ export function validateCommandData(eventData: CommandDataPartial): [boolean, st
   ) {
     return [false, `Invalid eventData data received: ${eventData}`];
   }
-  if (typeof eventData.id !== 'string' || !eventData.id) {
+  if (
+    typeof eventData.id !== 'string' ||
+    !eventData.id ||
+    eventData.id.length > MAX_COMMAND_ID_LENGTH
+  ) {
     return [false, `Invalid eventData.id: ${eventData.id}`];
   }
-  if (typeof eventData.command !== 'string' || !eventData.command) {
+  if (
+    typeof eventData.command !== 'string' ||
+    !eventData.command ||
+    eventData.command.length > MAX_COMMAND_LENGTH
+  ) {
     return [false, `Invalid eventData.command: ${eventData.command}`];
   }
-  if (!Array.isArray(eventData.args)) {
+  if (!Array.isArray(eventData.args) || eventData.args.length > MAX_COMMAND_ARGUMENTS) {
     return [false, `Invalid eventData.args: ${eventData.args}`];
   }
   if (
@@ -1601,13 +1617,29 @@ export function validateCommandData(eventData: CommandDataPartial): [boolean, st
     ];
   }
   for (const [key, value] of Object.entries(eventData.permissionSecrets)) {
-    if (typeof value !== 'number') {
+    if (
+      Object.keys(eventData.permissionSecrets).length > MAX_PERMISSION_SECRETS ||
+      key.length > MAX_PERMISSION_SECRET_NAME_LENGTH ||
+      typeof value !== 'number' ||
+      !Number.isFinite(value)
+    ) {
       return [false, `Invalid permission secret for ${key}: ${typeof value}`];
     }
   }
 
-  if (eventData.args.some(argument => typeof argument !== 'string')) {
-    return [false, 'Invalid eventData.args: arguments must be strings'];
+  if (
+    eventData.args.some(
+      argument =>
+        typeof argument !== 'string' ||
+        argument.includes('\0') ||
+        argument.length > MAX_COMMAND_ARGUMENT_LENGTH
+    ) ||
+    eventData.args.reduce(
+      (total, argument) => total + (typeof argument === 'string' ? argument.length : 0),
+      0
+    ) > MAX_COMMAND_ARGUMENT_BYTES
+  ) {
+    return [false, 'Invalid eventData.args: arguments exceed command limits'];
   }
   if (
     eventData.capability !== undefined &&

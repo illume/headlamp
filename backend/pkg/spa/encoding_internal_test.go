@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -52,6 +53,25 @@ func TestSetEncodingHeadersDoesNotFalsePositiveOnSimilarVaryToken(t *testing.T) 
 	if acceptCount != 1 {
 		t.Fatalf("expected Accept-Encoding to be added once, got %d in %v", acceptCount, vary)
 	}
+}
+
+func FuzzPickEncodingRejectsOutOfRangeQuality(f *testing.F) {
+	f.Add("2")
+	f.Add("-1")
+	f.Add("1.1")
+	f.Add("0.5")
+
+	f.Fuzz(func(t *testing.T, rawQuality string) {
+		quality, err := strconv.ParseFloat(rawQuality, 64)
+		if err != nil {
+			return
+		}
+
+		encoding := pickEncoding("br;q=" + rawQuality)
+		if (quality < 0 || quality > 1) && encoding != "" {
+			t.Fatalf("pickEncoding selected %q for invalid quality %q", encoding, rawQuality)
+		}
+	})
 }
 
 func TestTryBrotliSidecarRejectsInvalidPaths(t *testing.T) {

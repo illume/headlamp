@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import App from '../../../App';
 import DeviceClass from '../../../lib/k8s/deviceClass';
 import Pod from '../../../lib/k8s/pod';
@@ -394,5 +395,33 @@ describe('selectTopN', () => {
     const result = selectTopN(items, 3, x => x);
     const sorted = result.sort((a, b) => b - a);
     expect(sorted).toEqual([5, 5, 5]);
+  });
+
+  it('does not let an unscored item displace a higher finite score', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.oneof(fc.integer(), fc.constant(Number.NaN)), {
+          minLength: 2,
+          maxLength: 12,
+        }),
+        fc.integer({ min: 1, max: 11 }),
+        (scores, requestedCount) => {
+          const count = Math.min(requestedCount, scores.length - 1);
+          const comparable = (score: number) =>
+            Number.isNaN(score) ? Number.NEGATIVE_INFINITY : score;
+          const items = scores.map((score, index) => ({ index, score }));
+          const selected = selectTopN(items, count, item => item.score);
+          const selectedIndexes = new Set(selected.map(item => item.index));
+          const lowestSelected = Math.min(...selected.map(item => comparable(item.score)));
+          const omittedScores = items
+            .filter(item => !selectedIndexes.has(item.index))
+            .map(item => comparable(item.score));
+
+          expect(selected).toHaveLength(count);
+          expect(lowestSelected).toBeGreaterThanOrEqual(Math.max(...omittedScores));
+        }
+      ),
+      { seed: 20261230, examples: [[[Number.NaN, 1], 1]] }
+    );
   });
 });

@@ -68,6 +68,20 @@ describe('actionButtonsSlice', () => {
       );
       vi.restoreAllMocks();
     });
+
+    it('stores every valid simple action value, including null', () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(fc.constant(null), fc.string(), fc.boolean(), fc.integer()),
+          action => {
+            const nextState = reducer(initialState, setDetailsViewHeaderAction(action));
+            expect(nextState.headerActions).toHaveLength(1);
+            expect(nextState.headerActions[0].action).toBe(action);
+          }
+        ),
+        { seed: 20261230, examples: [[null]] }
+      );
+    });
   });
 
   describe('addDetailsViewHeaderActionsProcessor', () => {

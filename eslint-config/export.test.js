@@ -66,3 +66,19 @@ test('ESLint YAML export rejects tagged and non-finite values that JSON would co
     );
   }
 });
+
+test('ESLint YAML export rejects negative zero at generated nesting positions', () => {
+  const values = ['-0', '-0.0', '-0e3'];
+  for (const depth of [0, 1, 2, 8]) {
+    for (const value of values) {
+      let source = `value: ${value}\n`;
+      for (let index = 0; index < depth; index++) {
+        source = `level${index}:\n${source
+          .split('\n')
+          .map(line => (line ? `  ${line}` : line))
+          .join('\n')}`;
+      }
+      assert.throws(() => parseConfig(source), /only JSON-compatible YAML values/);
+    }
+  }
+});

@@ -17,13 +17,17 @@ limitations under the License.
 package clusterdiscovery
 
 import (
+	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/tools/clientcmd/api"
 )
 
 // FuzzNormalizeLabelSelector checks that accepted user selectors can be
@@ -99,6 +103,37 @@ func FuzzNormalizeNamespaces(f *testing.F) {
 			if errs := validation.IsDNS1123Label(namespace); len(errs) != 0 {
 				t.Fatalf("accepted invalid namespace %q: %v", namespace, errs)
 			}
+		}
+	})
+}
+
+func FuzzConnectionClusterRejectsInvalidPorts(f *testing.F) {
+	f.Add("0")
+	f.Add("65536")
+	f.Add("443")
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, rawPort string) {
+		rawURL := "https://example.com"
+		if rawPort != "" {
+			rawURL = fmt.Sprintf("%s:%s", rawURL, rawPort)
+		}
+
+		parsed, err := url.Parse(rawURL)
+		if err != nil {
+			return
+		}
+
+		port := parsed.Port()
+		if port == "" {
+			return
+		}
+
+		number, parseErr := strconv.ParseUint(port, 10, 16)
+		invalidPort := parseErr != nil || number == 0
+		_, clusterErr := ConnectionCluster(&api.Cluster{Server: rawURL})
+		if invalidPort && clusterErr == nil {
+			t.Fatalf("ConnectionCluster accepted invalid server port %q", port)
 		}
 	})
 }

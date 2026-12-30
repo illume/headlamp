@@ -30,7 +30,7 @@ function parseConfig(source) {
       return;
     }
     if (typeof value === 'number') {
-      if (Number.isFinite(value)) {
+      if (Number.isFinite(value) && !Object.is(value, -0)) {
         return;
       }
     } else if (Array.isArray(value) || isPlainObject(value)) {

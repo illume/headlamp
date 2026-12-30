@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -130,10 +131,19 @@ func parseInfoFromRequest(r *http.Request) (string, string, string, string) {
 }
 
 func getAuthToken(r *http.Request, clusterName string) (string, error) {
-	// Prefer the Authorization header. When the OIDC refresh middleware renews
-	// an expired token it sets Authorization, while the request cookie still
-	// holds the old one.
-	if bearerToken := auth.BearerTokenValue(r.Header.Get("Authorization")); bearerToken != "" {
+	// Prefer the Authorization header. Reject repeated, empty or comma-combined
+	// values rather than allowing Header.Get and cookie fallback to choose one
+	// credential from an ambiguous transport.
+	if headers, supplied := r.Header["Authorization"]; supplied {
+		if len(headers) != 1 {
+			return "", fmt.Errorf("unauthorized")
+		}
+
+		bearerToken := auth.BearerTokenValue(headers[0])
+		if bearerToken == "" || strings.Contains(bearerToken, ",") {
+			return "", fmt.Errorf("unauthorized")
+		}
+
 		return bearerToken, nil
 	}
 

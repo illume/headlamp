@@ -32,6 +32,8 @@ import { getNodeWeight, GraphEdge, GraphNode } from './graphModel';
 export function selectTopN<T>(items: T[], count: number, getScore: (item: T) => number): T[] {
   if (count <= 0) return [];
   if (items.length <= count) return items;
+  const comparableScore = (score: number) =>
+    Number.isNaN(score) ? Number.NEGATIVE_INFINITY : score;
 
   // Build a min-heap of size `count` so the smallest score is at index 0.
   // For each remaining item, if its score exceeds the heap minimum, replace it.
@@ -39,7 +41,7 @@ export function selectTopN<T>(items: T[], count: number, getScore: (item: T) => 
 
   // Fill heap with first `count` items
   for (let i = 0; i < count; i++) {
-    heap[i] = { item: items[i], score: getScore(items[i]) };
+    heap[i] = { item: items[i], score: comparableScore(getScore(items[i])) };
   }
 
   // Heapify (build min-heap)
@@ -49,7 +51,7 @@ export function selectTopN<T>(items: T[], count: number, getScore: (item: T) => 
 
   // Scan remaining items; push into heap if larger than current minimum
   for (let i = count; i < items.length; i++) {
-    const score = getScore(items[i]);
+    const score = comparableScore(getScore(items[i]));
     if (score > heap[0].score) {
       heap[0] = { item: items[i], score };
       siftDown(heap, 0, count);

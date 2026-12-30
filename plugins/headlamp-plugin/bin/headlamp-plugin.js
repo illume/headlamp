@@ -353,17 +353,27 @@ async function copyExtraDistFiles(packagePath = '.') {
     }
 
     const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-    const distFolder = path.resolve(packagePath, 'dist');
+    const packageRoot = fs.realpathSync(path.resolve(packagePath));
+    const distFolder = path.resolve(packageRoot, 'dist');
 
     // Create dist folder if it doesn't exist (although it should by this point)
     if (!fs.existsSync(distFolder)) {
       fs.mkdirSync(distFolder, { recursive: true });
     }
+    const realDistFolder = fs.realpathSync(distFolder);
+    const relativeDist = path.relative(packageRoot, realDistFolder);
+    if (
+      relativeDist === '..' ||
+      relativeDist.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativeDist)
+    ) {
+      throw new Error('Invalid extraDist directory: dist escapes the package directory');
+    }
 
     // Auto-detect and copy locales folder if it exists (for i18n support)
-    const localesPath = path.resolve(packagePath, 'locales');
+    const localesPath = path.resolve(packageRoot, 'locales');
     if (fs.existsSync(localesPath)) {
-      const targetLocalesPath = path.join(distFolder, 'locales');
+      const targetLocalesPath = path.join(realDistFolder, 'locales');
       console.log(`Auto-copying locales directory "${localesPath}" to "${targetLocalesPath}"`);
       fs.copySync(localesPath, targetLocalesPath);
     }
@@ -371,12 +381,20 @@ async function copyExtraDistFiles(packagePath = '.') {
     // Process manual extraDist configuration if it exists
     if (packageJson.headlamp && packageJson.headlamp.extraDist) {
       const extraDist = packageJson.headlamp.extraDist;
+      if (
+        typeof extraDist !== 'object' ||
+        extraDist === null ||
+        Array.isArray(extraDist) ||
+        Object.values(extraDist).some(source => typeof source !== 'string')
+      ) {
+        throw new Error('package.json headlamp.extraDist must be an object of string paths');
+      }
 
       // Process all entries in extraDist
       for (const [target, source] of Object.entries(extraDist)) {
         const normalizedTarget = target.replace(/[\\/]/g, path.sep);
-        const targetPath = path.resolve(distFolder, normalizedTarget);
-        const relativeTarget = path.relative(distFolder, targetPath);
+        const targetPath = path.resolve(realDistFolder, normalizedTarget);
+        const relativeTarget = path.relative(realDistFolder, targetPath);
         if (
           relativeTarget === '' ||
           relativeTarget === '..' ||
@@ -395,7 +413,7 @@ async function copyExtraDistFiles(packagePath = '.') {
           existingAncestor = path.dirname(existingAncestor);
         }
         const projectedTarget = path.resolve(fs.realpathSync(existingAncestor), ...missingSegments);
-        const relativeProjectedTarget = path.relative(fs.realpathSync(distFolder), projectedTarget);
+        const relativeProjectedTarget = path.relative(realDistFolder, projectedTarget);
         if (
           relativeProjectedTarget === '' ||
           relativeProjectedTarget === '..' ||
@@ -411,16 +429,35 @@ async function copyExtraDistFiles(packagePath = '.') {
         } catch (error) {
           if (error.code !== 'ENOENT') throw error;
         }
-        const sourcePath = path.resolve(packagePath, source);
+        const sourcePath = path.resolve(packageRoot, source);
+        const relativeSource = path.relative(packageRoot, sourcePath);
+        if (
+          relativeSource === '..' ||
+          relativeSource.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relativeSource) ||
+          path.posix.isAbsolute(source) ||
+          path.win32.isAbsolute(source)
+        ) {
+          throw new Error(`Invalid extraDist source "${source}"`);
+        }
 
         // Skip if source doesn't exist
         if (!fs.existsSync(sourcePath)) {
           console.warn(`Warning: extraDist source "${sourcePath}" does not exist, skipping.`);
           continue;
         }
+        const realSourcePath = fs.realpathSync(sourcePath);
+        const relativeRealSource = path.relative(packageRoot, realSourcePath);
+        if (
+          relativeRealSource === '..' ||
+          relativeRealSource.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relativeRealSource)
+        ) {
+          throw new Error(`Invalid extraDist source "${source}"`);
+        }
 
         // Skip if this is locales and we already auto-copied it
-        if (target === 'locales' && fs.existsSync(path.join(distFolder, 'locales'))) {
+        if (target === 'locales' && fs.existsSync(path.join(realDistFolder, 'locales'))) {
           console.log(`Skipping manual locales copy - already auto-copied`);
           continue;
         }
@@ -429,13 +466,13 @@ async function copyExtraDistFiles(packagePath = '.') {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 
         // Copy based on whether it's a directory or file
-        const sourceStats = fs.statSync(sourcePath);
+        const sourceStats = fs.statSync(realSourcePath);
         if (sourceStats.isDirectory()) {
-          console.log(`Copying extra directory "${sourcePath}" to "${targetPath}"`);
-          fs.copySync(sourcePath, targetPath);
+          console.log(`Copying extra directory "${realSourcePath}" to "${targetPath}"`);
+          fs.copySync(realSourcePath, targetPath);
         } else {
-          console.log(`Copying extra file "${sourcePath}" to "${targetPath}"`);
-          fs.copyFileSync(sourcePath, targetPath);
+          console.log(`Copying extra file "${realSourcePath}" to "${targetPath}"`);
+          fs.copyFileSync(realSourcePath, targetPath);
         }
       }
     }

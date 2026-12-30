@@ -17,6 +17,8 @@ limitations under the License.
 package portforward
 
 import (
+	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -137,4 +139,35 @@ func assertCanonicalPort(t *testing.T, field, value string) {
 	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != value {
 		t.Fatalf("accepted invalid %s %q", field, value)
 	}
+}
+
+func FuzzBuildPortForwardURLRejectsInvalidPorts(f *testing.F) {
+	f.Add("0")
+	f.Add("65536")
+	f.Add("443")
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, rawPort string) {
+		host := "https://example.com"
+		if rawPort != "" {
+			host = fmt.Sprintf("%s:%s", host, rawPort)
+		}
+
+		parsed, err := url.Parse(host)
+		if err != nil {
+			return
+		}
+
+		port := parsed.Port()
+		if port == "" {
+			return
+		}
+
+		number, parseErr := strconv.ParseUint(port, 10, 16)
+		invalidPort := parseErr != nil || number == 0
+		_, buildErr := buildPortForwardURL(host, "default", "pod", "80")
+		if invalidPort && buildErr == nil {
+			t.Fatalf("buildPortForwardURL accepted invalid host port %q", port)
+		}
+	})
 }

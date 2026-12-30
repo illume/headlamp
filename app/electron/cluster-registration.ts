@@ -156,8 +156,13 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 /** Returns whether an identifier is nonempty, trimmed, and free of control characters. */
-function isCanonicalIdentifier(value: unknown): value is string {
-  return isNonEmptyString(value) && value === value.trim() && !/[\u0000-\u001f\u007f]/.test(value);
+function isCanonicalIdentifier(value: unknown, maxLength = 1024): value is string {
+  return (
+    isNonEmptyString(value) &&
+    value.length <= maxLength &&
+    value === value.trim() &&
+    !/[\u0000-\u001f\u007f]/.test(value)
+  );
 }
 
 /**
@@ -173,6 +178,7 @@ export function isClusterRegistrationRequest(data: unknown): data is ClusterRegi
   const request = data as Record<string, unknown>;
   return (
     typeof request.provider === 'string' &&
+    request.provider.length <= 128 &&
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(request.provider) &&
     request.options !== undefined &&
     typeof request.capabilitySecret === 'string' &&
@@ -204,11 +210,12 @@ export function isAzureClusterRegistrationOptions(
         'clusterType',
       ].includes(key)
     ) &&
-    isCanonicalIdentifier(request.subscriptionId) &&
+    isCanonicalIdentifier(request.subscriptionId, 128) &&
     isCanonicalIdentifier(request.resourceGroup) &&
     isCanonicalIdentifier(request.clusterName) &&
     typeof request.isAzureRBACEnabled === 'boolean' &&
-    (request.managedNamespace === undefined || isCanonicalIdentifier(request.managedNamespace)) &&
+    (request.managedNamespace === undefined ||
+      isCanonicalIdentifier(request.managedNamespace, 253)) &&
     (request.clusterType === undefined ||
       request.clusterType === 'aks' ||
       request.clusterType === 'aksarc') &&

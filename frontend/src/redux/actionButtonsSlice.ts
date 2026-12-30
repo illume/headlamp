@@ -138,7 +138,9 @@ export const actionButtonsSlice = createSlice({
     setDetailsViewHeaderAction(state, action: PayloadAction<HeaderActionType | HeaderAction>) {
       let headerAction = action.payload as HeaderAction;
 
-      if (headerAction.id === undefined) {
+      if (headerAction === null) {
+        headerAction = { id: '', action: null };
+      } else if (headerAction.id === undefined) {
         if (headerAction.action === undefined) {
           headerAction = { id: '', action: headerAction as unknown as HeaderActionType };
         } else {

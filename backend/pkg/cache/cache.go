@@ -218,21 +218,31 @@ func (c *cache[T]) GetAll(ctx context.Context, selectFunc Matcher) (map[string]T
 	}
 
 	c.lock.RLock()
-	defer c.lock.RUnlock()
-
 	if err := ctx.Err(); err != nil {
+		c.lock.RUnlock()
 		return nil, err
 	}
 
 	values := make(map[string]T)
+	now := time.Now()
 
 	for key, value := range c.store {
-		if selectFunc != nil && !selectFunc(key) {
-			continue
+		if value.expiresAt.IsZero() || value.expiresAt.After(now) {
+			values[key] = value.value
+		}
+	}
+
+	c.lock.RUnlock()
+
+	for key := range values {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
-		if (value.expiresAt.IsZero()) || (!value.expiresAt.IsZero() && value.expiresAt.After(time.Now())) {
-			values[key] = value.value
+		// Matchers are caller-provided and may update the same cache. Never
+		// invoke them while holding a cache lock.
+		if selectFunc != nil && !selectFunc(key) {
+			delete(values, key)
 		}
 	}
 

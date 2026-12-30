@@ -100,6 +100,40 @@ func FuzzUpdateIfMatcherCanInspectCache(f *testing.F) {
 	})
 }
 
+func FuzzGetAllMatcherCanUpdateCache(f *testing.F) {
+	f.Add("")
+	f.Add("key")
+
+	f.Fuzz(func(t *testing.T, key string) {
+		if len(key) > 256 {
+			t.Skip()
+		}
+
+		c := New[string]()
+		if err := c.Set(t.Context(), key, "value"); err != nil {
+			t.Fatal(err)
+		}
+
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.GetAll(t.Context(), func(string) bool {
+				return c.Set(t.Context(), key+"-matcher", "updated") == nil
+			})
+			done <- err
+		}()
+
+		select {
+		case err := <-done:
+			_ = c.Close()
+			if err != nil {
+				t.Fatalf("GetAll matcher updating cache failed: %v", err)
+			}
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("GetAll matcher deadlocked while updating the cache")
+		}
+	})
+}
+
 func FuzzCacheHonorsCanceledContext(f *testing.F) {
 	f.Add("", "")
 

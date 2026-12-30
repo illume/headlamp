@@ -18,6 +18,8 @@ package serviceproxy
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 )
@@ -78,4 +80,21 @@ func mustParseOrigin(t *testing.T, rawURL string) *url.URL {
 	}
 
 	return parsed
+}
+
+func FuzzGetAuthTokenRejectsAmbiguousHeaders(f *testing.F) {
+	f.Add("")
+	f.Add("token")
+	f.Add("token-1,token-2")
+
+	f.Fuzz(func(t *testing.T, value string) {
+		req := httptest.NewRequest("GET", "https://headlamp.example/", nil)
+		req.Header["Authorization"] = []string{"Bearer " + value, "Bearer " + value}
+		req.AddCookie(&http.Cookie{Name: "headlamp-auth-cluster.0", Value: "cookie-token"})
+
+		token, err := getAuthToken(req, "cluster")
+		if err == nil {
+			t.Fatalf("ambiguous Authorization headers returned token %q", token)
+		}
+	})
 }

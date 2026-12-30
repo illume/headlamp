@@ -46,7 +46,8 @@ export function getBaseUrl(): string {
     baseUrl = import.meta.env.PUBLIC_URL ? import.meta.env.PUBLIC_URL : '';
   }
 
-  if (baseUrl === './' || baseUrl === '.' || baseUrl === '/') {
+  baseUrl = baseUrl.replace(/\/+$/, '');
+  if (baseUrl === '.' || baseUrl === '') {
     baseUrl = '';
   }
   return baseUrl;

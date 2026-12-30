@@ -22,6 +22,14 @@ const path = require('node:path');
 const appDir = path.resolve(__dirname, '..');
 const ICON_EXTENSIONS = new Set(['.png', '.ico', '.icns', '.svg']);
 
+function isPathWithin(root, candidate) {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
+}
+
 function assertRealDirectory(directory, label) {
   let stat;
   try {
@@ -87,14 +95,13 @@ function copyPlugins({
   sourceDir = path.resolve(appDir, '../.plugins'),
   destinationDir = path.resolve(appDir, 'build/.plugins'),
 } = {}) {
-  fs.rmSync(destinationDir, { recursive: true, force: true });
-  fs.mkdirSync(destinationDir, { recursive: true });
-
   let stat;
   try {
     stat = fs.lstatSync(sourceDir);
   } catch (err) {
     if (err && err.code === 'ENOENT') {
+      fs.rmSync(destinationDir, { recursive: true, force: true });
+      fs.mkdirSync(destinationDir, { recursive: true });
       return;
     }
     throw err;
@@ -102,6 +109,11 @@ function copyPlugins({
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error(`Plugins source path must be a real directory: ${sourceDir}`);
   }
+  if (isPathWithin(sourceDir, destinationDir) || isPathWithin(destinationDir, sourceDir)) {
+    throw new Error('Plugins source and destination paths must not contain one another');
+  }
+  fs.rmSync(destinationDir, { recursive: true, force: true });
+  fs.mkdirSync(destinationDir, { recursive: true });
   copyDirectoryTree(sourceDir, destinationDir);
 }
 

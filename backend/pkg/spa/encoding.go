@@ -53,7 +53,8 @@ func pickEncoding(acceptEncoding string) string {
 		}
 
 		name, params := splitEncoding(token)
-		if hasZeroQ(params) {
+		quality, valid := encodingQuality(params)
+		if valid && quality == 0 {
 			disabled[strings.ToLower(name)] = true
 		}
 	}
@@ -65,8 +66,9 @@ func pickEncoding(acceptEncoding string) string {
 		}
 
 		name, params := splitEncoding(token)
-		// q=0 disables this encoding even if it would otherwise match.
-		if hasZeroQ(params) {
+		quality, valid := encodingQuality(params)
+		// Invalid quality values and q=0 do not negotiate the encoding.
+		if !valid || quality == 0 {
 			continue
 		}
 
@@ -99,9 +101,12 @@ func splitEncoding(token string) (string, string) {
 	return token, ""
 }
 
-// hasZeroQ reports whether an Accept-Encoding parameter list contains q=0
-// (or any case/whitespace variant such as "Q = 0", "q=0.0", "q=0.000").
-func hasZeroQ(params string) bool {
+// encodingQuality parses the q parameter from an Accept-Encoding member.
+// Values outside the RFC qvalue grammar are invalid.
+func encodingQuality(params string) (float64, bool) {
+	quality := 1.0
+	found := false
+
 	for _, p := range strings.Split(params, ";") {
 		p = strings.TrimSpace(p)
 
@@ -111,33 +116,50 @@ func hasZeroQ(params string) bool {
 		}
 
 		key := strings.ToLower(strings.TrimSpace(p[:eq]))
-		val := strings.TrimSpace(p[eq+1:])
-
 		if key != "q" {
 			continue
 		}
 
-		// "0", "0.", "0.0", "0.000" all mean disabled. Anything with a
-		// non-zero digit anywhere means a positive (or malformed) weight.
-		if val == "" {
-			continue
+		if found {
+			return 0, false
 		}
 
-		isZero := true
+		found = true
+		value := strings.TrimSpace(p[eq+1:])
 
-		for _, r := range val {
-			if r >= '1' && r <= '9' {
-				isZero = false
-				break
+		switch value {
+		case "0":
+			quality = 0
+		case "1":
+			quality = 1
+		default:
+			whole, fraction, hasFraction := strings.Cut(value, ".")
+			if !hasFraction || (whole != "0" && whole != "1") || len(fraction) > 3 {
+				return 0, false
 			}
-		}
 
-		if isZero {
-			return true
+			for _, digit := range fraction {
+				if digit < '0' || digit > '9' || whole == "1" && digit != '0' {
+					return 0, false
+				}
+			}
+
+			quality = 0
+			if whole == "1" {
+				quality = 1
+			} else {
+				for _, digit := range fraction {
+					quality = quality*10 + float64(digit-'0')
+				}
+
+				for range len(fraction) {
+					quality /= 10
+				}
+			}
 		}
 	}
 
-	return false
+	return quality, true
 }
 
 // encodingExt returns the filename suffix (".br") for a given negotiated

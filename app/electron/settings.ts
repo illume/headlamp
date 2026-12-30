@@ -40,6 +40,15 @@ function getAdminSettingsDirectoryName(productName: string, platform: NodeJS.Pla
   if (!safeName) {
     return platform === 'linux' ? 'headlamp' : 'Headlamp';
   }
+  const extensionStart = safeName.indexOf('.');
+  const base = extensionStart === -1 ? safeName : safeName.slice(0, extensionStart);
+  if (
+    platform === 'win32' &&
+    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base.replace(/[ .]+$/, ''))
+  ) {
+    const extension = extensionStart === -1 ? '' : safeName.slice(extensionStart);
+    return `${base}-app${extension}`;
+  }
   return platform === 'linux' ? getAdminSettingsName(safeName) : safeName;
 }
 

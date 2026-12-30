@@ -480,6 +480,15 @@ func buildPortForwardURL(host, namespace, podName, targetPort string) (*url.URL,
 		return nil, fmt.Errorf("invalid REST config host %q: expected an HTTP(S) URL without userinfo or fragment", host)
 	}
 
+	if port := hostURL.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || number == 0 {
+			return nil, fmt.Errorf("invalid REST config host %q: port must be between 1 and 65535", host)
+		}
+	} else if strings.HasSuffix(hostURL.Host, ":") {
+		return nil, fmt.Errorf("invalid REST config host %q: port must be between 1 and 65535", host)
+	}
+
 	prefix := strings.TrimSuffix(hostURL.Path, "/")
 	escapedPrefix := ""
 	if hostURL.RawPath != "" {

@@ -153,7 +153,7 @@ export const shortcutsSlice = createSlice({
   reducers: {
     setShortcut(state, action: PayloadAction<{ id: string; key: string }>) {
       const { id, key } = action.payload;
-      if (state.shortcuts[id]) {
+      if (Object.prototype.hasOwnProperty.call(state.shortcuts, id)) {
         state.shortcuts[id] = { ...state.shortcuts[id], key };
         const toStore: Record<string, { key: string }> = {};
         for (const shortcutId in state.shortcuts) {
@@ -164,7 +164,7 @@ export const shortcutsSlice = createSlice({
     },
     resetShortcut(state, action: PayloadAction<string>) {
       const id = action.payload;
-      if (state.shortcuts[id]) {
+      if (Object.prototype.hasOwnProperty.call(state.shortcuts, id)) {
         state.shortcuts[id] = {
           ...state.shortcuts[id],
           key: state.shortcuts[id].defaultKey,
