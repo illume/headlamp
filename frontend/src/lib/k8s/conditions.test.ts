@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ConditionLike, getTopCondition, isConditionTrue } from './conditions';
 
@@ -88,6 +89,24 @@ describe('getTopCondition', () => {
     const conditions = [condition('Upgrading', 'True'), condition('Available', 'True')];
 
     expect(getTopCondition(conditions, priority)).toBe('Available');
+  });
+
+  it('chooses unprioritised conditions independently of API order', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.string({ minLength: 1, maxLength: 12 }), {
+          minLength: 2,
+          maxLength: 2,
+        }),
+        types => {
+          const conditions = types.map(type => condition(type, 'True'));
+          expect(getTopCondition(conditions, priority)).toBe(
+            getTopCondition([...conditions].reverse(), priority)
+          );
+        }
+      ),
+      { seed: 20261230, examples: [[['UnrelatedA', 'UnrelatedB']]] }
+    );
   });
 
   it('returns undefined when nothing is met, leaving the fallback to the caller', () => {

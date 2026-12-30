@@ -91,6 +91,9 @@ export function isProtocolUrl(value: string, protocolScheme: string): boolean {
     return (
       url.protocol === `${protocolScheme.toLowerCase()}:` &&
       url.hostname !== '' &&
+      url.hostname !== '.' &&
+      url.hostname !== '..' &&
+      !url.hostname.includes('%') &&
       url.username === '' &&
       url.password === ''
     );

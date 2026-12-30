@@ -17,6 +17,7 @@ limitations under the License.
 package auth_test
 
 import (
+	"net/http"
 	"regexp"
 	"testing"
 	"unicode/utf8"
@@ -42,6 +43,7 @@ func FuzzSanitizeClusterName(f *testing.F) {
 	f.Add("___underscores___")
 	f.Add("UPPERCASE")
 	f.Add("MixedCase123")
+	f.Add("!")
 
 	validCharsRegex := regexp.MustCompile(`^[a-zA-Z0-9\-_]*$`)
 
@@ -78,10 +80,47 @@ func FuzzSanitizeClusterName(f *testing.F) {
 			t.Errorf("SanitizeClusterName is not idempotent: first=%q, second=%q", result, result2)
 		}
 
-		// Invariant 6: Result length should never exceed input length (sanitization only removes characters)
-		if len(input) > 0 && len(result) > len(input) {
-			t.Errorf("SanitizeClusterName(%q) returned result longer than input: input_len=%d, result_len=%d",
-				input, len(input), len(result))
+		// Every non-empty cluster must retain a usable cookie-name component.
+		if input != "" && result == "" {
+			t.Errorf("SanitizeClusterName(%q) returned an empty cookie name", input)
 		}
 	})
+}
+
+func FuzzCookiePathSurvivesHeaderSerialization(f *testing.F) {
+	f.Add("")
+	f.Add("cluster")
+	f.Add(";")
+
+	f.Fuzz(func(t *testing.T, cluster string) {
+		if len(cluster) > 256 {
+			t.Skip()
+		}
+
+		path := auth.GetCookiePath("", cluster)
+		serialized := (&http.Cookie{Name: "headlamp", Value: "token", Path: path}).String()
+
+		req := &http.Request{Header: http.Header{"Cookie": {}}}
+		_ = req
+
+		headerPath := ""
+		const marker = "; Path="
+		if index := indexString(serialized, marker); index >= 0 {
+			headerPath = serialized[index+len(marker):]
+		}
+
+		if headerPath != path {
+			t.Errorf("cookie path %q serialized as %q", path, headerPath)
+		}
+	})
+}
+
+func indexString(value, marker string) int {
+	for index := 0; index+len(marker) <= len(value); index++ {
+		if value[index:index+len(marker)] == marker {
+			return index
+		}
+	}
+
+	return -1
 }

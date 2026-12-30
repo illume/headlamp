@@ -47,7 +47,8 @@ var errMultiplePortForwardCredentials = errors.New(
 func portForwardOwnerKey(contextKey string, cluster *api.Cluster, user authenticationv1.UserInfo) string {
 	authority := fmt.Sprintf("%q:%q:%t:%q:%q:%q", cluster.Server, cluster.TLSServerName,
 		cluster.InsecureSkipTLSVerify, cluster.CertificateAuthority, cluster.CertificateAuthorityData, cluster.ProxyURL)
-	identity := fmt.Sprintf("%q:%q:%q:%q", contextKey, authority, user.Username, user.UID)
+	identity := fmt.Sprintf("%q:%q:%q:%q:%q:%q", contextKey, authority, user.Username, user.UID,
+		user.Groups, user.Extra)
 
 	return fmt.Sprintf("portforward-owner:%x", sha256.Sum256([]byte(identity)))
 }

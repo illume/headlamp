@@ -29,6 +29,7 @@ import (
 	"hash/fnv"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -1265,6 +1266,27 @@ func repositoryURLsEqual(first, second string) bool {
 	if firstErr != nil || secondErr != nil {
 		return filepath.Clean(first) == filepath.Clean(second)
 	}
+
+	normalizeRepositoryURL := func(parsed *url.URL) {
+		parsed.Scheme = strings.ToLower(parsed.Scheme)
+		hostname := strings.ToLower(parsed.Hostname())
+		port := parsed.Port()
+		if (parsed.Scheme == "http" && port == "80") ||
+			(parsed.Scheme == "https" && port == "443") {
+			port = ""
+		}
+
+		if port != "" {
+			parsed.Host = net.JoinHostPort(hostname, port)
+		} else if strings.Contains(hostname, ":") {
+			parsed.Host = "[" + hostname + "]"
+		} else {
+			parsed.Host = hostname
+		}
+	}
+
+	normalizeRepositoryURL(firstURL)
+	normalizeRepositoryURL(secondURL)
 
 	if firstURL.Path == "" {
 		firstURL.Path = "/"

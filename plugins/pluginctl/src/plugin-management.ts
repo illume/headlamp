@@ -2665,6 +2665,9 @@ async function downloadAndExtractSingleArchive(
   if (!validateArchiveURL(archiveURL)) {
     throw new Error('Invalid plugin/archive-url:' + archiveURL);
   }
+  if (/[\u0000-\u001f\u007f]/.test(archiveURL)) {
+    throw new Error('Invalid file name in archive URL');
+  }
 
   if (!archiveURL || !archiveChecksum) {
     throw new Error('Invalid plugin metadata. Please check the plugin details.');
@@ -2689,7 +2692,13 @@ async function downloadAndExtractSingleArchive(
     } catch {
       throw new Error('Invalid file name in archive URL');
     }
-    if (decoded === '.' || decoded === '..') {
+    if (
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      /[\u0000-\u001f\u007f]/.test(decoded)
+    ) {
       throw new Error('Invalid file name in archive URL');
     }
   }
@@ -2814,8 +2823,7 @@ async function downloadAndExtractSingleArchive(
     if (
       fileName.includes('..') ||
       fileName.includes('/') ||
-      fileName.startsWith('/') ||
-      fileName.startsWith('\\') ||
+      fileName.includes('\\') ||
       fileName === '' ||
       fileName === '.' ||
       fileName === '..'

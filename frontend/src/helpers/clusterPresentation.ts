@@ -183,10 +183,13 @@ export function getClusterSourceLabel(cluster: Cluster, sources: ClusterSourceVi
  */
 function resolveSourceLabel(cluster: Cluster, view?: ClusterSourceView): string {
   const source = getClusterSource(cluster);
+  const legacyLabel = Object.prototype.hasOwnProperty.call(legacyLabels, source)
+    ? legacyLabels[source]
+    : undefined;
   return (
     view?.label ||
-    (source === 'cluster_inventory' ? legacyLabels[source] : cluster.meta_data?.sourceLabel) ||
-    legacyLabels[source] ||
+    (source === 'cluster_inventory' ? legacyLabel : cluster.meta_data?.sourceLabel) ||
+    legacyLabel ||
     source
   );
 }

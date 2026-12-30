@@ -21,10 +21,41 @@ const YAML = require('yaml');
 
 function parseConfig(source) {
   const config = YAML.parse(source);
-  if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+  if (!isPlainObject(config)) {
     throw new Error('ESLint configuration must be a YAML object');
   }
+  const ancestors = new Set();
+  function validateJson(value) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+      return;
+    }
+    if (typeof value === 'number') {
+      if (Number.isFinite(value)) {
+        return;
+      }
+    } else if (Array.isArray(value) || isPlainObject(value)) {
+      if (ancestors.has(value)) {
+        throw new Error('ESLint configuration cannot contain cyclic YAML aliases');
+      }
+      ancestors.add(value);
+      for (const child of Object.values(value)) {
+        validateJson(child);
+      }
+      ancestors.delete(value);
+      return;
+    }
+    throw new Error('ESLint configuration must contain only JSON-compatible YAML values');
+  }
+  validateJson(config);
   return config;
+}
+
+function isPlainObject(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 function exportConfig(config) {

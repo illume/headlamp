@@ -43,14 +43,14 @@ interface MetricValueStatus {
   value?: string;
 }
 
-function metricValueStatus(status: MetricValueStatus, t: Function): string {
-  if (status.averageUtilization !== undefined && status.averageUtilization !== null) {
+function metricValueStatus(status: MetricValueStatus | undefined, t: Function): string {
+  if (status?.averageUtilization !== undefined && status.averageUtilization !== null) {
     return `${status.averageUtilization}%`;
   }
-  if (status.averageValue) {
+  if (status?.averageValue) {
     return `${status.averageValue}`;
   }
-  if (status.value) {
+  if (status?.value) {
     return `${status.value}`;
   }
   return t('translation|<unknown>');
@@ -297,10 +297,10 @@ function currentMetricHasIdentity(status: CurrentMetricStatus): boolean {
       );
     case 'Object':
       return (
-        typeof status.object?.metric.name === 'string' &&
-        typeof status.object.describedObject?.apiVersion === 'string' &&
-        typeof status.object.describedObject.kind === 'string' &&
-        typeof status.object.describedObject.name === 'string'
+        typeof status.object?.metric?.name === 'string' &&
+        typeof status.object?.describedObject?.apiVersion === 'string' &&
+        typeof status.object?.describedObject.kind === 'string' &&
+        typeof status.object?.describedObject.name === 'string'
       );
     default:
       return false;

@@ -19,7 +19,11 @@ export function formatOffset(offset: number) {
   if (!Number.isFinite(offset)) {
     return '';
   }
-  const minutes = Math.round(Math.abs(offset) * 60);
+  const absoluteMinutes = Math.abs(offset) * 60;
+  if (!Number.isFinite(absoluteMinutes)) {
+    return '';
+  }
+  const minutes = Math.round(absoluteMinutes);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   const sign = offset < 0 && minutes !== 0 ? '-' : '+';

@@ -1155,6 +1155,12 @@ export function applyPlatformMetadata<T extends object>(config: T, manifest: unk
     mac: new Set(commonAllowedFields),
     win: new Set(commonAllowedFields),
   };
+  const supportedPlatforms = new Set(Object.keys(allowedFields));
+  for (const platform of Object.keys(platforms)) {
+    if (!supportedPlatforms.has(platform)) {
+      throw new Error(`Unsupported build manifest platform: ${platform}`);
+    }
+  }
   const configRecord = config as Record<string, unknown>;
   const result: Record<string, unknown> = { ...configRecord };
   for (const platform of ['linux', 'mac', 'win'] as const) {

@@ -18,6 +18,7 @@ limitations under the License.
 package clusterdiscovery
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,7 @@ func FuzzNormalizeServerURL(f *testing.F) {
 	f.Add("/")
 	f.Add("not a url")
 	f.Add("://bad")
+	f.Add("http://a?")
 
 	f.Fuzz(func(t *testing.T, host string) {
 		if len(host) > maxNormalizeServerURLFuzzInputLen {
@@ -47,6 +49,13 @@ func FuzzNormalizeServerURL(f *testing.F) {
 		// Invariant: result should not end with a trailing slash.
 		if strings.HasSuffix(result, "/") {
 			t.Errorf("normalizeServerURL(%q) = %q ends with a trailing slash", host, result)
+		}
+
+		parsed, err := url.Parse(result)
+		if err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+				t.Errorf("normalizeServerURL(%q) = %q retained query or fragment", host, result)
+			}
 		}
 	})
 }

@@ -51,3 +51,18 @@ test('ESLint YAML export preserves __proto__ keys as own properties', () => {
     assert.equal(actual.__proto__, 'safe');
   }
 });
+
+test('ESLint YAML export rejects tagged and non-finite values that JSON would corrupt', () => {
+  for (const source of [
+    'rules: !!set {eqeqeq: null}',
+    'settings: !!omap [{name: value}]',
+    'date: !!timestamp 2020-01-01',
+    'limit: .inf',
+  ]) {
+    assert.throws(
+      () => parseConfig(source),
+      /only JSON-compatible YAML values/,
+      `accepted ${source}`
+    );
+  }
+});

@@ -28,3 +28,19 @@ test('checksum parser rejects invalid UTF-8 and NUL filenames', () => {
     /Invalid or duplicate/
   );
 });
+
+test('checksum parser rejects control characters instead of silently changing filenames', () => {
+  const hash = 'd'.repeat(64);
+  for (let code = 0; code < 32; code++) {
+    const character = String.fromCharCode(code);
+    assert.throws(
+      () => parseChecksums(Buffer.from(`${hash}  before${character}after`)),
+      /Invalid or duplicate/,
+      `accepted control U+${code.toString(16).padStart(4, '0')}`
+    );
+  }
+  assert.throws(
+    () => parseChecksums(Buffer.from(`${hash}  before\u007fafter`)),
+    /Invalid or duplicate/
+  );
+});

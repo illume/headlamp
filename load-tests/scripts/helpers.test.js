@@ -71,3 +71,29 @@ test('batchApply rejects non-positive and fractional batch sizes', () => {
     );
   }
 });
+
+test('batchApply validates every document before starting a partial apply', () => {
+  const calls = [];
+  const { batchApply } = loadHelpersWithExecSync((command, options) => {
+    calls.push({ command, options });
+  });
+  const invalidDocuments = [undefined, null, 1, {}, '', ' \n\t', Symbol('document')];
+
+  for (const invalid of invalidDocuments) {
+    assert.throws(
+      () => batchApply(['first', invalid], 1),
+      new TypeError('yamls must be an array of non-empty strings')
+    );
+  }
+  assert.throws(
+    () => batchApply({ length: 1, 0: 'first' }),
+    new TypeError('yamls must be an array of non-empty strings')
+  );
+  const sparse = ['first'];
+  sparse.length = 2;
+  assert.throws(
+    () => batchApply(sparse),
+    new TypeError('yamls must be an array of non-empty strings')
+  );
+  assert.deepEqual(calls, []);
+});

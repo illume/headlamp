@@ -369,6 +369,49 @@ describe('HPA class', () => {
     expect(hpa.metrics(mockT).map(metric => metric.value)).toEqual(['500m/1', '512Mi/1Gi']);
   });
 
+  it('ignores malformed partial current-metric identities without throwing', () => {
+    fc.assert(
+      fc.property(
+        fc.option(fc.string({ minLength: 1, maxLength: 12 }), { nil: undefined }),
+        metricName => {
+          const hpa = new HPA({
+            ...mockHpaData,
+            spec: {
+              ...mockHpaData.spec,
+              metrics: [
+                {
+                  type: 'Object',
+                  object: {
+                    metric: { name: 'requests' },
+                    describedObject: {
+                      apiVersion: 'networking.k8s.io/v1',
+                      kind: 'Ingress',
+                      name: 'web',
+                    },
+                    target: { type: 'Value', value: '1' },
+                  },
+                },
+              ],
+            },
+            status: {
+              ...mockHpaData.status,
+              currentMetrics: [
+                {
+                  type: 'Object',
+                  object: metricName === undefined ? {} : { metric: { name: metricName } },
+                },
+              ],
+            },
+          } as any);
+
+          expect(() => hpa.metrics(mockT)).not.toThrow();
+          expect(hpa.metrics(mockT)[0].value).toBe('<unknown>/1');
+        }
+      ),
+      { seed: 20261230, examples: [[undefined]] }
+    );
+  });
+
   it('is invariant to current metric ordering', () => {
     fc.assert(
       fc.property(

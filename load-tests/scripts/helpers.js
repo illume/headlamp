@@ -45,6 +45,14 @@ function batchApply(yamls, batchSize = 500) {
   if (!Number.isInteger(batchSize) || batchSize <= 0) {
     throw new RangeError('batchSize must be a positive integer');
   }
+  if (!Array.isArray(yamls)) {
+    throw new TypeError('yamls must be an array of non-empty strings');
+  }
+  for (const yaml of yamls) {
+    if (typeof yaml !== 'string' || yaml.trim().length === 0) {
+      throw new TypeError('yamls must be an array of non-empty strings');
+    }
+  }
 
   const totalBatches = Math.ceil(yamls.length / batchSize);
   for (let i = 0; i < yamls.length; i += batchSize) {

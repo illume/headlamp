@@ -17,6 +17,10 @@
 import { describe, expect, test } from 'vitest';
 import { serverForCluster } from './dynamicClusterSecurityHelpers';
 
+const credentialedServers = ['identity:credential', ':credential', 'identity@'].map(
+  authority => 'https://' + authority + '@cluster.example'
+);
+
 describe('serverForCluster', () => {
   test.each([
     null,
@@ -31,6 +35,7 @@ describe('serverForCluster', () => {
     { clusters: [{ name: 'test', server: 'cluster.example' }] },
     { clusters: [{ name: 'test', server: 'file:///kubeconfig' }] },
     { clusters: [{ name: 'test', server: 'javascript:alert(1)' }] },
+    { clusters: [{ name: 'test', server: 'https://cluster.example/#fragment' }] },
   ])(
     'reports missing clusters for malformed config %j',
     async body => {
@@ -53,4 +58,16 @@ describe('serverForCluster', () => {
 
     await expect(serverForCluster(request, 'test')).resolves.toBe(server);
   });
+
+  test.each([...credentialedServers, 'https://cluster.example:6443/base#watch'])(
+    'rejects credentials or fragments in API server URL %s',
+    async server => {
+      const request = {
+        get: async () => ({ json: async () => ({ clusters: [{ name: 'test', server }] }) }),
+      };
+      await expect(serverForCluster(request, 'test')).rejects.toThrow(
+        'Cluster test did not expose a server in /config'
+      );
+    }
+  );
 });

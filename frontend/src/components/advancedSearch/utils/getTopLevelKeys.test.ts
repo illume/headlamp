@@ -39,4 +39,32 @@ describe('getTopLevelKeys', () => {
       { seed: 20261230, numRuns: 100 }
     );
   });
+
+  it('ignores array entries while collecting object keys', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.oneof(
+            fc.dictionary(fc.string({ minLength: 1, maxLength: 6 }), fc.jsonValue()),
+            fc.array(fc.jsonValue(), { maxLength: 4 }),
+            fc.constant(null)
+          ),
+          { maxLength: 8 }
+        ),
+        items => {
+          const expected = [
+            ...new Set(
+              items.flatMap(item =>
+                item !== null && typeof item === 'object' && !Array.isArray(item)
+                  ? Object.keys(item)
+                  : []
+              )
+            ),
+          ];
+          expect(getTopLevelKeys(items)).toEqual(expected);
+        }
+      ),
+      { seed: 20261230 }
+    );
+  });
 });

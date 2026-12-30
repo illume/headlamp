@@ -111,7 +111,12 @@ export async function serverForCluster(
   } catch {
     throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hash !== ''
+  ) {
     throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
   }
   return server;

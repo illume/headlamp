@@ -14,15 +14,28 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { createInstance } from 'i18next';
 import { Cluster } from '../lib/k8s/cluster';
 import {
   createClusterPresentation,
   getClusterDisplayName,
   getClusterSearchText,
+  getClusterSourceLabel,
   getClusterSourceViews,
   translateClusterLabel,
 } from './clusterPresentation';
+
+it('does not resolve Object.prototype names as legacy source labels', () => {
+  fc.assert(
+    fc.property(fc.constantFrom('__proto__', 'constructor', 'toString'), source => {
+      expect(
+        getClusterSourceLabel({ name: 'cluster', auth_type: '', meta_data: { source } })
+      ).toBe(source);
+    }),
+    { seed: 20261230, examples: [['__proto__']] }
+  );
+});
 
 const sources = [
   {

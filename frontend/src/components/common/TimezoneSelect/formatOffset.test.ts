@@ -50,6 +50,23 @@ describe('formatOffset', () => {
     expect(formatOffset(value)).toBe('');
   });
 
+  it('never formats finite offsets with overflowing minute arithmetic', () => {
+    fc.assert(
+      fc.property(
+        fc.double({
+          min: -Number.MAX_VALUE,
+          max: Number.MAX_VALUE,
+          noNaN: true,
+          noDefaultInfinity: true,
+        }),
+        offset => {
+          expect(formatOffset(offset)).not.toMatch(/NaN|Infinity/);
+        }
+      ),
+      { seed: 20261230, examples: [[Number.MAX_VALUE]] }
+    );
+  });
+
   // None of these zones has daylight saving time, so their offset is the same all year.
   it.each([
     ['UTC', '+0'],

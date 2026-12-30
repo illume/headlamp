@@ -339,6 +339,20 @@ function readPolicyFile(filename: string): {
   }
 }
 
+function isAbsoluteManagedSettingsPath(filename: string, platform: NodeJS.Platform): boolean {
+  if (filename.includes('\0')) {
+    return false;
+  }
+  if (platform === 'win32') {
+    return (
+      path.isAbsolute(filename) ||
+      (path.win32.isAbsolute(filename) &&
+        (/^[A-Za-z]:[\\/]/.test(filename) || /^\\\\[^\\]+\\[^\\]+/.test(filename)))
+    );
+  }
+  return path.posix.isAbsolute(filename);
+}
+
 /**
  * Materializes browser-visible administrator settings outside the secret-capable path.
  * @param policy - Parsed managed policy containing backend and browser settings.
@@ -425,7 +439,11 @@ export async function loadManagedPolicy(options: {
     }
   }
 
-  if (!policy && env.HEADLAMP_ADMIN_SETTINGS) {
+  if (
+    !policy &&
+    env.HEADLAMP_ADMIN_SETTINGS &&
+    isAbsoluteManagedSettingsPath(env.HEADLAMP_ADMIN_SETTINGS, platform)
+  ) {
     const explicitPath = env.HEADLAMP_ADMIN_SETTINGS;
     const explicitResult = readPolicyFile(explicitPath);
     if (explicitResult.exists) {

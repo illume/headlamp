@@ -21,7 +21,9 @@ import (
 	"strings"
 	"testing"
 
+	authenticationv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/tools/clientcmd/api"
 )
 
 // FuzzPortForwardRequestValidate checks every accepted request against the
@@ -91,6 +93,26 @@ func FuzzStopOrDeletePortForwardRequestValidate(f *testing.F) {
 		}
 		if (err != nil) != wantErr {
 			t.Fatalf("Validate() error = %v, want error %v for %q", err, wantErr, id)
+		}
+	})
+}
+
+func FuzzPortForwardOwnerKeyIncludesGroups(f *testing.F) {
+	f.Add("x")
+
+	f.Fuzz(func(t *testing.T, group string) {
+		if group == "" || len(group) > 4096 {
+			t.Skip()
+		}
+
+		cluster := &api.Cluster{Server: "https://a"}
+		base := authenticationv1.UserInfo{Username: "user", UID: "uid"}
+		grouped := base
+		grouped.Groups = []string{group}
+
+		if portForwardOwnerKey("context", cluster, base) ==
+			portForwardOwnerKey("context", cluster, grouped) {
+			t.Fatalf("group %q did not change port-forward owner key", group)
 		}
 	})
 }

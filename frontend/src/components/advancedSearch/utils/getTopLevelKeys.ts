@@ -21,5 +21,9 @@
  */
 export const getTopLevelKeys = (items: any[]) =>
   Array.from(
-    new Set(items.flatMap(obj => (obj !== null && typeof obj === 'object' ? Object.keys(obj) : [])))
+    new Set(
+      items.flatMap(obj =>
+        obj !== null && typeof obj === 'object' && !Array.isArray(obj) ? Object.keys(obj) : []
+      )
+    )
   );

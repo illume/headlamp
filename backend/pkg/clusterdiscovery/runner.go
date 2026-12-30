@@ -961,6 +961,7 @@ func normalizeServerURL(host string) string {
 
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	parsed.RawQuery = ""
+	parsed.ForceQuery = false
 	parsed.Fragment = ""
 
 	return strings.TrimRight(parsed.String(), "/")

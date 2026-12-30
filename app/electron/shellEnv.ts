@@ -204,7 +204,7 @@ export async function getShellEnv(
           acc[currentKey] += `\n${line}`;
         }
         return acc;
-      }, {} as NodeJS.ProcessEnv);
+      }, Object.create(null) as NodeJS.ProcessEnv);
     };
 
     const envVars = isEnvNull ? processLines('\0') : processLines('\n');

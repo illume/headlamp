@@ -24,7 +24,7 @@ export function parseChecksums(manifest) {
   }
   for (const line of text.replace(/\r?\n$/, '').split(/\r?\n/)) {
     const match = /^([0-9a-f]{64})  (.+)$/.exec(line);
-    if (!match || match[2].includes('\0') || checksums.has(match[2])) {
+    if (!match || /[\u0000-\u001f\u007f]/.test(match[2]) || checksums.has(match[2])) {
       throw new Error(`Invalid or duplicate entry in checksums.txt: ${line}`);
     }
     checksums.set(match[2], match[1]);
