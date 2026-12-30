@@ -95,10 +95,33 @@ func TestOwnerSessionSignerRejectsTamperedExpiredAndForeignSessions(t *testing.T
 // authentication middleware, as the server does.
 func ownerSessionRouter(c *HeadlampConfig) *mux.Router {
 	router := mux.NewRouter()
-	router.Handle("/clusters/{clusterName}/dynamic-owner-session",
+	router.Handle("/clusters/{clusterName:.+}/dynamic-owner-session",
 		c.authenticatedHandler(http.HandlerFunc(c.handleDynamicOwnerSession))).Methods(http.MethodPost)
 
 	return router
+}
+
+func TestOwnerSessionRoutePreservesSlashInClusterName(t *testing.T) {
+	const cluster = "team/prod?region=west"
+	router := mux.NewRouter()
+	router.Handle(
+		"/clusters/{clusterName:.+}/dynamic-owner-session",
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, cluster, mux.Vars(r)["clusterName"])
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	)
+
+	request := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"/clusters/team/prod%3Fregion%3Dwest/dynamic-owner-session",
+		nil,
+	)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	assert.Equal(t, http.StatusNoContent, response.Code)
 }
 
 // establishOwnerSession exchanges token for an owner session against the

@@ -2912,8 +2912,9 @@ func handleClusterAPI(c *HeadlampConfig, router *mux.Router) {
 		c.authenticatedHandler(http.HandlerFunc(c.handleMultiplexerAuth))).Methods("POST")
 
 	if c.EnableDynamicClusters && c.UseInCluster {
-		router.Handle("/clusters/{clusterName}/dynamic-owner-session",
-			c.authenticatedHandler(http.HandlerFunc(c.handleDynamicOwnerSession))).Methods("POST")
+		ownerSessionHandler := c.authenticatedHandler(http.HandlerFunc(c.handleDynamicOwnerSession))
+		router.Handle("/clusters/{clusterName:.+}/dynamic-owner-session",
+			ownerSessionHandler).Methods("POST")
 	}
 
 	router.Handle("/encoded-clusters/{encodedClusterName}/clear-token",

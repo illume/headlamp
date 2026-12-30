@@ -162,16 +162,29 @@ describe('HPA class', () => {
       status: {
         ...mockHpaData.status,
         currentMetrics: [
-          { type: 'External', external: { current: { value: '15' }, metric: {} as any } },
+          {
+            type: 'External',
+            external: { current: { value: '15' }, metric: { name: 'queue_messages' } as any },
+          },
           {
             type: 'Object',
             object: {
               current: { averageValue: '5k' },
-              metric: {} as any,
-              desiredObject: {} as any,
+              metric: { name: 'requests_per_second' } as any,
+              describedObject: {
+                apiVersion: 'networking.k8s.io/v1',
+                kind: 'Ingress',
+                name: 'web',
+              },
             },
           },
-          { type: 'Pods', pods: { current: { averageUtilization: 42 }, metric: {} as any } },
+          {
+            type: 'Pods',
+            pods: {
+              current: { averageUtilization: 42 },
+              metric: { name: 'packets_per_second' } as any,
+            },
+          },
           { type: 'Resource', resource: { name: 'memory', current: {} } },
           {
             type: 'ContainerResource',
@@ -388,6 +401,30 @@ describe('HPA class', () => {
       ),
       { seed: 20261230, numRuns: 100 }
     );
+  });
+
+  it('matches external metrics by selector as well as name', () => {
+    const metric = (tenant: string, value: string) => ({
+      type: 'External',
+      external: {
+        metric: {
+          name: 'queue_depth',
+          selector: { matchLabels: { tenant } },
+        },
+        current: { value },
+        target: { type: 'Value', value: '100' },
+      },
+    });
+    const hpa = new HPA({
+      ...mockHpaData,
+      spec: { ...mockHpaData.spec, metrics: [metric('a', ''), metric('b', '')] },
+      status: {
+        ...mockHpaData.status,
+        currentMetrics: [metric('b', '20'), metric('a', '10')],
+      },
+    } as any);
+
+    expect(hpa.metrics(mockT).map(item => item.value)).toEqual(['10/100', '20/100']);
   });
 
   it('resolves referenceObject when target kind is known and returns null otherwise', () => {

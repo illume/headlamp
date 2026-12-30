@@ -21,6 +21,23 @@ import { getHeadlampAPIHeaders } from '../helpers/getHeadlampAPIHeaders';
 /** Response header a shared deployment sets when a stateless request needs an owner session. */
 export const DYNAMIC_OWNER_SESSION_HEADER = 'X-Headlamp-Dynamic-Owner';
 
+function encodeCookiePathSegment(segment: string): string {
+  const unsafe = new Set(`"#<>?\`{}`);
+  const encoder = new TextEncoder();
+  let encoded = '';
+  for (const character of segment) {
+    const codePoint = character.codePointAt(0)!;
+    if (codePoint <= 0x20 || codePoint >= 0x7f || unsafe.has(character)) {
+      for (const byte of encoder.encode(character)) {
+        encoded += `%${byte.toString(16).padStart(2, '0').toUpperCase()}`;
+      }
+    } else {
+      encoded += character;
+    }
+  }
+  return encoded;
+}
+
 let pendingSession: Promise<boolean> | null = null;
 let credentialGeneration = 0;
 
@@ -89,7 +106,7 @@ async function serverClusterNames(): Promise<string[]> {
 async function tryEstablishDynamicOwnerSession(generation: number): Promise<boolean> {
   for (const cluster of await serverClusterNames()) {
     try {
-      const endpoint = appUrl(`clusters/${encodeURIComponent(cluster)}/dynamic-owner-session`);
+      const endpoint = appUrl(`clusters/${encodeCookiePathSegment(cluster)}/dynamic-owner-session`);
       let response = await fetch(endpoint, {
         method: 'POST',
         credentials: 'include',

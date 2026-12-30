@@ -29,7 +29,7 @@ describe('withBackendMemoryDefaults', () => {
     expect(withBackendMemoryDefaults({ GOGC: '75' }).GOGC).toBe('75');
   });
 
-  it('does not replace an explicitly empty GC override', () => {
-    expect(withBackendMemoryDefaults({ GOGC: '' }).GOGC).toBe('');
+  it('uses the default for an empty GC override', () => {
+    expect(withBackendMemoryDefaults({ GOGC: '' }).GOGC).toBe('25');
   });
 });

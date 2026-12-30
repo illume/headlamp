@@ -20,6 +20,8 @@ import { getAppUrl } from '../helpers/getAppUrl';
 import { establishDynamicOwnerSession, requiresDynamicOwnerSession } from './dynamicOwnerSession';
 
 const baseURL = getAppUrl();
+const ownerSessionPath = (cluster: string) =>
+  `/clusters/${cluster.replaceAll('?', '%3F').replaceAll('#', '%23')}/dynamic-owner-session`;
 
 describe('dynamicOwnerSession', () => {
   afterEach(() => {
@@ -49,10 +51,10 @@ describe('dynamicOwnerSession', () => {
           { name: 'main', meta_data: {} },
         ],
       })
-      .post('/clusters/logged-out/dynamic-owner-session')
+      .post(ownerSessionPath('logged-out'))
       .once()
       .reply(401)
-      .post('/clusters/main/dynamic-owner-session')
+      .post(ownerSessionPath('main'))
       .once()
       .reply(204);
 
@@ -70,17 +72,18 @@ describe('dynamicOwnerSession', () => {
     nock(baseURL)
       .get('/config')
       .reply(200, { clusters: [{ name: 'main', meta_data: {} }] })
-      .post('/clusters/main/dynamic-owner-session')
+      .post(ownerSessionPath('main'))
       .reply(503);
 
     await expect(establishDynamicOwnerSession()).resolves.toBe(false);
   });
 
   it('encodes cluster names as one route segment', async () => {
+    const cluster = 'team/prod?region=west';
     const scope = nock(baseURL)
       .get('/config')
-      .reply(200, { clusters: [{ name: 'team/prod?region=west', meta_data: {} }] })
-      .post('/clusters/team%2Fprod%3Fregion%3Dwest/dynamic-owner-session')
+      .reply(200, { clusters: [{ name: cluster, meta_data: {} }] })
+      .post(ownerSessionPath(cluster))
       .reply(204);
 
     await expect(establishDynamicOwnerSession()).resolves.toBe(true);
@@ -91,9 +94,9 @@ describe('dynamicOwnerSession', () => {
     nock(baseURL)
       .get('/config')
       .reply(200, { clusters: [{ name: 'main', meta_data: {} }] })
-      .post('/clusters/main/dynamic-owner-session')
+      .post(ownerSessionPath('main'))
       .reply(409, '', { 'X-Headlamp-Dynamic-Owner-Retry': 'required' })
-      .post('/clusters/main/dynamic-owner-session')
+      .post(ownerSessionPath('main'))
       .reply(204);
 
     await expect(establishDynamicOwnerSession()).resolves.toBe(true);
@@ -103,7 +106,7 @@ describe('dynamicOwnerSession', () => {
     nock(baseURL)
       .get('/config')
       .reply(200, { clusters: [{ name: 'main', meta_data: {} }] })
-      .post('/clusters/main/dynamic-owner-session')
+      .post(ownerSessionPath('main'))
       .delay(50)
       .reply(204);
 

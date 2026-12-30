@@ -25,15 +25,15 @@ export interface CrossVersionObjectReference {
 
 interface MetricIdentifier {
   name: string;
-  selector: {
-    matchLabels: {
+  selector?: {
+    matchLabels?: {
       [key: string]: string;
     };
-    matchExpressions: {
+    matchExpressions?: {
       key: string;
       operator: string;
       values: string[];
-    };
+    }[];
   };
 }
 
@@ -164,7 +164,7 @@ interface HpaStatus {
         object?: {
           current: MetricValueStatus;
           metric: MetricIdentifier;
-          desiredObject: CrossVersionObjectReference;
+          describedObject: CrossVersionObjectReference;
         };
         pods?: {
           current: MetricValueStatus;
@@ -203,6 +203,41 @@ interface HPAMetrics {
 
 type CurrentMetricStatus = NonNullable<HpaStatus['currentMetrics']>[number];
 
+function normalizedMetricSelector(selector: MetricIdentifier['selector']) {
+  return {
+    matchLabels: Object.entries(selector?.matchLabels ?? {}).sort(([left], [right]) =>
+      left.localeCompare(right)
+    ),
+    matchExpressions: (selector?.matchExpressions ?? [])
+      .map(expression => ({
+        key: expression.key,
+        operator: expression.operator,
+        values: [...(expression.values ?? [])].sort(),
+      }))
+      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+  };
+}
+
+function sameMetricIdentity(spec?: MetricIdentifier, status?: MetricIdentifier): boolean {
+  return Boolean(
+    spec &&
+      status?.name === spec.name &&
+      JSON.stringify(normalizedMetricSelector(status.selector)) ===
+        JSON.stringify(normalizedMetricSelector(spec.selector))
+  );
+}
+
+function sameObjectReference(
+  spec?: CrossVersionObjectReference,
+  status?: CrossVersionObjectReference
+): boolean {
+  return (
+    spec?.apiVersion === status?.apiVersion &&
+    spec?.kind === status?.kind &&
+    spec?.name === status?.name
+  );
+}
+
 function currentMetricMatches(
   spec: HpaSpec['metrics'][number],
   status: CurrentMetricStatus
@@ -213,34 +248,31 @@ function currentMetricMatches(
     case 'Resource': {
       const specName = spec.resource?.name;
       const statusName = status.resource?.name;
-      return Boolean(specName && (!statusName || statusName === specName));
+      return Boolean(specName && statusName === specName);
     }
     case 'ContainerResource': {
       const specMetric = spec.containerResource;
       const statusMetric = status.containerResource;
       return Boolean(
         specMetric &&
-          (!statusMetric?.name || statusMetric.name === specMetric.name) &&
-          (!statusMetric?.container || statusMetric.container === specMetric.container)
+          statusMetric?.name === specMetric.name &&
+          statusMetric.container === specMetric.container
       );
     }
     case 'External':
     case 'Pods': {
-      const specName =
-        spec.type === 'External' ? spec.external?.metric?.name : spec.pods?.metric?.name;
+      const specMetric = spec.type === 'External' ? spec.external?.metric : spec.pods?.metric;
       const statusMetric = spec.type === 'External' ? status.external?.metric : status.pods?.metric;
-      return Boolean(specName && (!statusMetric?.name || statusMetric.name === specName));
+      return sameMetricIdentity(specMetric, statusMetric);
     }
     case 'Object': {
       const specMetric = spec.object;
       const statusMetric = status.object;
       const specObject = specMetric?.describedObject;
-      const statusObject = statusMetric?.desiredObject;
+      const statusObject = statusMetric?.describedObject;
       return Boolean(
-        specMetric &&
-          (!statusMetric?.metric?.name || statusMetric.metric.name === specMetric.metric?.name) &&
-          (!statusObject?.kind || statusObject.kind === specObject?.kind) &&
-          (!statusObject?.name || statusObject.name === specObject?.name)
+        sameMetricIdentity(specMetric?.metric, statusMetric?.metric) &&
+          sameObjectReference(specObject, statusObject)
       );
     }
     default:
