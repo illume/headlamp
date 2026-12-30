@@ -20,6 +20,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -724,6 +725,27 @@ func TestGetResourceAttributesErrorsAndParseAPIPath(t *testing.T) {
 		assert.False(t, ok)
 		_, ok = parseAPIResourceRequest("apis/apps")
 		assert.False(t, ok)
+	})
+}
+
+func FuzzParseAPIResourceRequestRejectsExtraSubresourceSegments(f *testing.F) {
+	f.Add("status", "extra")
+	f.Add("log", "tail")
+
+	f.Fuzz(func(t *testing.T, subresource, suffix string) {
+		if subresource == "" || suffix == "" ||
+			strings.ContainsAny(subresource, "/\\") || strings.ContainsAny(suffix, "/\\") {
+			return
+		}
+
+		if subresource == "proxy" {
+			return
+		}
+
+		apiPath := "api/v1/pods/name/" + subresource + "/" + suffix
+		if _, ok := parseAPIResourceRequest(apiPath); ok {
+			t.Fatalf("accepted extra segment on non-proxy subresource path %q", apiPath)
+		}
 	})
 }
 

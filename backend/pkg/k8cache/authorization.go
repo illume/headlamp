@@ -1329,6 +1329,10 @@ func parseAPIResourceRequest(apiPath string) (apiResourceRequest, bool) {
 		request.subresource = parts[resourceIndex+2]
 	}
 
+	if len(parts) > resourceIndex+3 && request.subresource != "proxy" {
+		return apiResourceRequest{}, false
+	}
+
 	return request, true
 }
 

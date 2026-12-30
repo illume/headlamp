@@ -18,6 +18,7 @@ package helm
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,8 @@ func FuzzAddUpdateRepoRequestValidate(f *testing.F) {
 	f.Add("", "")
 	f.Add("space name", "http://localhost:8080/charts")
 	f.Add(`a\b`, "https://example.test")
+	f.Add("repo", "https://example.test:65536/charts")
+	f.Add("repo", "https://example.test:/charts")
 
 	f.Fuzz(func(t *testing.T, name, repositoryURL string) {
 		if len(name)+len(repositoryURL) > 2048 {
@@ -54,6 +57,17 @@ func FuzzAddUpdateRepoRequestValidate(f *testing.F) {
 		}
 		if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 			t.Fatalf("accepted repository URL outside HTTP(S) host boundary: %q", repositoryURL)
+		}
+
+		if strings.HasSuffix(parsed.Host, ":") {
+			t.Fatalf("accepted repository URL with an empty explicit port: %q", repositoryURL)
+		}
+
+		if port := parsed.Port(); port != "" {
+			number, err := strconv.Atoi(port)
+			if err != nil || number < 1 || number > 65535 {
+				t.Fatalf("accepted repository URL with invalid port %q: %q", port, repositoryURL)
+			}
 		}
 	})
 }

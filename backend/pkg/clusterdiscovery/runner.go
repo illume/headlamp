@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -829,7 +831,7 @@ func (r *Runner) isCurrentRoot(state *rootState) bool {
 
 // makeOwnerKey combines a root ID and owner path into a stable owner key.
 func makeOwnerKey(rootID, ownerPath string) string {
-	return rootID + "/" + ownerPath
+	return strconv.Itoa(len(rootID)) + ":" + rootID + ownerPath
 }
 
 // ManagementConnectionKey returns the identity of a usable public discovery root.
@@ -1070,12 +1072,13 @@ func writeExecConfigFingerprint(fingerprintHash hash.Hash, config k8sruntime.Obj
 
 // writeHashString writes a string value with a separator into a fingerprint hash.
 func writeHashString(fingerprintHash hash.Hash, value string) {
-	_, _ = fingerprintHash.Write([]byte(value))
-	_, _ = fingerprintHash.Write([]byte{0})
+	writeHashBytes(fingerprintHash, []byte(value))
 }
 
 // writeHashBytes writes bytes with a separator into a fingerprint hash.
 func writeHashBytes(fingerprintHash hash.Hash, value []byte) {
+	var length [8]byte
+	binary.BigEndian.PutUint64(length[:], uint64(len(value)))
+	_, _ = fingerprintHash.Write(length[:])
 	_, _ = fingerprintHash.Write(value)
-	_, _ = fingerprintHash.Write([]byte{0})
 }

@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -802,6 +803,17 @@ func (r AddUpdateRepoRequest) Validate() error {
 
 	if u.Hostname() == "" {
 		return errors.New("url host is required")
+	}
+
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("url port must not be empty")
+	}
+
+	if port := u.Port(); port != "" {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 1 || number > 65535 {
+			return errors.New("url port must be between 1 and 65535")
+		}
 	}
 
 	return nil

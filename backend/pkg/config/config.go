@@ -262,6 +262,12 @@ func validateBaseURL(baseURL string) error {
 		}
 	}
 
+	for _, segment := range strings.Split(baseURL, "/") {
+		if segment == "." || segment == ".." {
+			return errors.New("base-url must not contain dot path segments")
+		}
+	}
+
 	return nil
 }
 

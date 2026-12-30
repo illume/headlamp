@@ -84,6 +84,8 @@ func TestValidateBaseURL(t *testing.T) {
 		{name: "JavaScript quote", baseURL: "/headlamp';alert(1)//", wantError: true},
 		{name: "CSS terminator", baseURL: "/headlamp)url(javascript:alert(1)", wantError: true},
 		{name: "encoded path", baseURL: "/headlamp%2Fadmin", wantError: true},
+		{name: "parent segment", baseURL: "/headlamp/../admin", wantError: true},
+		{name: "current segment", baseURL: "/headlamp/./admin", wantError: true},
 	}
 
 	for _, tc := range tests {
@@ -104,6 +106,8 @@ func FuzzValidateBaseURL(f *testing.F) {
 		"/headlamp';alert(1)//",
 		"/headlamp)url(javascript:alert(1)",
 		"/headlamp%2Fadmin",
+		"/headlamp/../admin",
+		"/headlamp/./admin",
 		"\u2028evil",
 	} {
 		f.Add(value)
@@ -131,6 +135,12 @@ func FuzzValidateBaseURL(f *testing.F) {
 			if unicode.IsControl(character) || character == '\u2028' || character == '\u2029' ||
 				strings.ContainsRune(`"'<>\\() `, character) {
 				t.Fatalf("accepted base URL %q contains unsafe character %q", value, character)
+			}
+		}
+
+		for _, segment := range strings.Split(value, "/") {
+			if segment == "." || segment == ".." {
+				t.Fatalf("accepted base URL %q with dot segment %q", value, segment)
 			}
 		}
 	})
