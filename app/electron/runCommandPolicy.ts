@@ -114,11 +114,7 @@ export function parseRunCommandGrants(value: unknown): RunCommandGrant[] {
       args: [...record.args],
       ...(record.allowTrailingArgs === true && { allowTrailingArgs: true }),
     };
-    // JSON Schema treats an omitted property and an explicit false as distinct items.
-    const key = JSON.stringify({
-      ...grant,
-      ...(record.allowTrailingArgs === false && { allowTrailingArgs: false }),
-    });
+    const key = JSON.stringify(grant);
     if (seen.has(key)) {
       throw new Error(`Duplicate runCommands[${index}]`);
     }

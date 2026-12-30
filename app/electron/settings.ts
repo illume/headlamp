@@ -56,7 +56,13 @@ export function getAdminSettingsPath(
     return path.posix.join('/Library/Application Support', settingsName, 'settings.json');
   }
   if (platform === 'win32') {
-    return path.win32.join(env.ProgramData || 'C:\\ProgramData', settingsName, 'settings.json');
+    const programData =
+      env.ProgramData &&
+      path.win32.isAbsolute(env.ProgramData) &&
+      (/^[A-Za-z]:[\\/]/.test(env.ProgramData) || /^\\\\[^\\]+\\[^\\]+/.test(env.ProgramData))
+        ? env.ProgramData
+        : 'C:\\ProgramData';
+    return path.win32.join(programData, settingsName, 'settings.json');
   }
   if (platform === 'linux') {
     return path.posix.join('/etc', settingsName, 'settings.json');

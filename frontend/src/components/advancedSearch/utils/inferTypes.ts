@@ -23,6 +23,8 @@ interface TypeInfoNode {
   stringLiterals: Set<string>;
   /** Flag to indicate if generic 'string' type was seen (used if literals exceed threshold) */
   hasStringType: boolean;
+  /** Whether observed strings cannot be represented safely by the literal set. */
+  useGenericString: boolean;
   isArray: boolean;
   /** Type information about items, if this is an array type */
   arrayElementInfo: TypeInfoNode | null;
@@ -40,6 +42,7 @@ function createTypeInfoNode(): TypeInfoNode {
     primitiveTypes: new Set(),
     stringLiterals: new Set(), // Initialize the new set
     hasStringType: false, // Initialize flag
+    useGenericString: false,
     isArray: false,
     arrayElementInfo: null,
     isObject: false,
@@ -67,12 +70,15 @@ function aggregateTypeInfo(value: any, node: TypeInfoNode, parentObjectCount: nu
     node.primitiveTypes.add('string');
     // Add the literal value if within reasonable limits for tracking
     // Avoid storing excessive amounts of unique strings if the threshold is eventually exceeded
-    if (node.stringLiterals.size < MAX_STRING_LITERALS) {
-      if (value.length < MAX_STRING_LITERAL_LENGTH) {
-        node.stringLiterals.add(value);
-      }
-    } else {
+    if (value.length >= MAX_STRING_LITERAL_LENGTH) {
       node.stringLiterals.clear();
+      node.useGenericString = true;
+    } else if (!node.useGenericString) {
+      node.stringLiterals.add(value);
+      if (node.stringLiterals.size >= MAX_STRING_LITERALS) {
+        node.stringLiterals.clear();
+        node.useGenericString = true;
+      }
     }
   } else if (type === 'number') {
     node.primitiveTypes.add('number');
@@ -140,7 +146,7 @@ function generateTypeString(
 
   if (node.hasStringType) {
     // Check if we should use literals (size > 0 and within limit)
-    if (node.stringLiterals.size > 0 && node.stringLiterals.size < MAX_STRING_LITERALS) {
+    if (!node.useGenericString && node.stringLiterals.size > 0) {
       node.stringLiterals.forEach(literal => {
         types.push(formatStringLiteral(literal));
       });

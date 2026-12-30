@@ -2729,14 +2729,10 @@ async function downloadAndExtractSingleArchive(
     throw new Error('Download cancelled');
   }
 
-  // Determine if this is a tar.gz archive or a plain file
-  const isTarGz =
-    archiveURL.endsWith('.tar.gz') ||
-    archiveURL.endsWith('.tgz') ||
-    archiveURL.endsWith('.tar') ||
-    archiveURL.includes('.tar.gz?') ||
-    archiveURL.includes('.tgz?') ||
-    archiveURL.includes('.tar?');
+  // Determine the archive type from the URL path. Query strings and fragments
+  // identify the same resource and must not change how it is processed.
+  const archivePath = new URL(archiveURL).pathname.toLowerCase();
+  const isTarGz = /\.(?:tar\.gz|tgz|tar)$/.test(archivePath);
 
   if (isTarGz) {
     // Keep tar's module graph unloaded until an archive actually needs extraction.
@@ -2784,7 +2780,7 @@ async function downloadAndExtractSingleArchive(
   } else {
     // Only allow safe filenames (no path traversal, no absolute paths)
     // Note: we also have an allow list of trusted domains, so this is just an extra check.
-    const fileName = path.basename(archiveURL.split('?')[0]);
+    const fileName = path.posix.basename(new URL(archiveURL).pathname);
     if (
       fileName.includes('..') ||
       fileName.startsWith('/') ||

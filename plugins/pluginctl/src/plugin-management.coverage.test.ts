@@ -1315,6 +1315,7 @@ describe('archive and process cleanup', () => {
   test.each([
     'plugin.tgz',
     'plugin.tar',
+    'plugin.tar.gz#artifact',
     'plugin.tar.gz?download=1',
     'plugin.tgz?download=1',
     'plugin.tar?download=1',

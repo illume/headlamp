@@ -37,20 +37,44 @@ resolved indexes pass validation. Requires Docker Buildx and registry access.
 function extractImages(content) {
   const images = [];
   const instruction = /^\s*(?:FROM\s+(?:--platform=\S+\s+)?|ARG\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(["']?)([^\s"'@]+)@(sha256:[a-f0-9]{64})\1(?=\s|$)/i;
+  const lines = content.split("\n");
+  const offsets = [];
   let offset = 0;
-  for (const [index, line] of content.split("\n").entries()) {
-    const match = instruction.exec(line);
+  for (const line of lines) {
+    offsets.push(offset);
+    offset += line.length + 1;
+  }
+
+  for (let index = 0; index < lines.length; index++) {
+    let logicalLine = "";
+    const sourcePositions = [];
+    const startLine = index;
+    while (true) {
+      const line = lines[index];
+      const continuation = /\\\r?$/.exec(line);
+      const end = continuation ? continuation.index : line.length;
+      for (let column = 0; column < end; column++) {
+        logicalLine += line[column];
+        sourcePositions.push(offsets[index] + column);
+      }
+      if (!continuation) break;
+      logicalLine += " ";
+      sourcePositions.push(offsets[index] + continuation.index);
+      if (++index === lines.length) break;
+    }
+
+    const match = instruction.exec(logicalLine);
     if (match) {
       images.push({
         image: match[2],
         digest: match[3],
-        lineNumber: index + 1,
-        start: offset + match.index + match[0].lastIndexOf(match[3]),
+        lineNumber: startLine + 1,
+        start:
+          sourcePositions[match.index + match[0].lastIndexOf(match[3])],
       });
-    } else if (/^\s*(?:FROM|ARG)\s+/i.test(line) && /@sha256:/i.test(line)) {
-      throw new Error(`Malformed pinned image on line ${index + 1}: ${line}`);
+    } else if (/^\s*(?:FROM|ARG)\s+/i.test(logicalLine) && /@sha256:/i.test(logicalLine)) {
+      throw new Error(`Malformed pinned image on line ${startLine + 1}: ${logicalLine}`);
     }
-    offset += line.length + 1;
   }
   return images;
 }

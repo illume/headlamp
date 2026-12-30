@@ -26,6 +26,7 @@ const os = require('os');
 const path = require('path');
 const resolve = path.resolve;
 const child_process = require('child_process');
+const semver = require('semver');
 const validate = require('validate-npm-package-name');
 const yargs = require('yargs/yargs');
 const headlampPluginPkg = require('../package.json');
@@ -472,6 +473,18 @@ async function createArchive(pluginDir, outputDir) {
     packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
   } catch (e) {
     console.error(`Error: Failed to read package.json from "${pluginPath}". Not creating archive.`);
+    return 1;
+  }
+
+  if (
+    typeof packageJson !== 'object' ||
+    packageJson === null ||
+    typeof packageJson.name !== 'string' ||
+    !validate(packageJson.name).validForNewPackages ||
+    typeof packageJson.version !== 'string' ||
+    semver.valid(packageJson.version) !== packageJson.version
+  ) {
+    console.error(`Error: Invalid package name or version in "${packageJsonPath}". Not creating archive.`);
     return 1;
   }
 

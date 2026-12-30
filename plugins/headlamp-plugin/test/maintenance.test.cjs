@@ -93,6 +93,8 @@ test('example bundling excludes generated assets and skips unchanged trees', t =
   fs.mkdirSync(source, { recursive: true });
   for (const name of [
     'src/index.tsx',
+    'src/distinctive.txt',
+    'docs/node_modules-guide.md',
     'node_modules/x',
     'dist/main.js',
     '.eslintcache',
@@ -111,6 +113,8 @@ test('example bundling excludes generated assets and skips unchanged trees', t =
   };
   load('scripts/bundle-examples.js', options);
   assert.ok(fs.existsSync(path.join(sdk, 'examples/demo/src/index.tsx')));
+  assert.ok(fs.existsSync(path.join(sdk, 'examples/demo/src/distinctive.txt')));
+  assert.ok(fs.existsSync(path.join(sdk, 'examples/demo/docs/node_modules-guide.md')));
   for (const name of [
     'node_modules',
     'dist',

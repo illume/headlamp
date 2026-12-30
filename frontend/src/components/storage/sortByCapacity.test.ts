@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type PersistentVolumeClaim from '../../lib/k8s/persistentVolumeClaim';
 import { compareCapacity, sortByCapacity } from './sortByCapacity';
@@ -49,5 +50,18 @@ describe('sortByCapacity', () => {
 describe('compareCapacity', () => {
   it('compares quantity strings by size in bytes', () => {
     expect(compareCapacity('1Gi', '500Mi')).toBeGreaterThan(0);
+  });
+
+  it('always returns a valid comparator result for malformed quantities', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ maxLength: 8 }).filter(value => Number.isNaN(Number.parseFloat(value))),
+        fc.string({ maxLength: 8 }).filter(value => Number.isNaN(Number.parseFloat(value))),
+        (left, right) => {
+          expect(Number.isFinite(compareCapacity(left, right))).toBe(true);
+        }
+      ),
+      { seed: 7111, examples: [['!', '!']] }
+    );
   });
 });

@@ -100,6 +100,21 @@ declare var status: "Available" | "Running";`;
     expect(generateGlobalVarDeclarations(objects)).toBe(expected);
   });
 
+  it('uses generic string when any observed value exceeds the literal limit', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ maxLength: 19 }),
+        fc.string({ minLength: 20, maxLength: 40 }),
+        (short, long) => {
+          expect(generateGlobalVarDeclarations([{ value: short }, { value: long }])).toBe(
+            'declare var value: string;'
+          );
+        }
+      ),
+      { seed: 7109, examples: [['a', 'a'.repeat(20)]] }
+    );
+  });
+
   it('should escape double quotes and backslashes in string literals', () => {
     const objects = [
       { value: '"quote"' },

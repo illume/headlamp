@@ -49,6 +49,23 @@ describe('logSeverityFilter', () => {
       expect(detectSeverity('ERR failed')).toBe('error');
     });
 
+    it('does not treat an identifier prefix as a structured severity', () => {
+      fc.assert(
+        fc.property(
+          fc.constantFrom('error', 'warn', 'warning', 'info', 'debug', 'trace'),
+          fc.string({
+            minLength: 1,
+            maxLength: 8,
+            unit: fc.constantFrom('a', 'Z', '0', '_'),
+          }),
+          (severity, suffix) => {
+            expect(detectSeverity(`level=${severity}${suffix}`)).toBeNull();
+          }
+        ),
+        { seed: 7110, examples: [['info', 'a']] }
+      );
+    });
+
     it('returns null for lines with no detectable severity', () => {
       expect(detectSeverity('Just a normal log line without any keywords')).toBeNull();
       expect(detectSeverity('{"message": "started server on port 8080"}')).toBeNull();

@@ -18,3 +18,13 @@ test('checksum parser rejects an extra blank line', () => {
   const line = `${'b'.repeat(64)}  archive.tar.gz`;
   assert.throws(() => parseChecksums(Buffer.from(`${line}\n\n`)), /Invalid or duplicate/);
 });
+
+test('checksum parser rejects invalid UTF-8 and NUL filenames', () => {
+  const prefix = Buffer.from(`${'c'.repeat(64)}  `);
+
+  assert.throws(() => parseChecksums(Buffer.concat([prefix, Buffer.from([0xff])])), /Invalid UTF-8/);
+  assert.throws(
+    () => parseChecksums(Buffer.from(`${prefix.toString()}a\0b\n`)),
+    /Invalid or duplicate/
+  );
+});

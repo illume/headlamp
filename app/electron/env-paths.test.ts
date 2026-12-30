@@ -37,4 +37,8 @@ describe.runIf(process.platform === 'linux')('Linux environment paths', () => {
     expect(paths.cache).toBe(path.join(os.homedir(), '.cache', 'Headlamp-nodejs'));
     expect(paths.log).toBe(path.join(os.homedir(), '.local', 'state', 'Headlamp-nodejs'));
   });
+
+  it('rejects an application name that escapes the configured directories', () => {
+    expect(() => envPaths('../escape')).toThrow('path-safe application name');
+  });
 });

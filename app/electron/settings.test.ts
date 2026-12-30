@@ -69,6 +69,12 @@ describe('settings load/save', () => {
         getAdminSettingsPath('win32', { HEADLAMP_ADMIN_SETTINGS: 'D:\\Managed\\headlamp.json' })
       ).toBe('D:\\Managed\\headlamp.json');
     });
+
+    it('falls back when ProgramData is not an absolute Windows path', () => {
+      expect(getAdminSettingsPath('win32', { ProgramData: '..' })).toBe(
+        'C:\\ProgramData\\Headlamp\\settings.json'
+      );
+    });
   });
 
   afterEach(() => {

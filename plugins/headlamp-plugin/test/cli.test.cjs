@@ -238,6 +238,18 @@ test('package copies locales and extra assets, computes real archive bytes, and 
   assert.equal((await run(['package', 'example', 'archives'])).status, 1);
 });
 
+test('package rejects manifest versions that can alter the archive path', async t => {
+  fixture(t);
+  plugin('example', { version: '1/../../escaped' });
+  fs.outputFileSync('example/dist/main.js', 'main');
+
+  const result = await run(['package', 'example', 'archives']);
+
+  assert.equal(result.status, 1);
+  assert.ok(result.messages.some(message => message.includes('Invalid package name or version')));
+  assert.ok(!fs.existsSync('escaped.tar.gz'));
+});
+
 test('package rejects extraDist targets that escape the dist directory', async t => {
   fixture(t);
   plugin('example', {

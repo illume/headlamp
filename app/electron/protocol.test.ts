@@ -118,6 +118,7 @@ describe('isProtocolUrl', () => {
     'https://cluster',
     'my-desktop:cluster',
     'my-desktop://',
+    'my-desktop://user@cluster',
   ])('rejects malformed URLs, other protocols, and hostless URLs: %s', value => {
     expect(isProtocolUrl(value, 'my-desktop')).toBe(false);
   });

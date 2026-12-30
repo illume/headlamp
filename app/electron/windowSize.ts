@@ -25,7 +25,7 @@ export default function calculateWindowSize(
   const marginWidth = withMargin ? 80 : 0;
 
   return {
-    width: Math.max(1, (width > maxWidth ? maxWidth : width) - marginWidth),
-    height: Math.max(1, (height > maxHeight ? maxHeight : height) - marginHeight),
+    width: Math.max(1, Math.floor((width > maxWidth ? maxWidth : width) - marginWidth)),
+    height: Math.max(1, Math.floor((height > maxHeight ? maxHeight : height) - marginHeight)),
   };
 }

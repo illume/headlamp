@@ -102,4 +102,14 @@ describe('makeUrl', () => {
       )
     );
   });
+
+  it('preserves slash sequences in an existing query while normalizing paths', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 2, max: 8 }), slashes => {
+        const url = `/api//pods?next=${'/'.repeat(slashes)}`;
+        expect(makeUrl(url)).toBe(`/api/pods?next=${'/'.repeat(slashes)}`);
+      }),
+      { seed: 7108, examples: [[2]] }
+    );
+  });
 });

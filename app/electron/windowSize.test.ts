@@ -47,4 +47,11 @@ describe('windowSize', () => {
     expect(size.width).toBeGreaterThan(0);
     expect(size.height).toBeGreaterThan(0);
   });
+
+  it('returns integer dimensions for fractional display bounds', () => {
+    expect(windowSize({ width: 320.9, height: 200.1 }, false)).toEqual({
+      width: 320,
+      height: 200,
+    });
+  });
 });

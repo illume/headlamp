@@ -36,7 +36,7 @@ export function detectSeverity(line: string): LogSeverity | null {
 
   // --- JSON fields: "level":"error", "severity":"warn" ---
   const jsonMatch = lower.match(
-    /["'](?:level|severity)["']\s*[:=]\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)["']?/
+    /["'](?:level|severity)["']\s*[:=]\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)\b["']?/
   );
   if (jsonMatch) {
     return normalizeSeverity(jsonMatch[1]);
@@ -44,7 +44,7 @@ export function detectSeverity(line: string): LogSeverity | null {
 
   // --- Key-value: level=error, severity=ERROR ---
   const kvMatch = lower.match(
-    /(?:level|severity)\s*=\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)["']?/
+    /(?:level|severity)\s*=\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)\b["']?/
   );
   if (kvMatch) {
     return normalizeSeverity(kvMatch[1]);

@@ -87,7 +87,12 @@ export function isProtocolUrl(value: string, protocolScheme: string): boolean {
       return false;
     }
     const url = new URL(value);
-    return url.protocol === `${protocolScheme.toLowerCase()}:` && url.hostname !== '';
+    return (
+      url.protocol === `${protocolScheme.toLowerCase()}:` &&
+      url.hostname !== '' &&
+      url.username === '' &&
+      url.password === ''
+    );
   } catch {
     return false;
   }

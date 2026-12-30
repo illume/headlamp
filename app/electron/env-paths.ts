@@ -36,6 +36,19 @@ const homedir = os.homedir();
 const tmpdir = os.tmpdir();
 const { env } = process;
 
+function assertPathSegment(value: string) {
+  if (
+    value === '' ||
+    value === '.' ||
+    value === '..' ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    value.includes('\0')
+  ) {
+    throw new TypeError('Expected a path-safe application name');
+  }
+}
+
 function macos(name: string) {
   const library = path.join(homedir, 'Library');
 
@@ -85,6 +98,8 @@ export default function envPaths(name: string, { suffix = 'nodejs' } = {}) {
 
   // Add suffix to prevent possible conflict with native apps
   const theName = suffix ? `${name}-${suffix}` : name;
+  assertPathSegment(name);
+  assertPathSegment(theName);
 
   if (process.platform === 'darwin') {
     return macos(theName);

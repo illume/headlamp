@@ -29,21 +29,29 @@
  * @returns Formatted URL path
  */
 export function makeUrl(urlParts: any[] | string, query: Record<string, any> = {}) {
-  const url =
+  const rawUrl =
     typeof urlParts === 'string'
       ? urlParts
       : urlParts
           .map(it => (typeof it === 'string' ? it : String(it)))
           .filter(Boolean)
           .join('/');
+  const suffixIndex = rawUrl.search(/[?#]/);
+  const path = suffixIndex === -1 ? rawUrl : rawUrl.slice(0, suffixIndex);
+  const suffix = suffixIndex === -1 ? '' : rawUrl.slice(suffixIndex);
+  const url = path.replace(/([^:]\/)\/+/g, '$1') + suffix;
   const queryString = new URLSearchParams(
     Object.entries(query)
       .filter(([, value]) => value !== undefined)
       .map(([key, value]) => [key, String(value)])
   ).toString();
-  const fullUrl = queryString ? `${url}?${queryString}` : url;
+  if (!queryString) {
+    return url;
+  }
 
-  // replace multiple slashes with a single one
-  // unless it is part of the protocol
-  return fullUrl.replace(/([^:]\/)\/+/g, '$1');
+  const hashIndex = url.indexOf('#');
+  const base = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? '' : url.slice(hashIndex);
+  const separator = base.includes('?') ? (/[?&]$/.test(base) ? '' : '&') : '?';
+  return `${base}${separator}${queryString}${hash}`;
 }

@@ -58,6 +58,15 @@ test("extracts FROM and ARG pins, ignoring comments and variable-only stages", (
     assert.equal(source.slice(image.start, image.start + oldDigest.length), oldDigest);
 });
 
+test("extracts pins from Docker line continuations and retains source offsets", () => {
+  const source = `FROM --platform=linux/amd64 \\\r\n  node:22@${oldDigest} AS build\n`;
+  const [image] = extractImages(source);
+
+  assert.equal(image.image, "node:22");
+  assert.equal(image.lineNumber, 1);
+  assert.equal(source.slice(image.start, image.start + oldDigest.length), oldDigest);
+});
+
 test("accepts existing multi-arch pins without resolving mutable tags", t => {
   const options = fixture(t);
   const calls = [];
