@@ -108,6 +108,14 @@ export const explicit = translate("other");`;
     plugin.transform("import { useTranslation } from 'other-package'; useTranslation()", file),
     null
   );
+
+  const shadowed = `import { useTranslation as translate } from '@kinvolk/headlamp-plugin';
+export function local(translate) { return translate(); }
+export const imported = translate();`;
+  assert.equal(
+    plugin.transform(shadowed, file),
+    shadowed.replace('const imported = translate()', 'const imported = translate("property-plugin")')
+  );
 });
 
 test('Vite configuration keeps external globals and k8s aliases compatible with plugin consumers', () => {

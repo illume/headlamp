@@ -22,7 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import ts from 'typescript';
 
-function translationImports(sourceFile) {
+function translationImports(sourceFile, checker) {
   const bindings = new Set();
 
   for (const statement of sourceFile.statements) {
@@ -43,7 +43,8 @@ function translationImports(sourceFile) {
     }
     for (const element of namedBindings.elements) {
       if ((element.propertyName ?? element.name).text === 'useTranslation') {
-        bindings.add(element.name.text);
+        const symbol = checker.getSymbolAtLocation(element.name);
+        if (symbol) bindings.add(symbol);
       }
     }
   }
@@ -123,7 +124,19 @@ export function pluginNameInjection() {
         true,
         sourcePath.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
       );
-      const bindings = translationImports(sourceFile);
+      const options = {
+        allowJs: true,
+        jsx: ts.JsxEmit.Preserve,
+        noLib: true,
+        noResolve: true,
+        target: ts.ScriptTarget.Latest,
+      };
+      const host = ts.createCompilerHost(options);
+      host.fileExists = fileName => fileName === sourcePath || ts.sys.fileExists(fileName);
+      host.readFile = fileName => (fileName === sourcePath ? code : ts.sys.readFile(fileName));
+      host.getSourceFile = fileName => (fileName === sourcePath ? sourceFile : undefined);
+      const checker = ts.createProgram([sourcePath], options, host).getTypeChecker();
+      const bindings = translationImports(sourceFile, checker);
       if (bindings.size === 0) return null;
       const nameLiteral = JSON.stringify(localPluginName);
       const insertions = [];
@@ -133,7 +146,7 @@ export function pluginNameInjection() {
           ts.isCallExpression(node) &&
           node.arguments.length === 0 &&
           ts.isIdentifier(node.expression) &&
-          bindings.has(node.expression.text)
+          bindings.has(checker.getSymbolAtLocation(node.expression))
         ) {
           const openingParenthesis = code.indexOf('(', node.expression.end);
           if (openingParenthesis >= 0 && openingParenthesis < node.end) {
