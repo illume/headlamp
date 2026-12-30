@@ -163,6 +163,18 @@ describe('graphIncrementalUpdate', () => {
       expect(result.addedEdges.size).toBe(0);
     });
 
+    it('detects topology changes that retain the same edge ID', () => {
+      const nodes: GraphNode[] = [];
+      const previous = [{ id: 'edge-1', source: 'a', target: 'b' }];
+      const changed = [{ id: 'edge-1', source: 'a', target: 'c' }];
+
+      const result = detectGraphChanges(nodes, previous, nodes, changed);
+
+      expect(result.addedEdges).toEqual(new Set(['edge-1']));
+      expect(result.deletedEdges).toEqual(new Set(['edge-1']));
+      expect(shouldUseIncrementalUpdate(result)).toBe(false);
+    });
+
     it('should calculate change percentage correctly', () => {
       const prevNodes: GraphNode[] = Array.from({ length: 100 }, (_, i) => ({
         id: `node-${i}`,
