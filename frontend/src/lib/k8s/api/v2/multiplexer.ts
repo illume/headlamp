@@ -1239,6 +1239,53 @@ const createWebSocketManager = (
 export const WebSocketManager = createWebSocketManager();
 export const createWebSocketManagerForTesting = createWebSocketManager;
 
+/** Clears the shared multiplexer state retained between isolated tests. */
+export function resetWebSocketManagerForTesting(): void {
+  for (const timer of WebSocketManager.pendingUnsubscribes.values()) {
+    clearTimeout(timer);
+  }
+  WebSocketManager.pendingUnsubscribes.clear();
+  WebSocketManager.pendingWatchRequests.clear();
+  WebSocketManager.cancelWatchRecovery();
+  WebSocketManager.cancelLegacyWatchHealth();
+  if (WebSocketManager.watchRequestTimeout) {
+    clearTimeout(WebSocketManager.watchRequestTimeout);
+  }
+  WebSocketManager.watchRequestTimeout = null;
+  WebSocketManager.inFlightWatchRequest = null;
+  const socket = WebSocketManager.socketMultiplexer;
+  if (socket) {
+    socket.onclose = null;
+    socket.onerror = null;
+    socket.onmessage = null;
+    socket.onopen = null;
+  }
+  if (typeof socket?.close === 'function') socket.close();
+  WebSocketManager.socketMultiplexer = null;
+  WebSocketManager.connectionPromise = null;
+  WebSocketManager.connecting = false;
+  WebSocketManager.connectionGeneration = 0;
+  WebSocketManager.isReconnecting = false;
+  WebSocketManager.listeners.clear();
+  WebSocketManager.errorListeners.clear();
+  WebSocketManager.activeSubscriptions.clear();
+  WebSocketManager.completedPaths.clear();
+  WebSocketManager.connectedRoutes.clear();
+  WebSocketManager.retryableWatches.clear();
+  WebSocketManager.pendingWatchRetries.clear();
+  WebSocketManager.staleCredentialClusters.clear();
+  WebSocketManager.socketCookieClusters.clear();
+  WebSocketManager.connectionCookieClusters.clear();
+  WebSocketManager.socketAuthGenerations.clear();
+  WebSocketManager.connectionAuthGenerations.clear();
+  WebSocketManager.lastCredentialChangeIds.clear();
+  WebSocketManager.pendingCredentialReconnect = null;
+  WebSocketManager.subscriptionSequence = 0;
+  WebSocketManager.requestSequence = 0;
+  WebSocketManager.overloadRecoveries = 0;
+  resetMultiplexerAuthForTesting();
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('headlamp-credentials-changed', event => {
     const detail = (event as CustomEvent<{ cluster?: string; changeId?: number }>).detail;

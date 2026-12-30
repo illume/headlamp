@@ -15,11 +15,14 @@
  */
 
 import { composeStories, type Meta, setProjectAnnotations, type StoryFn } from '@storybook/react';
-import { act, render as testingLibraryRender, waitFor } from '@testing-library/react';
+import { act, cleanup, render as testingLibraryRender, waitFor } from '@testing-library/react';
 import { getWorker } from 'msw-storybook-addon';
 import path from 'path';
 import * as previewAnnotations from '../.storybook/preview';
 import { loadXtermWithSearch } from './components/common/loadXterm';
+import { resetWebSocketManagerForTesting } from './lib/k8s/api/v2/multiplexer';
+import { resetWebSocketsForTesting } from './lib/k8s/api/v2/webSocket';
+import { getActiveQueryClients } from './redux/queryAdapter';
 
 vi.mock('./lib/k8s/api/v1/clusterRequests', async () => {
   const actual = await vi.importActual('./lib/k8s/api/v1/clusterRequests');
@@ -156,6 +159,10 @@ describe('Storybook Tests', () => {
     await loadXtermWithSearch();
   });
   afterEach(() => {
+    cleanup();
+    getActiveQueryClients().forEach(client => client.clear());
+    resetWebSocketManagerForTesting();
+    resetWebSocketsForTesting();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -222,7 +229,9 @@ describe('Storybook Tests', () => {
             worker.events.on('request:unhandled', onUnhandledRequest);
 
             act(() => {
-              previewAnnotations.queryClient.clear();
+              new Set([previewAnnotations.queryClient, ...getActiveQueryClients()]).forEach(
+                client => client.clear()
+              );
             });
             await act(async () => {
               await story.run();
