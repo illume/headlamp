@@ -994,7 +994,15 @@ export function applyBuildResources<T extends object>(
       if (
         typeof resource.from !== 'string' ||
         Object.keys(resource).some(key => !['filter', 'from', 'to'].includes(key)) ||
-        (resource.to !== undefined && typeof resource.to !== 'string') ||
+        (resource.to !== undefined &&
+          (typeof resource.to !== 'string' ||
+            resource.to.includes('\0') ||
+            path.posix.isAbsolute(resource.to) ||
+            path.win32.isAbsolute(resource.to) ||
+            resource.to
+              .replaceAll('\\', '/')
+              .split('/')
+              .some(segment => segment === '..'))) ||
         (resource.filter !== undefined &&
           (!Array.isArray(resource.filter) ||
             resource.filter.some(value => typeof value !== 'string')))

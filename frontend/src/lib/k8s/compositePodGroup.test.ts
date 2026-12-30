@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 import type { KubeCompositePodGroup } from './compositePodGroup';
@@ -56,6 +57,16 @@ describe('getCompositeDisruptionMode', () => {
   it('returns undefined when no mode is set', () => {
     expect(getCompositeDisruptionMode(undefined)).toBeUndefined();
     expect(getCompositeDisruptionMode({})).toBeUndefined();
+  });
+
+  it('requires object discriminators rather than arbitrary truthy values', () => {
+    fc.assert(
+      fc.property(fc.boolean(), useSingle => {
+        const mode = useSingle ? ({ single: [] } as any) : ({ all: [] } as any);
+        expect(getCompositeDisruptionMode(mode)).toBeUndefined();
+      }),
+      { seed: 7110, numRuns: 2, examples: [[true]] }
+    );
   });
 });
 

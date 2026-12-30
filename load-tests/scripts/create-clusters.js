@@ -54,6 +54,10 @@ async function createClusters(numClusters, sleepInterval, deleteClusters) {
   }
 }
 
+function validCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 yargs
   .scriptName("create-clusters")
   .usage("$0 <cmd> [args]")
@@ -73,6 +77,15 @@ yargs
         alias: "d",
         describe: "Delete clusters instead of creating them",
         type: "boolean",
+      });
+      yargs.check(argv => {
+        if (!validCount(argv.numClusters)) {
+          throw new Error("numClusters must be a non-negative integer");
+        }
+        if (!Number.isFinite(argv.sleepInterval) || argv.sleepInterval < 0) {
+          throw new Error("sleepInterval must be a non-negative number");
+        }
+        return true;
       });
     },
     async (argv) => {

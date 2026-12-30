@@ -140,7 +140,11 @@ export function readLegalDocument(
   try {
     const filePath = path.resolve(resourcesPath, document.file);
     const relativePath = path.relative(path.resolve(resourcesPath), filePath);
-    if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    if (
+      relativePath === '..' ||
+      relativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativePath)
+    ) {
       return { success: false, error: 'Invalid legal document path' };
     }
     return { success: true, content: fs.readFileSync(filePath, 'utf8') };

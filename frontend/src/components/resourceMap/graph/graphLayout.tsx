@@ -82,6 +82,7 @@ export function getGraphCacheKey(graph: GraphNode, aspectRatio: number): string 
     nodeCount++;
     nodeHash = hashFramedString(node.id, nodeHash);
     nodeHash = hashFramedString(node.collapsed ? 'collapsed' : 'expanded', nodeHash);
+    nodeHash = hashFramedString(String(getNodeWeight(node)), nodeHash);
 
     if (node.edges && node.edges.length > 0) {
       edgeCount += node.edges.length;

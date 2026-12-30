@@ -53,12 +53,16 @@ export function useRecent(
         delete newRecent[oldestEntry[0]];
       }
 
-      newRecent[id] = Date.now();
+      Object.defineProperty(newRecent, id, {
+        value: Date.now(),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
 
       return newRecent;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [maxItems, setRecent]);
 
   return [maxItems <= 0 ? {} : recent, bump] as const;
 }

@@ -207,6 +207,15 @@ describe('build resource validation', () => {
       'Invalid build manifest resources.mac[0]'
     );
   });
+
+  it.each(['../outside', '/absolute', 'C:\\absolute'])(
+    'rejects unsafe resource destinations: %s',
+    to => {
+      expect(() =>
+        applyBuildResources({}, { resources: { common: [{ from: 'tools', to }] } })
+      ).toThrow('Invalid build manifest resources.common[0]');
+    }
+  );
 });
 
 describe('build target validation', () => {
@@ -635,6 +644,15 @@ describe('product metadata', () => {
       'Build manifest product must be an object'
     );
   });
+
+  it.each(['', '.', '..', '../outside', 'name/path', 'name\\path'])(
+    'rejects an unsafe product directory name: %s',
+    productName => {
+      expect(() => applyProductMetadata({}, { product: { productName } })).toThrow(
+        'safe directory name'
+      );
+    }
+  );
 
   it('applies product identity while preserving unrelated defaults', () => {
     const defaults = {
@@ -2570,6 +2588,9 @@ describe('plugin archive download', () => {
       'plugin.tar.gz'
     );
     expect(() => getArchiveFileName('https://plugins.example/')).toThrow(
+      'does not contain a file name'
+    );
+    expect(() => getArchiveFileName('https://plugins.example/releases/')).toThrow(
       'does not contain a file name'
     );
   });

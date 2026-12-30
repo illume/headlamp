@@ -50,6 +50,10 @@ function createNonsenseEvents(numEvents) {
   console.log(`Created ${numEvents} events in ${elapsed}s`);
 }
 
+function validCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 if (require.main === module) {
   const yargs = require('yargs');
 
@@ -68,6 +72,12 @@ if (require.main === module) {
           describe: 'Deprecated, ignored. Kept for backward compatibility.',
           type: 'number',
           default: 0,
+        });
+        yargs.check(argv => {
+          if (!validCount(argv.numEvents)) {
+            throw new Error('numEvents must be a non-negative integer');
+          }
+          return true;
         });
       },
       argv => {

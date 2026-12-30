@@ -594,7 +594,11 @@ function isAllowedRedirectHost(sourceHostname: string, targetHostname: string): 
  * @throws When the URL pathname does not contain a filename.
  */
 export function getArchiveFileName(url: string): string {
-  const archiveName = path.posix.basename(new URL(url).pathname);
+  const pathname = new URL(url).pathname;
+  if (pathname.endsWith('/')) {
+    throw new Error(`Plugin archive URL does not contain a file name: ${url}`);
+  }
+  const archiveName = path.posix.basename(pathname);
   if (!archiveName) {
     throw new Error(`Plugin archive URL does not contain a file name: ${url}`);
   }

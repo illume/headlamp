@@ -663,7 +663,7 @@ export function validateToolArgs(
     // Basic validation - check required properties
     if (schema.required && Array.isArray(schema.required)) {
       for (const requiredProp of schema.required) {
-        if (args[requiredProp] === undefined) {
+        if (!Object.hasOwn(args, requiredProp) || args[requiredProp] === undefined) {
           return {
             valid: false,
             error: `Required parameter '${requiredProp}' is missing`,

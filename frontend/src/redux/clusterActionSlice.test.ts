@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { configureStore, Middleware } from '@reduxjs/toolkit';
 import clusterActionSliceReducer, {
   CallbackAction,
@@ -83,6 +84,27 @@ describe('clusterActionSlice', () => {
   beforeEach(() => {
     // Reset the store after each test
     store = getStore();
+  });
+
+  it('preserves unspecified fields across partial state updates', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 12 }), message => {
+        const state = {
+          action: {
+            id: 'action',
+            message: 'old',
+            snackbarProps: { variant: 'success' as const },
+          },
+        };
+        const updated = clusterActionSliceReducer(
+          state,
+          updateClusterAction({ id: 'action', message })
+        );
+        expect(updated.action.snackbarProps).toEqual({ variant: 'success' });
+        expect(updated.action.message).toBe(message);
+      }),
+      { seed: 7108, numRuns: 50, examples: [['new']] }
+    );
   });
 
   describe('executeClusterAction', () => {

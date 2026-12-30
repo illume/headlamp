@@ -78,6 +78,15 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
     }
   }
   if (
+    metadata.productName !== undefined &&
+    (metadata.productName.trim() === '' ||
+      metadata.productName === '.' ||
+      metadata.productName === '..' ||
+      /[/\\\u0000-\u001f\u007f]/.test(metadata.productName))
+  ) {
+    throw new Error('Build manifest product.productName must be a safe directory name');
+  }
+  if (
     metadata.backendAppName !== undefined &&
     (metadata.backendAppName.trim() === '' || /[^\x20-\x7e]/.test(metadata.backendAppName))
   ) {

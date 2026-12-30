@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import {
   getTablesRowsPerPage,
   parseTablesRowsPerPage,
@@ -23,6 +24,20 @@ import {
 describe('parseTablesRowsPerPage', () => {
   test('accepts whole numbers', () => {
     expect(parseTablesRowsPerPage('10')).toBe(10);
+  });
+
+  test('setting invalid values never replaces the last valid persisted value', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.integer({ max: 4 }), fc.integer({ min: 1001 }), fc.double()),
+        invalid => {
+          localStorage.setItem('tables_rows_per_page', '10');
+          setTablesRowsPerPage(invalid);
+          expect(getTablesRowsPerPage(5)).toBe(10);
+        }
+      ),
+      { seed: 7102, numRuns: 50, examples: [[4]] }
+    );
   });
 
   test('accepts values at the row count bounds', () => {

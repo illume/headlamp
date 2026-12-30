@@ -62,6 +62,10 @@ function createDeployments(numDeployments) {
   console.log(`Created ${numDeployments} deployments in ${elapsed}s`);
 }
 
+function validCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 yargs
   .scriptName("create-deployments")
   .usage("$0 <cmd> [args]")
@@ -77,6 +81,12 @@ yargs
         describe: "Deprecated, ignored. Kept for backward compatibility.",
         type: "number",
         default: 0,
+      });
+      yargs.check(argv => {
+        if (!validCount(argv.numDeployments)) {
+          throw new Error("numDeployments must be a non-negative integer");
+        }
+        return true;
       });
     },
     (argv) => {

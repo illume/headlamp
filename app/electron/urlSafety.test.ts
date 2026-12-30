@@ -85,6 +85,10 @@ describe('isAppUrl', () => {
     expect(isAppUrl('http://localhost:30000/#/settings', DEV_START_URL)).toBe(false);
   });
 
+  it('rejects encoded path separators for network-hosted app URLs', () => {
+    expect(isAppUrl('http://localhost:3000/%2e%2e%2fsecret', DEV_START_URL)).toBe(false);
+  });
+
   it('rejects the same path over a different scheme', () => {
     expect(isAppUrl('http://localhost:3000/#/settings', PACKAGED_START_URL)).toBe(false);
     expect(isAppUrl('file:///opt/Headlamp/resources/frontend/index.html', DEV_START_URL)).toBe(

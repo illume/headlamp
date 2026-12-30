@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { vi } from 'vitest';
 
 vi.mock('i18next', () => ({
@@ -24,6 +25,7 @@ vi.mock('i18next', () => ({
 
 import reducer, {
   DEFAULT_SHORTCUTS,
+  parseStoredShortcuts,
   resetAllShortcuts,
   resetShortcut,
   setShortcut,
@@ -135,6 +137,28 @@ describe('shortcutsSlice', () => {
     it('has unique keys across shortcuts', () => {
       const keys = Object.values(DEFAULT_SHORTCUTS).map(shortcut => shortcut.key.toLowerCase());
       expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    it('loads only valid string key overrides from untrusted storage', () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(
+            fc.constant(null),
+            fc.integer(),
+            fc.string(),
+            fc.constant({ GLOBAL_SEARCH: null }),
+            fc.constant({ GLOBAL_SEARCH: { key: 1 } })
+          ),
+          stored => {
+            const parsed = parseStoredShortcuts(JSON.stringify(stored));
+            expect(Object.keys(parsed)).toEqual(Object.keys(DEFAULT_SHORTCUTS));
+            expect(Object.values(parsed).every(shortcut => typeof shortcut.key === 'string')).toBe(
+              true
+            );
+          }
+        ),
+        { seed: 7114, numRuns: 30, examples: [[{ GLOBAL_SEARCH: { key: 1 } }]] }
+      );
     });
   });
 });

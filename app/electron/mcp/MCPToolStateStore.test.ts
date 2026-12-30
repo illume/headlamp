@@ -464,6 +464,13 @@ describe('validateToolArgs', () => {
     expect(res.error).toContain("Required parameter 'name'");
   });
 
+  it('does not satisfy required object properties from the prototype chain', () => {
+    expect(validateToolArgs({ required: ['toString'] }, {})).toEqual({
+      valid: false,
+      error: "Required parameter 'toString' is missing",
+    });
+  });
+
   it('fails when property type does not match (number expected)', () => {
     const schema = {
       type: 'object',

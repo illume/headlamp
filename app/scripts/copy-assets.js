@@ -43,6 +43,9 @@ function copyIcons({
 } = {}) {
   assertRealDirectory(sourceDir, 'Icon source');
   fs.mkdirSync(destinationDir, { recursive: true });
+  if (fs.lstatSync(destinationDir).isSymbolicLink()) {
+    throw new Error(`Icon destination path must be a real directory: ${destinationDir}`);
+  }
 
   const copied = [];
   for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
@@ -52,7 +55,11 @@ function copyIcons({
     if (!ICON_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
       continue;
     }
-    fs.copyFileSync(path.join(sourceDir, entry.name), path.join(destinationDir, entry.name));
+    const destinationPath = path.join(destinationDir, entry.name);
+    if (fs.existsSync(destinationPath) && fs.lstatSync(destinationPath).isSymbolicLink()) {
+      throw new Error(`Refusing to replace icon destination symlink: ${destinationPath}`);
+    }
+    fs.copyFileSync(path.join(sourceDir, entry.name), destinationPath);
     copied.push(entry.name);
   }
   return copied.sort();

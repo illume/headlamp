@@ -83,6 +83,10 @@ function createNodes(numNodes) {
   console.log(`Created ${numNodes} nodes in ${elapsed}s`);
 }
 
+function validCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 yargs
   .scriptName("create-nodes")
   .usage("$0 <cmd> [args]")
@@ -98,6 +102,12 @@ yargs
         describe: "Deprecated, ignored. Kept for backward compatibility.",
         type: "number",
         default: 0,
+      });
+      yargs.check(argv => {
+        if (!validCount(argv.numNodes)) {
+          throw new Error("numNodes must be a non-negative integer");
+        }
+        return true;
       });
     },
     (argv) => {

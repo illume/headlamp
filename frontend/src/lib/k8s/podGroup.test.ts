@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 import type { KubePodGroup } from './podGroup';
@@ -74,6 +75,18 @@ describe('getDisruptionMode', () => {
   it('returns undefined when no mode is set', () => {
     expect(getDisruptionMode(undefined)).toBeUndefined();
     expect(getDisruptionMode({})).toBeUndefined();
+  });
+
+  it('rejects runtime string values outside the supported API union', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 10 }).filter(value => value !== 'Pod' && value !== 'PodGroup'),
+        value => {
+          expect(getDisruptionMode(value as any)).toBeUndefined();
+        }
+      ),
+      { seed: 7109, numRuns: 40, examples: [['Other']] }
+    );
   });
 });
 

@@ -78,13 +78,11 @@ export function isAppUrl(url: string, startUrl: string): boolean {
       return false;
     }
 
-    if (parsed.protocol === 'file:') {
-      // Sibling paths inside appDir must not contain encoded separators (%2f, %5c),
-      // encoded dots (%2e), or double-encoding (%25) that would escape appDir when resolved.
-      const relative = parsed.pathname.slice(appDir.length);
-      if (/%(?:2f|5c|2e|25)/i.test(relative)) {
-        return false;
-      }
+    // A server or filesystem may decode reserved path bytes after the URL
+    // parser has checked the lexical prefix. Reject them for every scheme.
+    const relative = parsed.pathname.slice(appDir.length);
+    if (/%(?:2f|5c|2e|25)/i.test(relative)) {
+      return false;
     }
 
     return true;

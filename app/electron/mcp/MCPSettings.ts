@@ -184,7 +184,7 @@ export function makeMcpServersFromSettings(
   settingsPath: string,
   clusters: string[]
 ): ClientConfig['mcpServers'] {
-  const mcpServers: ClientConfig['mcpServers'] = {};
+  const mcpServers: ClientConfig['mcpServers'] = Object.create(null);
 
   const mcpSettings = loadMCPSettings(settingsPath);
   if (

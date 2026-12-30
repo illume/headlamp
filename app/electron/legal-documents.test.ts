@@ -160,6 +160,18 @@ describe('legal document files', () => {
     });
   });
 
+  it('reads a valid filename beginning with two dots', () => {
+    fs.writeFileSync(path.join(resourcesPath, '..NOTICE'), 'notice text');
+
+    expect(
+      readLegalDocument(
+        resourcesPath,
+        [{ id: 'notices', title: 'Notices', file: '..NOTICE' }],
+        'notices'
+      )
+    ).toEqual({ success: true, content: 'notice text' });
+  });
+
   it('rejects a configured path outside of the resources directory', () => {
     const documents = [{ id: 'license', title: 'License', file: '../LICENSE' }];
 

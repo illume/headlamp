@@ -95,7 +95,7 @@ export class Notification implements NotificationIface {
       if (messageOrOptions) {
         this.message = this.prepareMessage(messageOrOptions);
       }
-      if (date) {
+      if (date !== undefined) {
         this.date = date;
       }
     } else if (messageOrOptions) {
@@ -103,14 +103,14 @@ export class Notification implements NotificationIface {
       if (message) {
         this.message = this.prepareMessage(message);
       }
-      if (date) {
+      if (date !== undefined) {
         if (date instanceof Date) {
           this.date = date.getTime();
         } else {
           this.date = date;
         }
       }
-      if (cluster) {
+      if (cluster !== undefined) {
         this.cluster = cluster;
       }
     }

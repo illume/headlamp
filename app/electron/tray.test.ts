@@ -276,6 +276,31 @@ describe('tray cluster status requests', () => {
     );
   });
 
+  it('encodes cluster names as one URL path segment', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ clusters: [{ name: 'team/cluster?region=west' }] }),
+      })
+      .mockResolvedValueOnce({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await getClusterStatuses({
+      backendToken: 'desktop-token',
+      createWindow: vi.fn(),
+      getBackendPort: () => 4466,
+      getMainWindow: () => null,
+      isBackendAvailable: () => true,
+      isDev: false,
+      quit: vi.fn(),
+    });
+
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'http://127.0.0.1:4466/clusters/team%2Fcluster%3Fregion%3Dwest/healthz'
+    );
+  });
+
   it('does not send the backend token after backend ownership is lost', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

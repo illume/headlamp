@@ -114,6 +114,9 @@ export async function waitForExternalBackend(
   if (!Number.isSafeInteger(attempts) || attempts < 1) {
     throw new Error('External backend readiness attempts must be a positive integer');
   }
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
+    throw new Error('External backend port must be an integer from 1 to 65535');
+  }
   if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) {
     throw new Error('External backend retry delay must be a non-negative number');
   }

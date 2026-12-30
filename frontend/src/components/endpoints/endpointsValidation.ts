@@ -339,7 +339,18 @@ function isValidSubset(subset: unknown): boolean {
   }
   // Every present port must be valid; names are required once there is more than one port.
   const portList = Array.isArray(ports) ? ports : [];
-  return portList.every(port => isValidEndpointPort(port, portList.length > 1));
+  const seenNames = new Set<string>();
+  return portList.every(port => {
+    if (!isValidEndpointPort(port, portList.length > 1)) {
+      return false;
+    }
+    const name = (port as { name: string }).name;
+    if (seenNames.has(name)) {
+      return false;
+    }
+    seenNames.add(name);
+    return true;
+  });
 }
 
 /** Validates the `subsets` field: a non-empty list of valid subsets. */

@@ -23,7 +23,7 @@ export function isValidNamespaceFormat(namespace: string) {
   // Validates that the namespace is a valid DNS-1123 label and returns a boolean.
   // https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
   const regex = new RegExp('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$');
-  return regex.test(namespace);
+  return namespace.length <= 63 && regex.test(namespace);
 }
 
 export function isValidClusterNameFormat(name: string) {
@@ -35,5 +35,5 @@ export function isValidClusterNameFormat(name: string) {
   // Validates that the namespace is a valid DNS-1123 label and returns a boolean.
   // https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names
   const regex = new RegExp('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$');
-  return regex.test(name);
+  return name.length <= 63 && regex.test(name);
 }

@@ -30,6 +30,17 @@ export function createJsonBackend(localesDir: string): BackendModule {
     type: 'backend',
     init() {},
     read(language, namespace, callback) {
+      const isPathSegment = (value: string) =>
+        value !== '' &&
+        value !== '.' &&
+        value !== '..' &&
+        value === path.basename(value) &&
+        !value.includes('/') &&
+        !value.includes('\\');
+      if (!isPathSegment(language) || !isPathSegment(namespace)) {
+        callback(new Error('Invalid locale resource name'), false);
+        return;
+      }
       readFile(path.join(localesDir, language, `${namespace}.json`), 'utf8', (error, data) => {
         if (error) {
           callback(error, false);

@@ -25,11 +25,21 @@ export const ANSI_RESET = '\x1b[0m';
  */
 export function colorizePrettifiedLog(logEntry: string): string {
   try {
-    return logEntry
-      .replace(/"([^"]+)":/g, `${ANSI_BLUE}"$1"${ANSI_RESET}:`) // Color JSON keys
-      .replace(/: "([^"]+)"/g, `: ${ANSI_GREEN}"$1"${ANSI_RESET}`) // Color string values
-      .replace(/: (-?\d*\.?\d+)/g, `: ${ANSI_GREEN}$1${ANSI_RESET}`) // Color numeric values (integers and floats)
-      .replace(/: (true|false|null)/g, `: ${ANSI_GREEN}$1${ANSI_RESET}`); // Color boolean/null
+    const jsonToken =
+      /("(?:\\.|[^"\\])*")(\s*:)|(:)(\s*)("(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/g;
+    return logEntry.replace(
+      jsonToken,
+      (match, stringToken: string, keyColon: string, valueColon: string, spacing: string) => {
+        if (keyColon) {
+          return `${ANSI_BLUE}${stringToken}${ANSI_RESET}${keyColon}`;
+        }
+        if (valueColon) {
+          const value = match.slice(valueColon.length + spacing.length);
+          return `${valueColon}${spacing}${ANSI_GREEN}${value}${ANSI_RESET}`;
+        }
+        return match;
+      }
+    );
   } catch {
     return logEntry;
   }

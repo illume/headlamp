@@ -103,12 +103,12 @@ function normalizeSeverity(token: string): LogSeverity {
  * @returns The matching entries, preserving any existing trailing newline.
  */
 export function filterLogsBySeverity(logs: string[], selectedSeverities: LogSeverity[]): string[] {
+  const severitySet = new Set(selectedSeverities);
+
   // If all severities are selected, skip filtering for performance
-  if (selectedSeverities.length === ALL_SEVERITIES.length) {
+  if (ALL_SEVERITIES.every(severity => severitySet.has(severity))) {
     return logs;
   }
-
-  const severitySet = new Set(selectedSeverities);
 
   return logs.filter(entry => {
     const severity = detectSeverity(entry);

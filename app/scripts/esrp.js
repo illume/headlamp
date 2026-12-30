@@ -225,7 +225,7 @@ function sign(esrpTool, op, pathToSign) {
   } else if (op === SIGN_OPS.WINDOWS_SIGN) {
     signInputJson = createWinSignJson(absPathToSign, `${signJsonBase}-SignInput.json`);
   } else {
-    throw new Error('Invalid operation. The options are:', SIGN_OPS.join(', '));
+    throw new Error(`Invalid operation. The options are: ${Object.values(SIGN_OPS).join(', ')}`);
   }
 
   const policyJson = path.resolve(os.tmpdir(), 'Policy.json');

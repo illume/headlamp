@@ -23,12 +23,30 @@ import { makeUrl } from '../../lib/k8s/api/v2/makeUrl';
 
 const SUPPORTED_MONACO_LANGUAGES = ['de', 'es', 'fr', 'it', 'ja', 'ko', 'ru', 'zh-cn', 'zh-tw'];
 
+export function getMonacoLanguage(language?: string): string | undefined {
+  if (!language) {
+    return undefined;
+  }
+  const normalized = language.replaceAll('_', '-').toLowerCase();
+  if (SUPPORTED_MONACO_LANGUAGES.includes(normalized)) {
+    return normalized;
+  }
+  if (normalized === 'zh-hant' || normalized === 'zh-hk' || normalized === 'zh-mo') {
+    return 'zh-tw';
+  }
+  if (normalized.startsWith('zh')) {
+    return 'zh-cn';
+  }
+  const baseLanguage = normalized.split('-')[0];
+  return SUPPORTED_MONACO_LANGUAGES.includes(baseLanguage) ? baseLanguage : undefined;
+}
+
 /**
  * Configures the @monaco-editor/react loader to fetch Monaco's AMD assets from
  * Headlamp's local `assets/vs` directory instead of the default internet CDN.
  */
 export function configureMonacoLoader(language?: string) {
-  const isLanguageSupported = !!language && SUPPORTED_MONACO_LANGUAGES.includes(language);
+  const monacoLanguage = getMonacoLanguage(language);
 
   // Configure the monaco loader to load its scripts from the "assets/vs" local url instead of the default internet-based CDN.
   // This needs to include the origin and not just a relative path because it is used as a fetch
@@ -47,7 +65,9 @@ export function configureMonacoLoader(language?: string) {
     paths: {
       vs: url,
     },
-    ...(isLanguageSupported ? { 'vs/nls': { availableLanguages: { '*': language } } } : {}),
+    ...(monacoLanguage
+      ? { 'vs/nls': { availableLanguages: { '*': monacoLanguage } } }
+      : {}),
   });
 }
 
