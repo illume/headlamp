@@ -217,7 +217,7 @@ func newResponseWriter(w http.ResponseWriter) *responseWriter {
 // capture the response status code before delegating to the wrapped ResponseWriter.
 // This method updates the internal statusCode field and then calls the wrapped ResponseWriter's WriteHeader method.
 func (rw *responseWriter) WriteHeader(code int) {
-	if code >= 100 && code < 200 {
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
 		if rw.wroteHeader {
 			return
 		}

@@ -192,6 +192,17 @@ func TestResponseWriterForwardsInformationalBeforeFinalStatus(t *testing.T) {
 	require.Equal(t, http.StatusCreated, writer.statusCode)
 }
 
+func TestResponseWriterTreatsSwitchingProtocolsAsFinal(t *testing.T) {
+	recorder := &fuzzHeaderRecorder{header: make(http.Header)}
+	writer := newResponseWriter(recorder)
+
+	writer.WriteHeader(http.StatusSwitchingProtocols)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, []int{http.StatusSwitchingProtocols}, recorder.codes)
+	require.Equal(t, http.StatusSwitchingProtocols, writer.statusCode)
+}
+
 func TestRequestHandlerRecordingMethods(t *testing.T) {
 	preserveOtelGlobals(t)
 
