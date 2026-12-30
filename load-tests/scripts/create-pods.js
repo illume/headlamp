@@ -72,6 +72,10 @@ function createPods(numPods) {
   console.log(`Created ${numPods} pod deployments in ${elapsed}s`);
 }
 
+function validCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
 yargs
   .scriptName("create-pods")
   .usage("$0 <cmd> [args]")
@@ -87,6 +91,12 @@ yargs
         describe: "Deprecated, ignored. Kept for backward compatibility.",
         type: "number",
         default: 0,
+      });
+      yargs.check(argv => {
+        if (!validCount(argv.numPods)) {
+          throw new Error("numPods must be a non-negative integer");
+        }
+        return true;
       });
     },
     (argv) => {

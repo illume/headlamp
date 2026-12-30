@@ -134,6 +134,16 @@ describe('MultiPluginManagement', () => {
         });
       }
       test.each([
+        'https://artifacthub.io/packages/..',
+        'https://artifacthub.io/packages/headlamp/example/..',
+        'https://artifacthub.io/packages/headlamp/example/%2e%2e',
+      ])('rejects normalized Artifact Hub source %j', async source => {
+        config({ source });
+        await expect(installer.validateConfig(configPath)).rejects.toThrow(
+          /Configuration validation failed/
+        );
+      });
+      test.each([
         '0.0.0',
         '1.2.3',
         '12.34.56',
@@ -277,6 +287,30 @@ plugins:
         `Duplicate plugin sources found: ${PLUGIN_DATA[1].source}`
       );
     });
+
+    it('rejects semantically duplicate Artifact Hub plugin URLs', async () => {
+      const variants = [
+        PLUGIN_DATA[1].source,
+        `${PLUGIN_DATA[1].source}/`,
+        `${PLUGIN_DATA[1].source}?view=1`,
+        `${PLUGIN_DATA[1].source}#install`,
+        PLUGIN_DATA[1].source.replace('headlamp-kubescape-plugin', 'headlamp%2Dkubescape%2Dplugin'),
+      ];
+
+      for (let index = 1; index < variants.length; index++) {
+        const config = {
+          plugins: [
+            { name: 'first-plugin', source: variants[0] },
+            { name: 'second-plugin', source: variants[index] },
+          ],
+        };
+        fs.writeFileSync(configPath, JSON.stringify(config));
+
+        await expect(installer.validateConfig(configPath)).rejects.toThrow(
+          `Duplicate plugin sources found: ${variants[index]}`
+        );
+      }
+    });
   });
 
   describe('dependency handling', () => {
@@ -385,6 +419,23 @@ plugins:
       const expectedFolderName = PLUGIN_DATA[0].name;
       expect(fs.existsSync(path.join(tempDir, expectedFolderName))).toBe(true);
     }, 10000);
+
+    test.each(['?tab=readme', '#readme', '?tab=readme#version'])(
+      'retains configured plugin folders when source URL has %s',
+      async suffix => {
+        const source = `${PLUGIN_DATA[0].source}${suffix}`;
+        await fsp.mkdir(path.join(tempDir, PLUGIN_DATA[0].name));
+        await fsp.writeFile(
+          configPath,
+          `plugins:\n  - name: ${PLUGIN_DATA[0].name}\n    source: ${source}\n`
+        );
+        installMock.mockImplementation(async () => {});
+
+        await installer.installFromConfig(configPath);
+
+        expect(fs.existsSync(path.join(tempDir, PLUGIN_DATA[0].name))).toBe(true);
+      }
+    );
 
     it('installs and extracts a requested version with the real installer', async () => {
       installMock.mockRestore();

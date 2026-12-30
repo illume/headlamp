@@ -110,10 +110,11 @@ export function setInitialSidebarOpen() {
   let defaultOpen;
 
   let openUserSelected: boolean | undefined = undefined;
-  const storedSidebar = localStorage?.getItem('sidebar');
+  let storedSidebar: string | null = null;
 
-  if (storedSidebar) {
-    try {
+  try {
+    storedSidebar = localStorage?.getItem('sidebar') ?? null;
+    if (storedSidebar) {
       const parsed = JSON.parse(storedSidebar);
       if (
         parsed &&
@@ -123,9 +124,9 @@ export function setInitialSidebarOpen() {
       ) {
         openUserSelected = !parsed.shrink;
       }
-    } catch (e) {
-      console.warn('Failed to parse sidebar local storage', e);
     }
+  } catch (e) {
+    console.warn('Failed to read sidebar local storage', e);
   }
 
   if (openUserSelected !== undefined) {
@@ -186,7 +187,10 @@ const sidebarSlice = createSlice({
      * Sets an item in the sidebar.
      */
     setSidebarItem(state, action: PayloadAction<SidebarEntry>) {
-      state.entries[action.payload.name] = castDraft(action.payload);
+      state.entries = {
+        ...state.entries,
+        [action.payload.name]: castDraft(action.payload),
+      };
     },
 
     /**

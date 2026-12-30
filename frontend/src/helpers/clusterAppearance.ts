@@ -33,10 +33,24 @@ export interface ClusterAppearance {
  */
 export function isValidCssColor(color: string): boolean {
   if (!color) return false;
-  const hexColorRegex = /^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/;
-  const rgbColorRegex = /^rgb\((\s*\d+\s*,){2}\s*\d+\s*\)$/;
-  const rgbaColorRegex = /^rgba\((\s*\d+\s*,){3}\s*(0|1|0?\.\d+)\s*\)$/;
-  return hexColorRegex.test(color) || rgbColorRegex.test(color) || rgbaColorRegex.test(color);
+  const hexColorRegex = /^#(?:[A-Fa-f0-9]{3,4}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{8})$/;
+  if (hexColorRegex.test(color)) {
+    return true;
+  }
+
+  const rgbMatch = color.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/);
+  if (rgbMatch) {
+    return rgbMatch.slice(1).every(component => Number(component) <= 255);
+  }
+
+  const rgbaMatch = color.match(
+    /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(0|1|0?\.\d+)\s*\)$/
+  );
+  return (
+    rgbaMatch !== null &&
+    rgbaMatch.slice(1, 4).every(component => Number(component) <= 255) &&
+    Number(rgbaMatch[4]) <= 1
+  );
 }
 
 /**

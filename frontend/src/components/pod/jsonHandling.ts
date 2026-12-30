@@ -24,13 +24,49 @@ export const ANSI_RESET = '\x1b[0m';
  * @returns The colorized log entry string
  */
 export function colorizePrettifiedLog(logEntry: string): string {
-  try {
-    return logEntry
-      .replace(/"([^"]+)":/g, `${ANSI_BLUE}"$1"${ANSI_RESET}:`) // Color JSON keys
-      .replace(/: "([^"]+)"/g, `: ${ANSI_GREEN}"$1"${ANSI_RESET}`) // Color string values
-      .replace(/: (-?\d*\.?\d+)/g, `: ${ANSI_GREEN}$1${ANSI_RESET}`) // Color numeric values (integers and floats)
-      .replace(/: (true|false|null)/g, `: ${ANSI_GREEN}$1${ANSI_RESET}`); // Color boolean/null
-  } catch {
-    return logEntry;
+  let result = '';
+  let previousToken = '';
+
+  for (let index = 0; index < logEntry.length; index++) {
+    const character = logEntry[index];
+    if (character === '"') {
+      const start = index;
+      index++;
+      while (index < logEntry.length) {
+        if (logEntry[index] === '\\') {
+          index += 2;
+          continue;
+        }
+        if (logEntry[index] === '"') {
+          break;
+        }
+        index++;
+      }
+      const token = logEntry.slice(start, index + 1);
+      let nextNonWhitespace = index + 1;
+      while (/\s/.test(logEntry[nextNonWhitespace] ?? '')) nextNonWhitespace++;
+      const isKey = logEntry[nextNonWhitespace] === ':';
+      const color = isKey ? ANSI_BLUE : previousToken === ':' ? ANSI_GREEN : '';
+      result += color ? `${color}${token}${ANSI_RESET}` : token;
+      previousToken = 'string';
+      continue;
+    }
+
+    if (previousToken === ':' && !/\s/.test(character)) {
+      const primitive = logEntry
+        .slice(index)
+        .match(/^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/)?.[0];
+      if (primitive) {
+        result += `${ANSI_GREEN}${primitive}${ANSI_RESET}`;
+        index += primitive.length - 1;
+        previousToken = 'primitive';
+        continue;
+      }
+    }
+
+    result += character;
+    if (/\S/.test(character)) previousToken = character;
   }
+
+  return result;
 }

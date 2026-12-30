@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { vi } from 'vitest';
 
 vi.mock('i18next', () => ({
@@ -24,6 +25,7 @@ vi.mock('i18next', () => ({
 
 import reducer, {
   DEFAULT_SHORTCUTS,
+  parseStoredShortcuts,
   resetAllShortcuts,
   resetShortcut,
   setShortcut,
@@ -49,6 +51,24 @@ describe('shortcutsSlice', () => {
 
       expect(newState.shortcuts['NON_EXISTENT']).toBeUndefined();
     });
+
+    it('ignores IDs inherited from the shortcuts object prototype', () => {
+      fc.assert(
+        fc.property(
+          fc.constantFrom('constructor', 'toString', '__proto__'),
+          fc.string({ maxLength: 12 }),
+          (id, key) => {
+            localStorage.clear();
+            const state = reducer(initialState, setShortcut({ id, key }));
+
+            expect(Object.prototype.hasOwnProperty.call(state.shortcuts, id)).toBe(false);
+            expect(state.shortcuts).toEqual(initialState.shortcuts);
+            expect(localStorage.getItem('keyboardShortcuts')).toBeNull();
+          }
+        ),
+        { seed: 20261230, examples: [['constructor', 'ctrl+x']] }
+      );
+    });
   });
 
   describe('resetShortcut', () => {
@@ -63,6 +83,16 @@ describe('shortcutsSlice', () => {
     it('should not throw for non-existent shortcut', () => {
       const state = reducer(initialState, resetShortcut('NON_EXISTENT'));
       expect(state).toBeDefined();
+    });
+
+    it('ignores prototype IDs when resetting shortcuts', () => {
+      fc.assert(
+        fc.property(fc.constantFrom('constructor', 'toString', '__proto__'), id => {
+          expect(() => reducer(initialState, resetShortcut(id))).not.toThrow();
+          expect(reducer(initialState, resetShortcut(id))).toEqual(initialState);
+        }),
+        { seed: 20261230, examples: [['__proto__']] }
+      );
     });
   });
 
@@ -135,6 +165,28 @@ describe('shortcutsSlice', () => {
     it('has unique keys across shortcuts', () => {
       const keys = Object.values(DEFAULT_SHORTCUTS).map(shortcut => shortcut.key.toLowerCase());
       expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    it('loads only valid string key overrides from untrusted storage', () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(
+            fc.constant(null),
+            fc.integer(),
+            fc.string(),
+            fc.constant({ GLOBAL_SEARCH: null }),
+            fc.constant({ GLOBAL_SEARCH: { key: 1 } })
+          ),
+          stored => {
+            const parsed = parseStoredShortcuts(JSON.stringify(stored));
+            expect(Object.keys(parsed)).toEqual(Object.keys(DEFAULT_SHORTCUTS));
+            expect(Object.values(parsed).every(shortcut => typeof shortcut.key === 'string')).toBe(
+              true
+            );
+          }
+        ),
+        { seed: 7114, numRuns: 30, examples: [[{ GLOBAL_SEARCH: { key: 1 } }]] }
+      );
     });
   });
 });

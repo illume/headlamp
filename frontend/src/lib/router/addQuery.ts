@@ -26,7 +26,7 @@ export function addQuery(
   if (tableName) {
     searchParams.set('tableName', tableName);
   }
-  for (const key in queryObj) {
+  for (const key of Object.keys(queryObj)) {
     const value = queryObj[key];
     if (value !== queryParamDefaultObj[key]) {
       searchParams.set(key, value);

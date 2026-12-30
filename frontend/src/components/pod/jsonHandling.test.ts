@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { ANSI_BLUE, ANSI_GREEN, ANSI_RESET, colorizePrettifiedLog } from './jsonHandling';
+
+const stripAnsi = (value: string) => value.replace(/\x1b\[[0-9;]*m/g, '');
 
 describe('colorizePrettifiedLog', () => {
   it('colors JSON keys and string values', () => {
@@ -44,5 +47,18 @@ describe('colorizePrettifiedLog', () => {
   it('returns original string on error', () => {
     const input = `invalid log entry`;
     expect(colorizePrettifiedLog(input)).toBe(input);
+  });
+
+  it('preserves arbitrary JSON while coloring escaped strings and scalar values', () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.constant(null)), value => {
+        const input = JSON.stringify({ value, message: 'literal "key": 12\\path' }, null, 2);
+        const output = colorizePrettifiedLog(input);
+        expect(stripAnsi(output)).toBe(input);
+        expect(output).toContain(ANSI_BLUE);
+        expect(output.split(ANSI_BLUE)).toHaveLength(3);
+      }),
+      { seed: 20261230, numRuns: 100 }
+    );
   });
 });

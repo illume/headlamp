@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 // Mock the K8s modules to avoid circular import issues in the test environment
@@ -192,6 +193,39 @@ describe('buildNodeUpgradeStates', () => {
     expect(state.stageTimestamps.completed).toBe('2025-01-01T00:05:00Z');
   });
 
+  it('processes equal-time upgrade events independently of input order', () => {
+    const timestamp = '2025-01-01T00:00:00Z';
+    const events = [
+      makeEvent({
+        reason: 'Cordon',
+        message: 'Cordoning node node-1',
+        creationTimestamp: timestamp,
+      }),
+      makeEvent({
+        reason: 'Drain',
+        message: 'Draining node node-1',
+        creationTimestamp: timestamp,
+      }),
+      makeEvent({
+        reason: 'Upgrade',
+        message: 'Deleting node node-1 from API server',
+        creationTimestamp: timestamp,
+      }),
+    ];
+
+    fc.assert(
+      fc.property(fc.shuffledSubarray(events, { minLength: 3, maxLength: 3 }), shuffled => {
+        const state = buildNodeUpgradeStates([makeNode('node-1')], shuffled).get('node-1')!;
+        expect(state.currentStage).toBe('deleteNode');
+      }),
+      {
+        seed: 7112,
+        numRuns: 30,
+        examples: [[[events[2], events[1], events[0]]]],
+      }
+    );
+  });
+
   it('does not change state once completed (immutable)', () => {
     const nodes = [makeNode('node-1')];
     const events = [
@@ -319,6 +353,79 @@ describe('buildNodeUpgradeStates', () => {
       expect(state.failedStage).toBe('reimage');
       expect(state.isUpgrading).toBe(true);
       expect(state.currentStage).toBe('reimage');
+    });
+
+    it('clears a cordon failure once a retry starts', () => {
+      const events = [
+        makeEvent({
+          reason: 'Cordon',
+          message: 'Failed to cordon node node-1',
+          type: 'Warning',
+          creationTimestamp: '2025-01-01T00:01:00Z',
+        }),
+        makeEvent({
+          reason: 'Cordon',
+          message: 'Cordoning node node-1',
+          creationTimestamp: '2025-01-01T00:02:00Z',
+        }),
+      ];
+
+      const state = buildNodeUpgradeStates([makeNode('node-1')], events).get('node-1')!;
+      expect(state.currentStage).toBe('cordon');
+      expect(state.failedStage).toBeNull();
+      expect(state.failureMessage).toBeNull();
+    });
+
+    it('clears any failed stage after that stage succeeds', () => {
+      const recoveries = [
+        {
+          failedReason: 'Cordon',
+          failedMessage: 'Failed to cordon node',
+          successReason: 'Cordon',
+          successMessage: 'Cordoning node',
+        },
+        {
+          failedReason: 'Drain',
+          failedMessage: 'Error draining node',
+          successReason: 'Drain',
+          successMessage: 'Draining node',
+        },
+        {
+          failedReason: 'Upgrade',
+          failedMessage: 'Unable to delete node from API server',
+          successReason: 'Upgrade',
+          successMessage: 'Deleting node from API server',
+        },
+        {
+          failedReason: 'Upgrade',
+          failedMessage: 'Failed to reimage node',
+          successReason: 'Upgrade',
+          successMessage: 'Reimaging node',
+        },
+      ] as const;
+
+      fc.assert(
+        fc.property(fc.constantFrom(...recoveries), recovery => {
+          const events = [
+            makeEvent({
+              reason: recovery.failedReason,
+              message: recovery.failedMessage,
+              type: 'Warning',
+              creationTimestamp: '2025-01-01T00:01:00Z',
+            }),
+            makeEvent({
+              reason: recovery.successReason,
+              message: recovery.successMessage,
+              creationTimestamp: '2025-01-01T00:02:00Z',
+            }),
+          ];
+
+          const state = buildNodeUpgradeStates([makeNode('node-1')], events).get('node-1')!;
+          expect(state.failedStage).toBeNull();
+          expect(state.failureMessage).toBeNull();
+        }),
+        { seed: 0x5eed, numRuns: 20 }
+      );
     });
   });
 });

@@ -124,7 +124,15 @@ class CronJob extends KubeObject<KubeCronJob> {
     }
     const lastSchedule = this.status?.lastScheduleTime;
     const lastSuccess = this.status?.lastSuccessfulTime;
-    if (lastSchedule && (!lastSuccess || new Date(lastSchedule) > new Date(lastSuccess))) {
+    const lastScheduleTime = lastSchedule ? Date.parse(lastSchedule) : NaN;
+    const lastSuccessTime = lastSuccess ? Date.parse(lastSuccess) : NaN;
+    if (
+      lastSchedule &&
+      (!Number.isFinite(lastScheduleTime) ||
+        !lastSuccess ||
+        !Number.isFinite(lastSuccessTime) ||
+        lastScheduleTime > lastSuccessTime)
+    ) {
       return 'failed';
     }
     return 'healthy';

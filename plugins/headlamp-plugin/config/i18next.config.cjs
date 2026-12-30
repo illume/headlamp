@@ -39,12 +39,28 @@ const existingLocales = fs.existsSync(directoryPath)
       .filter(entry => entry.isDirectory())
       .map(entry => entry.name)
   : [];
-const locales =
+const configuredLocales =
   Array.isArray(manifest?.headlamp?.i18n) && manifest.headlamp.i18n.length > 0
     ? manifest.headlamp.i18n
     : existingLocales.length > 0
     ? existingLocales
     : ['en'];
+if (
+  configuredLocales.some(
+    locale =>
+      typeof locale !== 'string' ||
+      locale === '' ||
+      locale.trim() !== locale ||
+      /[\s\u0000-\u001f\u007f\u2028\u2029]/.test(locale) ||
+      locale !== path.basename(locale) ||
+      locale === '.' ||
+      locale === '..' ||
+      path.win32.basename(locale) !== locale
+  )
+) {
+  throw new Error('package.json headlamp.i18n locales must be single path segments');
+}
+const locales = [...new Set(configuredLocales)];
 const contextSeparator = '//context:';
 
 module.exports = {

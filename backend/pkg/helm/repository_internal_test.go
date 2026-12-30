@@ -60,6 +60,28 @@ func TestRemoveRepositoryReturnsNotFoundError(t *testing.T) {
 	assert.True(t, errors.Is(err, errRepositoryNotFound))
 }
 
+func TestDecodeAddUpdateRepoRequestRejectsTrailingJSON(t *testing.T) {
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/",
+		strings.NewReader(`{"name":"repo","url":"https://example.test"} {"name":"other"}`),
+	)
+
+	err := decodeAddUpdateRepoRequest(httptest.NewRecorder(), request, &AddUpdateRepoRequest{})
+	require.ErrorContains(t, err, "single JSON object")
+}
+
+func TestRepositoryURLsEqualPreservesDotSegments(t *testing.T) {
+	assert.False(t, repositoryURLsEqual(
+		"https://charts.example.test/a/../index",
+		"https://charts.example.test/index",
+	))
+	assert.True(t, repositoryURLsEqual(
+		"https://charts.example.test/index/",
+		"https://charts.example.test/index",
+	))
+}
+
 func TestEnsureRepositoryFileLocked(t *testing.T) {
 	t.Run("locked", func(t *testing.T) {
 		assert.NoError(t, ensureRepositoryFileLocked(true, nil))

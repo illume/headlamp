@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { vi } from 'vitest';
 import sidebarReducer, {
   DefaultSidebars,
@@ -193,5 +194,34 @@ describe('setInitialSidebarOpen', () => {
     expect(() => setInitialSidebarOpen()).not.toThrow();
 
     consoleSpy.mockRestore();
+  });
+
+  it('falls back safely when localStorage access throws', () => {
+    const getItem = vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(() => setInitialSidebarOpen()).not.toThrow();
+    } finally {
+      getItem.mockRestore();
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('sidebar entry keys', () => {
+  it('stores arbitrary names as own properties', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('__proto__', 'constructor', 'toString', 'custom'), name => {
+        const state = sidebarReducer(
+          initialState,
+          setSidebarItem({ name, label: name, sidebar: DefaultSidebars.HOME })
+        );
+        expect(Object.prototype.hasOwnProperty.call(state.entries, name)).toBe(true);
+        expect(state.entries[name]?.name).toBe(name);
+      }),
+      { seed: 20261230, numRuns: 20 }
+    );
   });
 });

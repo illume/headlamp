@@ -28,7 +28,7 @@ import type { KubeEvent } from './k8s/event';
 import type { KubeObjectInterface } from './k8s/KubeObject';
 import type Node from './k8s/node';
 import type { Workload } from './k8s/Workload';
-import { parseCpu, parseRam, unparseCpu, unparseRam } from './units';
+import { parseCpu, parseRam, TO_ONE_CPU, unparseCpu, unparseRam } from './units';
 
 // Exported to keep compatibility for plugins that may have used them.
 export { filterGeneric, filterResource, getClusterPrefixedPath, getCluster, getClusterGroup };
@@ -555,9 +555,16 @@ export function normalizeUnit(resourceType: string, quantity: string) {
   let bytes = 0;
   switch (type) {
     case 'cpu':
-      normalizedQuantity = quantity?.endsWith('m')
-        ? `${Number(quantity.substring(0, quantity.length - 1)) / 1000}`
-        : `${(quantity ?? '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')}`;
+      if (!quantity) {
+        return quantity;
+      }
+      {
+        const nanoCores = parseCpu(quantity);
+        if (!Number.isFinite(nanoCores)) {
+          return quantity;
+        }
+        normalizedQuantity = String(nanoCores / TO_ONE_CPU);
+      }
       if (normalizedQuantity === '1') {
         normalizedQuantity = normalizedQuantity + ' ' + 'core';
       } else {
@@ -613,7 +620,10 @@ export function normalizeUnit(resourceType: string, quantity: string) {
         const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
         const k = 1000;
         const dm = 2;
-        const i = Math.max(0, Math.floor(Math.log(Math.abs(bytes)) / Math.log(k)));
+        const i = Math.min(
+          sizes.length - 1,
+          Math.max(0, Math.floor(Math.log(Math.abs(bytes)) / Math.log(k)))
+        );
         normalizedQuantity = parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
       }
       break;

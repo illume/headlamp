@@ -27,7 +27,7 @@ describe('isSafeExternalUrl', () => {
     'allows the http(s) URL %s',
     url => {
       expect(isSafeExternalUrl(url)).toBe(true);
-    }
+    },
   );
 
   it.each([
@@ -39,6 +39,8 @@ describe('isSafeExternalUrl', () => {
     '\\\\example.com\\share',
     '/docs/latest',
     '',
+    '\0https://headlamp.dev',
+    'https://headlamp.dev\n',
   ])('rejects %s, which openExternal would hand to the OS', url => {
     expect(isSafeExternalUrl(url)).toBe(false);
   });
@@ -57,7 +59,7 @@ describe('isAppUrl', () => {
 
   it('allows an asset next to the frontend entry point', () => {
     expect(isAppUrl('file:///opt/Headlamp/resources/frontend/about.html', PACKAGED_START_URL)).toBe(
-      true
+      true,
     );
   });
 
@@ -76,6 +78,8 @@ describe('isAppUrl', () => {
     'https://evil.example.com',
     'index.html#/settings',
     '',
+    `\t${PACKAGED_START_URL}`,
+    `${PACKAGED_START_URL}\0`,
   ])('rejects %s, which must never load in the app window', url => {
     expect(isAppUrl(url, PACKAGED_START_URL)).toBe(false);
   });
@@ -85,10 +89,14 @@ describe('isAppUrl', () => {
     expect(isAppUrl('http://localhost:30000/#/settings', DEV_START_URL)).toBe(false);
   });
 
+  it('rejects encoded path separators for network-hosted app URLs', () => {
+    expect(isAppUrl('http://localhost:3000/%2e%2e%2fsecret', DEV_START_URL)).toBe(false);
+  });
+
   it('rejects the same path over a different scheme', () => {
     expect(isAppUrl('http://localhost:3000/#/settings', PACKAGED_START_URL)).toBe(false);
     expect(isAppUrl('file:///opt/Headlamp/resources/frontend/index.html', DEV_START_URL)).toBe(
-      false
+      false,
     );
   });
 
@@ -102,7 +110,7 @@ describe('isAppUrl', () => {
 
     it('allows a valid sibling asset in the same directory', () => {
       expect(
-        isAppUrl('file:///opt/100%25/Headlamp/resources/frontend/about.html', ENCODED_START_URL)
+        isAppUrl('file:///opt/100%25/Headlamp/resources/frontend/about.html', ENCODED_START_URL),
       ).toBe(true);
     });
 
@@ -110,14 +118,14 @@ describe('isAppUrl', () => {
       expect(
         isAppUrl(
           'file:///opt/100%25/Headlamp/resources/frontend/..%2fsecret.html',
-          ENCODED_START_URL
-        )
+          ENCODED_START_URL,
+        ),
       ).toBe(false);
       expect(
         isAppUrl(
           'file:///opt/100%25/Headlamp/resources/frontend/%2e%2e/secret.html',
-          ENCODED_START_URL
-        )
+          ENCODED_START_URL,
+        ),
       ).toBe(false);
     });
   });

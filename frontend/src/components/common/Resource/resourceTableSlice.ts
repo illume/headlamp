@@ -39,6 +39,8 @@ export type TableColumnsProcessor = {
   }) => ResourceTableProps<T>['columns'];
 };
 
+let generatedId = 0;
+
 const initialState: ResourceTableState = {
   tableColumnsProcessors: [],
 };
@@ -57,8 +59,9 @@ const resourceTableSlice = createSlice({
       let processor = action.payload as TableColumnsProcessor;
 
       if (typeof action.payload === 'function') {
+        generatedId += 1;
         processor = {
-          id: `generated-id-${Date.now().toString(36)}`,
+          id: `generated-id-${Date.now().toString(36)}-${generatedId.toString(36)}`,
           processor: action.payload,
         };
       }

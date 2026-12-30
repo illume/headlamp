@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadClusterSettings, storeClusterSettings } from './clusterSettings';
 import {
@@ -81,6 +82,30 @@ describe('clusterTags', () => {
     expect(sanitizeClusterTags({ env: 'prod', count: 3, 'bad key': 'x' })).toEqual({
       env: 'prod',
     });
+  });
+
+  it('drops invalid own keys without consulting the object prototype', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.constant('__proto__'),
+          fc.string({
+            unit: fc.constantFrom('a', 'Z', '0', '-', '_', '.', ' '),
+            maxLength: 20,
+          })
+        ),
+        key => {
+          const raw = Object.create(null) as Record<string, string>;
+          raw[key] = 'value';
+
+          const tags = sanitizeClusterTags(raw);
+
+          expect(Object.keys(tags).every(isValidTagKey)).toBe(true);
+          expect(Object.getPrototypeOf(tags)).toBe(Object.prototype);
+        }
+      ),
+      { seed: 7108, numRuns: 80, examples: [['__proto__']] }
+    );
   });
 
   it('reads context tags after a display-name change without local settings', () => {

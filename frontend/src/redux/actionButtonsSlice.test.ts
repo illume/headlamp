@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import reducer, {
   addDetailsViewHeaderActionsProcessor,
   setAppBarAction,
@@ -47,6 +48,39 @@ describe('actionButtonsSlice', () => {
       const action = { id: 'customID', action: () => 'Test action' };
       const nextState = reducer(initialState, setDetailsViewHeaderAction(action));
       expect(nextState.headerActions[0].id).toBe('customID');
+    });
+
+    it('generates distinct IDs for actions created during the same millisecond', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(1);
+      fc.assert(
+        fc.property(fc.integer({ min: 2, max: 8 }), count => {
+          let state = initialState;
+          for (let index = 0; index < count; index++) {
+            state = reducer(
+              state,
+              setDetailsViewHeaderAction(() => index)
+            );
+          }
+          const ids = state.headerActions.map(action => action.id);
+          expect(new Set(ids).size).toBe(ids.length);
+        }),
+        { seed: 7113, numRuns: 20, examples: [[2]] }
+      );
+      vi.restoreAllMocks();
+    });
+
+    it('stores every valid simple action value, including null', () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(fc.constant(null), fc.string(), fc.boolean(), fc.integer()),
+          action => {
+            const nextState = reducer(initialState, setDetailsViewHeaderAction(action));
+            expect(nextState.headerActions).toHaveLength(1);
+            expect(nextState.headerActions[0].action).toBe(action);
+          }
+        ),
+        { seed: 20261230, examples: [[null]] }
+      );
     });
   });
 

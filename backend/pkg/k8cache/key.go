@@ -41,7 +41,11 @@ type CacheKey struct {
 
 // apiRequestPath returns the Kubernetes API path without any /clusters/{name} prefix.
 func apiRequestPath(u *url.URL) (string, bool) {
-	cleaned := stdpath.Clean("/" + strings.TrimPrefix(u.Path, "/"))
+	// Keep escaped path delimiters distinct in cache keys. URL.Path decodes
+	// %2F, so using it here would alias a resource segment containing an
+	// escaped slash with a different multi-segment Kubernetes resource path.
+	escapedPath := u.EscapedPath()
+	cleaned := stdpath.Clean("/" + strings.TrimPrefix(escapedPath, "/"))
 	parts := strings.Split(strings.TrimRight(cleaned, "/"), "/")
 
 	index := kubernetesAPIPathIndex(parts)
@@ -65,6 +69,10 @@ func requestedResource(u *url.URL) (apiResourceRequest, bool) {
 // requestKey encodes the connection, API path, normalized query and Accept header of a
 // request as a cache key.
 func requestKey(u *url.URL, contextID, accept string) (string, error) {
+	if u == nil {
+		return "", fmt.Errorf("Kubernetes API URL is required")
+	}
+
 	path, ok := apiRequestPath(u)
 	if !ok {
 		return "", fmt.Errorf("invalid Kubernetes API path")
@@ -87,6 +95,10 @@ func GenerateKey(u *url.URL, contextID string) (string, error) {
 
 // GenerateRequestKey includes content negotiation as well as the complete API URL.
 func GenerateRequestKey(r *http.Request, contextID string) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("HTTP request is required")
+	}
+
 	return requestKey(r.URL, contextID, r.Header.Get("Accept"))
 }
 

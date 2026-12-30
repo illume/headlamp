@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 import { jsonPatch } from './api/v1/clusterRequests';
@@ -479,35 +480,6 @@ describe('DaemonSet class', () => {
       });
     });
 
-    it('invalidates the revision history cache after a real rollback', async () => {
-      const ds = makeDaemonSet();
-      (ds as any).revisionHistoryCache = { resourceVersion: '456', history: [] };
-      vi.spyOn(ds as any, 'getOwnedControllerRevisions').mockResolvedValue([
-        makeRevision(3),
-        makeRevision(2),
-      ]);
-      mockedJsonPatch.mockResolvedValue({} as any);
-
-      await ds.rollback();
-
-      expect((ds as any).revisionHistoryCache).toBeUndefined();
-    });
-
-    it('preserves the revision history cache after a dry-run rollback', async () => {
-      const ds = makeDaemonSet();
-      const existingCache = { resourceVersion: '456', history: [] };
-      (ds as any).revisionHistoryCache = existingCache;
-      vi.spyOn(ds as any, 'getOwnedControllerRevisions').mockResolvedValue([
-        makeRevision(3),
-        makeRevision(2),
-      ]);
-      mockedJsonPatch.mockResolvedValue({} as any);
-
-      await ds.rollback({ dryRun: true });
-
-      expect((ds as any).revisionHistoryCache).toBe(existingCache);
-    });
-
     it('accepts RollbackOptions object with toRevision', async () => {
       const ds = makeDaemonSet();
       vi.spyOn(ds as any, 'getOwnedControllerRevisions').mockResolvedValue([
@@ -549,7 +521,7 @@ describe('DaemonSet class', () => {
       mockedJsonPatch.mockResolvedValue({ kind: 'DaemonSet' } as any);
     });
 
-    it('exposes status, lists owned ControllerRevisions, and caches revision history', async () => {
+    it('exposes status, lists owned ControllerRevisions, and refreshes revision history', async () => {
       const ds = new DaemonSet(JSON.parse(JSON.stringify(mockDaemonSetData)), 'my-cluster');
       expect(ds.status.observedGeneration).toBe(3);
 
@@ -572,9 +544,32 @@ describe('DaemonSet class', () => {
       expect(history[1]).toMatchObject({ revision: 1, isCurrent: false, images: ['myapp:v1'] });
       expect(cancelFn).toHaveBeenCalledTimes(1);
 
-      expect(await ds.getRevisionHistory()).toBe(history);
-      expect(spy).toHaveBeenCalledTimes(1);
+      const refreshed = await ds.getRevisionHistory();
+      expect(refreshed).toEqual(history);
+      expect(refreshed).not.toBe(history);
+      expect(spy).toHaveBeenCalledTimes(2);
       spy.mockRestore();
+    });
+
+    it('does not reuse stale ControllerRevision history for an unchanged DaemonSet', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(fc.integer({ min: 1, max: 100 }), { minLength: 2, maxLength: 2 }),
+          async revisions => {
+            const ds = new DaemonSet(JSON.parse(JSON.stringify(mockDaemonSetData)));
+            const [firstRevision, nextRevision] = revisions;
+            const spy = vi
+              .spyOn(ds, 'getOwnedControllerRevisions')
+              .mockResolvedValueOnce([makeControllerRevision('first', 'ds-uid-123', firstRevision)])
+              .mockResolvedValueOnce([makeControllerRevision('next', 'ds-uid-123', nextRevision)]);
+
+            expect((await ds.getRevisionHistory())[0].revision).toBe(firstRevision);
+            expect((await ds.getRevisionHistory())[0].revision).toBe(nextRevision);
+            expect(spy).toHaveBeenCalledTimes(2);
+          }
+        ),
+        { seed: 20261230, numRuns: 30, examples: [[[1, 2]]] }
+      );
     });
 
     it('handles rollback error and validation cases', async () => {

@@ -57,6 +57,32 @@ test('translation configuration prefers explicit locales, otherwise scans folder
   assert.equal(warnings.length, 1);
 });
 
+test('translation configuration rejects generated unsafe locale path values', t => {
+  fixture(t);
+  const unsafeCharacters = [
+    '/',
+    '\\',
+    '\0',
+    '\t',
+    '\n',
+    '\r',
+    ' ',
+    '\u007f',
+    '\u2028',
+    '\u2029',
+  ];
+  for (const character of unsafeCharacters) {
+    for (const locale of [`en${character}extra`, `${character}en`, `en${character}`]) {
+      fs.writeFileSync('package.json', JSON.stringify({ headlamp: { i18n: [locale] } }));
+      assert.throws(
+        () => load('config/i18next.config.cjs'),
+        /single path segments/,
+        `accepted ${JSON.stringify(locale)}`
+      );
+    }
+  }
+});
+
 test('name injection walks from source files, skips malformed parents, and preserves explicit namespaces', t => {
   const dir = fixture(t);
   fs.writeFileSync('package.json', JSON.stringify({ name: '@example/parent' }));
@@ -64,18 +90,84 @@ test('name injection walks from source files, skips malformed parents, and prese
   fs.writeFileSync('nested/package.json', '{');
   const plugin = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
   const file = path.join(dir, 'nested/src/component.tsx');
-  assert.equal(plugin.transform('useTranslation()', file), 'useTranslation("@example/parent")');
-  assert.equal(plugin.transform('useTranslation("explicit")', file), null);
+  const imported = "import { useTranslation } from '@kinvolk/headlamp-plugin/lib';\n";
+  assert.equal(
+    plugin.transform(imported + 'useTranslation()', file),
+    imported + 'useTranslation("@example/parent")'
+  );
+  assert.equal(plugin.transform(imported + 'useTranslation("explicit")', file), null);
+  assert.equal(plugin.transform('useTranslation()', file), null);
+  assert.equal(
+    plugin.transform(imported + 'const text = "useTranslation()"; // useTranslation()', file),
+    null
+  );
   assert.equal(plugin.transform('const x = 1;', file), null);
   assert.equal(plugin.transform('useTranslation()', file + '.css'), null);
   plugin.buildStart();
-  assert.equal(plugin.transform('useTranslation( )', file), 'useTranslation("@example/parent")');
+  assert.equal(
+    plugin.transform(imported + 'useTranslation( )', file),
+    imported + 'useTranslation("@example/parent" )'
+  );
   fs.unlinkSync('package.json');
   const orphan = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
   assert.equal(
     orphan.transform('useTranslation()', path.join(path.parse(dir).root, 'orphan.ts')),
     null
   );
+});
+
+test('name injection supports aliases and bounded source forms', t => {
+  const dir = fixture(t);
+  const file = path.join(dir, 'component.tsx');
+  fs.writeFileSync('package.json', JSON.stringify({ name: 'property-plugin' }));
+  const plugin = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
+
+  const source = `import { useTranslation as translate } from '@kinvolk/headlamp-plugin/i18n';
+export const first = translate();
+export const second = translate();
+export const explicit = translate("other");`;
+  assert.equal(
+    plugin.transform(source, `${file}?direct&v=1`),
+    source.replaceAll('translate()', 'translate("property-plugin")')
+  );
+  assert.equal(
+    plugin.transform("import { useTranslation } from 'other-package'; useTranslation()", file),
+    null
+  );
+
+  const shadowed = `import { useTranslation as translate } from '@kinvolk/headlamp-plugin';
+export function local(translate) { return translate(); }
+export const imported = translate();`;
+  assert.equal(
+    plugin.transform(shadowed, file),
+    shadowed.replace('const imported = translate()', 'const imported = translate("property-plugin")')
+  );
+});
+
+test('name injection skips generated invalid manifest names and continues upward', t => {
+  const dir = fixture(t);
+  fs.writeFileSync('package.json', JSON.stringify({ name: 'valid-parent' }));
+  fs.mkdirSync('nested/src', { recursive: true });
+  const file = path.join(dir, 'nested/src/component.tsx');
+  const source = "import { useTranslation } from '@kinvolk/headlamp-plugin'; useTranslation()";
+  const invalidNames = [null, 0, true, {}, [], '', ' ', 'bad name', 'bad\nname'];
+
+  for (const name of invalidNames) {
+    fs.writeFileSync('nested/package.json', JSON.stringify({ name }));
+    const plugin = load('config/vite-plugin-name-injection.mjs').pluginNameInjection();
+    assert.equal(
+      plugin.transform(source, file),
+      source.replace('useTranslation()', 'useTranslation("valid-parent")'),
+      `accepted ${JSON.stringify(name)}`
+    );
+  }
+});
+
+test('Vite test configuration preserves the configured watch mode', () => {
+  const { createViteTestConfiguration } = load('bin/test-config.js');
+
+  assert.equal(createViteTestConfiguration({}, { watch: true }).test.watch, true);
+  assert.equal(createViteTestConfiguration({}, { watch: false }).test.watch, false);
 });
 
 test('Vite configuration keeps external globals and k8s aliases compatible with plugin consumers', () => {

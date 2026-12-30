@@ -16,6 +16,7 @@
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { PropsWithChildren, useState } from 'react';
 import AllowedNamespacesSelectorGate, {
   AllowedNamespacesSelectorProvider,
@@ -41,6 +42,7 @@ import {
 import {
   ACCESSIBLE_NAMESPACES_REFRESH_MS,
   accessibleNamespacesQueryOptions,
+  fetchAccessibleNamespaces,
   useAccessibleNamespaces,
 } from './accessibleNamespaces';
 import { ApiError } from './api/v2/ApiError';
@@ -93,6 +95,30 @@ describe('useAccessibleNamespaces', () => {
     expect(mockClusterFetch).not.toHaveBeenCalled();
     expect(result.current).toEqual({ isPending: false, namespaces: undefined });
     expect(hasAllowedNamespacesRestriction('prod')).toBe(false);
+  });
+
+  it('normalizes malformed backend response shapes', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.oneof(
+          fc.constant({}),
+          fc.record({ status: fc.string(), namespaces: fc.anything() }),
+          fc.constant({ status: 'restricted', namespaces: 'not-an-array' })
+        ),
+        async body => {
+          mockClusterFetch.mockResolvedValueOnce({ json: () => Promise.resolve(body) });
+          const result = await fetchAccessibleNamespaces('prod');
+          expect(['all', 'restricted', 'unsupported']).toContain(result.status);
+          expect(Array.isArray(result.namespaces)).toBe(true);
+          expect(result.namespaces.every(name => typeof name === 'string')).toBe(true);
+        }
+      ),
+      {
+        seed: 7111,
+        numRuns: 50,
+        examples: [[{ status: 'invalid', namespaces: [1] }]],
+      }
+    );
   });
 
   it('skips discovery when namespaces are configured in the cluster settings', () => {

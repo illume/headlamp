@@ -29,23 +29,23 @@ export function addBackstageAuthHeaders(headers: HeadersInit = {}): HeadersInit 
     return headers;
   }
 
-  // If headers is already a Headers object, create a new one and copy all headers
   if (headers instanceof Headers) {
     const newHeaders = new Headers(headers);
     newHeaders.set('X-BACKSTAGE-TOKEN', token);
     return newHeaders;
   }
 
-  // If headers is a plain object or array, spread it and add the token
-  if (typeof headers === 'object' && headers !== null) {
-    return {
-      ...headers,
-      'X-BACKSTAGE-TOKEN': token,
-    };
+  if (Array.isArray(headers)) {
+    return [
+      ...headers.filter(([name]) => name.toLowerCase() !== 'x-backstage-token'),
+      ['X-BACKSTAGE-TOKEN', token],
+    ];
   }
 
-  // If headers is undefined/null/empty, just return the token header
   return {
+    ...Object.fromEntries(
+      Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'x-backstage-token')
+    ),
     'X-BACKSTAGE-TOKEN': token,
   };
 }

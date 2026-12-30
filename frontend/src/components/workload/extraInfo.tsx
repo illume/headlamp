@@ -23,7 +23,7 @@ import Link from '../common/Link';
 import { NameValueTableRow } from '../common/NameValueTable';
 
 export function formatDuration(ms: number): string {
-  if (ms < 0) return '';
+  if (!Number.isFinite(ms) || ms < 0) return '';
   const seconds = Math.floor(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -137,7 +137,7 @@ export function jobExtraInfo(item: Job, t: TFunction): NameValueTableRow[] {
     },
     {
       name: t('glossary|TTL After Finished'),
-      value: spec.ttlSecondsAfterFinished ? `${spec.ttlSecondsAfterFinished}s` : '',
+      value: spec.ttlSecondsAfterFinished !== undefined ? `${spec.ttlSecondsAfterFinished}s` : '',
       hide: spec.ttlSecondsAfterFinished === undefined,
     },
     {

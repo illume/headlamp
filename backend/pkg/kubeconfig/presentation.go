@@ -30,9 +30,12 @@ func (p *ConnectionPresentation) Copy() *ConnectionPresentation {
 		return nil
 	}
 
-	fields := make(map[string]string, len(p.Fields))
-	for key, value := range p.Fields {
-		fields[key] = value
+	var fields map[string]string
+	if p.Fields != nil {
+		fields = make(map[string]string, len(p.Fields))
+		for key, value := range p.Fields {
+			fields[key] = value
+		}
 	}
 
 	return &ConnectionPresentation{DisplayName: p.DisplayName, Fields: fields}

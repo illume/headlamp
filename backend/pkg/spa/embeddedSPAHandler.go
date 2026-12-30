@@ -173,8 +173,148 @@ func (h embeddedSpaHandler) rewriteIndexContent(content []byte, isServingIndex b
 	// Replace any remaining './' patterns in the content.
 	content = bytes.ReplaceAll(content, []byte("'./'"), []byte(h.baseURL+"/"))
 
-	// Replace url( patterns for CSS.
-	return bytes.ReplaceAll(content, []byte("url("), []byte("url("+h.baseURL+"/"))
+	return rewriteCSSURLs(content, h.baseURL)
+}
+
+func rewriteCSSURLs(content []byte, baseURL string) []byte {
+	const marker = "url("
+
+	var output bytes.Buffer
+	remaining := content
+
+	prefix := baseURL + "/"
+	if baseURL == "" || baseURL == "/" {
+		prefix = "/"
+	}
+
+	for {
+		start := indexASCIIFold(remaining, marker)
+		if start < 0 {
+			output.Write(remaining)
+			break
+		}
+
+		output.Write(remaining[:start])
+		valueStart := start + len(marker)
+		valueEnd, ok := cssURLValueEnd(remaining, valueStart)
+		if !ok {
+			output.Write(remaining[start:])
+			break
+		}
+
+		rawValue := remaining[valueStart:valueEnd]
+		trimmed := strings.TrimSpace(string(rawValue))
+		quote := ""
+
+		if len(trimmed) >= 2 && ((trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"') ||
+			(trimmed[0] == '\'' && trimmed[len(trimmed)-1] == '\'')) {
+			quote = trimmed[:1]
+			trimmed = trimmed[1 : len(trimmed)-1]
+		}
+
+		output.Write(remaining[start : start+len(marker)])
+		if isRelativeCSSURL(trimmed) {
+			output.WriteString(quote)
+			output.WriteString(prefix)
+			output.WriteString(strings.TrimPrefix(trimmed, "./"))
+			output.WriteString(quote)
+		} else {
+			output.Write(rawValue)
+		}
+		output.WriteByte(')')
+
+		remaining = remaining[valueEnd+1:]
+	}
+
+	return output.Bytes()
+}
+
+func indexASCIIFold(content []byte, value string) int {
+	if len(value) == 0 {
+		return 0
+	}
+
+	for start := 0; start+len(value) <= len(content); start++ {
+		matched := true
+		for i := range len(value) {
+			left, right := content[start+i], value[i]
+			if 'A' <= left && left <= 'Z' {
+				left += 'a' - 'A'
+			}
+
+			if 'A' <= right && right <= 'Z' {
+				right += 'a' - 'A'
+			}
+
+			if left != right {
+				matched = false
+				break
+			}
+		}
+
+		if matched {
+			return start
+		}
+	}
+
+	return -1
+}
+
+func cssURLValueEnd(content []byte, start int) (int, bool) {
+	valueStart := start
+	for valueStart < len(content) && (content[valueStart] == ' ' || content[valueStart] == '\t' ||
+		content[valueStart] == '\r' || content[valueStart] == '\n') {
+		valueStart++
+	}
+
+	if valueStart >= len(content) {
+		return 0, false
+	}
+
+	quote := byte(0)
+	if content[valueStart] == '"' || content[valueStart] == '\'' {
+		quote = content[valueStart]
+		start = valueStart + 1
+	}
+
+	for i := start; i < len(content); i++ {
+		if quote != 0 {
+			switch content[i] {
+			case '\\':
+				i++
+			case quote:
+				quote = 0
+			}
+
+			continue
+		}
+
+		switch content[i] {
+		case ')':
+			return i, true
+		case '"', '\'':
+			quote = content[i]
+		default:
+			if content[i] == '\\' {
+				i++
+			}
+		}
+	}
+
+	return 0, false
+}
+
+func isRelativeCSSURL(value string) bool {
+	if value == "" || strings.HasPrefix(value, "/") || strings.HasPrefix(value, "#") {
+		return false
+	}
+
+	if colon := strings.IndexByte(value, ':'); colon >= 0 {
+		slash := strings.IndexByte(value, '/')
+		return slash >= 0 && slash < colon
+	}
+
+	return true
 }
 
 const productNamePlaceholder = "<title data-headlamp-product-name></title>"

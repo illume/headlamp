@@ -69,6 +69,12 @@ describe('settings load/save', () => {
         getAdminSettingsPath('win32', { HEADLAMP_ADMIN_SETTINGS: 'D:\\Managed\\headlamp.json' })
       ).toBe('D:\\Managed\\headlamp.json');
     });
+
+    it('falls back when ProgramData is not an absolute Windows path', () => {
+      expect(getAdminSettingsPath('win32', { ProgramData: '..' })).toBe(
+        'C:\\ProgramData\\Headlamp\\settings.json'
+      );
+    });
   });
 
   afterEach(() => {
@@ -102,6 +108,15 @@ describe('settings load/save', () => {
     const res = loadSettings(filePath);
     expect(res).toEqual({});
   });
+
+  it.each(['null', '[]', '"settings"', '42', 'true'])(
+    'loadSettings returns {} for non-object JSON %s',
+    content => {
+      fs.writeFileSync(filePath, content, 'utf-8');
+
+      expect(loadSettings(filePath)).toEqual({});
+    }
+  );
 
   it('loadSettings returns {} when reading a directory path (read error)', () => {
     // point to a directory to force read error

@@ -110,6 +110,29 @@ export function detectGraphChanges(
     }
   });
 
+  // Edge IDs are stable identifiers, not a guarantee that topology is stable.
+  // Treat endpoint or grouping-role changes as a remove/add pair so callers
+  // fall back to a full recomputation.
+  const prevEdgeMap = new Map(prevEdges.map(edge => [edge.id, edge]));
+  const currentEdgeMap = new Map(currentEdges.map(edge => [edge.id, edge]));
+  currentEdgeIds.forEach(id => {
+    if (!prevEdgeIds.has(id)) {
+      return;
+    }
+    const previous = prevEdgeMap.get(id);
+    const current = currentEdgeMap.get(id);
+    if (
+      previous &&
+      current &&
+      (previous.source !== current.source ||
+        previous.target !== current.target ||
+        previous.nonGroupingSide !== current.nonGroupingSide)
+    ) {
+      addedEdges.add(id);
+      deletedEdges.add(id);
+    }
+  });
+
   // Calculate change percentage
   const totalNodes = Math.max(prevNodes.length, currentNodes.length);
   const changedNodes = addedNodes.size + modifiedNodes.size + deletedNodes.size;
@@ -157,5 +180,9 @@ export function detectGraphChanges(
  * Incremental updates are faster when less than 20% of the graph changes
  */
 export function shouldUseIncrementalUpdate(changes: GraphChanges): boolean {
-  return changes.changePercentage < 20;
+  return (
+    changes.addedEdges.size === 0 &&
+    changes.deletedEdges.size === 0 &&
+    changes.changePercentage < 20
+  );
 }

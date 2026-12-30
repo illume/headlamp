@@ -475,8 +475,37 @@ func buildPortForwardURL(host, namespace, podName, targetPort string) (*url.URL,
 		return nil, fmt.Errorf("invalid REST config host %q: missing host", host)
 	}
 
+	if (hostURL.Scheme != "http" && hostURL.Scheme != "https") || hostURL.User != nil ||
+		hostURL.Fragment != "" {
+		return nil, fmt.Errorf("invalid REST config host %q: expected an HTTP(S) URL without userinfo or fragment", host)
+	}
+
+	if port := hostURL.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || number == 0 {
+			return nil, fmt.Errorf("invalid REST config host %q: port must be between 1 and 65535", host)
+		}
+	} else if strings.HasSuffix(hostURL.Host, ":") {
+		return nil, fmt.Errorf("invalid REST config host %q: port must be between 1 and 65535", host)
+	}
+
 	prefix := strings.TrimSuffix(hostURL.Path, "/")
+	escapedPrefix := ""
+	if hostURL.RawPath != "" {
+		escapedPrefix = strings.TrimSuffix(hostURL.EscapedPath(), "/")
+		unescapedPrefix, err := url.PathUnescape(escapedPrefix)
+		if err != nil {
+			return nil, fmt.Errorf("invalid REST config host path: %w", err)
+		}
+		prefix = unescapedPrefix
+	}
+
 	hostURL.Path = fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/portforward", prefix, namespace, podName)
+	if escapedPrefix != "" {
+		hostURL.RawPath = fmt.Sprintf("%s/api/v1/namespaces/%s/pods/%s/portforward",
+			escapedPrefix, url.PathEscape(namespace), url.PathEscape(podName))
+	}
+
 	query := hostURL.Query()
 	// The API server decodes PodPortForwardOptions.ports and forwards each value
 	// to the kubelet's singular port query parameter.

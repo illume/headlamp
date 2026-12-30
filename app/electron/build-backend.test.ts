@@ -21,6 +21,10 @@ const require = createRequire(import.meta.url);
 const { backendBuildEnvironment, mapElectronArchToGoArch } = require('../scripts/build-backend');
 
 describe('Electron architecture mapping', () => {
+  it('does not treat inherited object properties as architecture mappings', () => {
+    expect(mapElectronArchToGoArch('toString')).toBe('toString');
+  });
+
   it.each([
     ['x64', 'amd64'],
     ['armv7l', 'arm'],

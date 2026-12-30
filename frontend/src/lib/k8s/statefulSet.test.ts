@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 import { jsonPatch } from './api/v1/clusterRequests';
@@ -458,35 +459,6 @@ describe('StatefulSet class', () => {
       });
     });
 
-    it('invalidates the revision history cache after a real rollback', async () => {
-      const sts = makeStatefulSet();
-      (sts as any).revisionHistoryCache = { resourceVersion: '789', history: [] };
-      vi.spyOn(sts as any, 'getOwnedControllerRevisions').mockResolvedValue([
-        makeRevision(3),
-        makeRevision(2),
-      ]);
-      mockedJsonPatch.mockResolvedValue({} as any);
-
-      await sts.rollback();
-
-      expect((sts as any).revisionHistoryCache).toBeUndefined();
-    });
-
-    it('preserves the revision history cache after a dry-run rollback', async () => {
-      const sts = makeStatefulSet();
-      const existingCache = { resourceVersion: '789', history: [] };
-      (sts as any).revisionHistoryCache = existingCache;
-      vi.spyOn(sts as any, 'getOwnedControllerRevisions').mockResolvedValue([
-        makeRevision(3),
-        makeRevision(2),
-      ]);
-      mockedJsonPatch.mockResolvedValue({} as any);
-
-      await sts.rollback({ dryRun: true });
-
-      expect((sts as any).revisionHistoryCache).toBe(existingCache);
-    });
-
     it('accepts RollbackOptions object with toRevision', async () => {
       const sts = makeStatefulSet();
       vi.spyOn(sts as any, 'getOwnedControllerRevisions').mockResolvedValue([
@@ -528,7 +500,7 @@ describe('StatefulSet class', () => {
       mockedJsonPatch.mockResolvedValue({ kind: 'StatefulSet' } as any);
     });
 
-    it('exposes status, lists owned ControllerRevisions, and caches revision history', async () => {
+    it('exposes status, lists owned ControllerRevisions, and refreshes revision history', async () => {
       const sts = new StatefulSet(JSON.parse(JSON.stringify(mockStatefulSetData)), 'my-cluster');
       expect(sts.status.observedGeneration).toBe(2);
 
@@ -551,9 +523,36 @@ describe('StatefulSet class', () => {
       expect(history[1]).toMatchObject({ revision: 1, isCurrent: false, images: ['postgres:1'] });
       expect(cancelFn).toHaveBeenCalledTimes(1);
 
-      expect(await sts.getRevisionHistory()).toBe(history);
-      expect(spy).toHaveBeenCalledTimes(1);
+      const refreshed = await sts.getRevisionHistory();
+      expect(refreshed).toEqual(history);
+      expect(refreshed).not.toBe(history);
+      expect(spy).toHaveBeenCalledTimes(2);
       spy.mockRestore();
+    });
+
+    it('does not reuse stale ControllerRevision history for an unchanged StatefulSet', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(fc.integer({ min: 1, max: 100 }), { minLength: 2, maxLength: 2 }),
+          async revisions => {
+            const sts = new StatefulSet(JSON.parse(JSON.stringify(mockStatefulSetData)));
+            const [firstRevision, nextRevision] = revisions;
+            const spy = vi
+              .spyOn(sts, 'getOwnedControllerRevisions')
+              .mockResolvedValueOnce([
+                makeControllerRevision('first', 'sts-uid-123', firstRevision),
+              ])
+              .mockResolvedValueOnce([
+                makeControllerRevision('next', 'sts-uid-123', nextRevision),
+              ]);
+
+            expect((await sts.getRevisionHistory())[0].revision).toBe(firstRevision);
+            expect((await sts.getRevisionHistory())[0].revision).toBe(nextRevision);
+            expect(spy).toHaveBeenCalledTimes(2);
+          }
+        ),
+        { seed: 20261230, numRuns: 30, examples: [[[1, 2]]] }
+      );
     });
 
     it('handles rollback error and validation cases', async () => {

@@ -158,13 +158,20 @@ function resolveClusterSources(clusterDefinedSettings: any): Record<string, Sett
       const validSources = (rawSources as any[])
         .filter(
           s =>
-            typeof s === 'object' && s !== null && typeof s.name === 'string' && s.name.length > 0
+            typeof s === 'object' &&
+            s !== null &&
+            typeof s.name === 'string' &&
+            s.name.trim().length > 0
         )
-        .map(s => ({
-          name: s.name as string,
-          type: typeof s.type === 'string' ? s.type : DEFAULT_SOURCE_TYPE,
-          namespace: typeof s.namespace === 'string' ? s.namespace : DEFAULT_NAMESPACE,
-        }));
+        .map(s => {
+          const type = typeof s.type === 'string' ? s.type.trim() : '';
+          const namespace = typeof s.namespace === 'string' ? s.namespace.trim() : '';
+          return {
+            name: (s.name as string).trim(),
+            type: type || DEFAULT_SOURCE_TYPE,
+            namespace: namespace || DEFAULT_NAMESPACE,
+          };
+        });
       if (validSources.length === 0) {
         continue;
       }

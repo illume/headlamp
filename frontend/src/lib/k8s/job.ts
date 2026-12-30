@@ -96,8 +96,10 @@ class Job extends KubeObject<KubeJob> {
     const startTime = this.status?.startTime;
     const completionTime = this.status?.completionTime;
     if (startTime && completionTime) {
-      const duration = new Date(completionTime).getTime() - new Date(startTime).getTime();
-      return duration;
+      const start = Date.parse(startTime);
+      const completion = Date.parse(completionTime);
+      const duration = completion - start;
+      return Number.isFinite(duration) && duration >= 0 ? duration : -1;
     }
     return -1;
   }

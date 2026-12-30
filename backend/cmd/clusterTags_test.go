@@ -79,6 +79,37 @@ func TestValidateClusterTags(t *testing.T) {
 	}
 }
 
+func TestDecodeClusterTagsRequestRequiresSingleJSONValue(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		body    string
+		wantErr bool
+	}{
+		{name: "single object", body: `{"tags":{"env":"prod"}}`},
+		{name: "trailing whitespace", body: "{\"tags\":{}}\n\t"},
+		{name: "second object", body: `{"tags":{}} {"tags":{"env":"prod"}}`, wantErr: true},
+		{name: "trailing garbage", body: `{"tags":{}} garbage`, wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPut, "/", strings.NewReader(test.body),
+			)
+			response := httptest.NewRecorder()
+
+			var destination struct {
+				Tags map[string]string `json:"tags"`
+			}
+
+			err := decodeClusterTagsRequest(response, request, &destination)
+			if test.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestWriteClusterTagsMissingContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config")
 	require.NoError(t, clientcmd.WriteToFile(*api.NewConfig(), path))

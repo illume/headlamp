@@ -22,7 +22,11 @@ import { parseDiskSpace } from '../../lib/units';
  * Missing or empty values sort first.
  */
 export function compareCapacity(a?: string, b?: string): number {
-  return parseDiskSpace(a ?? '') - parseDiskSpace(b ?? '');
+  const parsedA = parseDiskSpace(a ?? '');
+  const parsedB = parseDiskSpace(b ?? '');
+  const valueA = Number.isFinite(parsedA) ? parsedA : 0;
+  const valueB = Number.isFinite(parsedB) ? parsedB : 0;
+  return valueA === valueB ? 0 : valueA < valueB ? -1 : 1;
 }
 
 /**

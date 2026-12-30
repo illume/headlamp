@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
+import * as ts from 'typescript';
 import { generateGlobalVarDeclarations } from './inferTypes';
 
 describe('generateGlobalVarDeclarations', () => {
@@ -98,6 +100,21 @@ declare var status: "Available" | "Running";`;
     expect(generateGlobalVarDeclarations(objects)).toBe(expected);
   });
 
+  it('uses generic string when any observed value exceeds the literal limit', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ maxLength: 19 }),
+        fc.string({ minLength: 20, maxLength: 40 }),
+        (short, long) => {
+          expect(generateGlobalVarDeclarations([{ value: short }, { value: long }])).toBe(
+            'declare var value: string;'
+          );
+        }
+      ),
+      { seed: 7109, examples: [['a', 'a'.repeat(20)]] }
+    );
+  });
+
   it('should escape double quotes and backslashes in string literals', () => {
     const objects = [
       { value: '"quote"' },
@@ -111,10 +128,86 @@ declare var status: "Available" | "Running";`;
     expect(generateGlobalVarDeclarations(objects)).toBe(expected);
   });
 
+  it('should escape control characters and newlines in string literals', () => {
+    expect(generateGlobalVarDeclarations([{ value: '\0\b\t\n\f\r' }])).toBe(
+      'declare var value: "\\u0000\\b\\t\\n\\f\\r";'
+    );
+    expect(generateGlobalVarDeclarations([{ root: { 'line\n"\\': true } }])).toBe(
+      'declare var root: {\n  "line\\n\\"\\\\": boolean;\n};'
+    );
+  });
+
+  it('produces syntactically valid TypeScript for escaped values and property names', () => {
+    const specialCharacters = fc.constantFrom(
+      'a',
+      '"',
+      '\\',
+      '\0',
+      '\b',
+      '\t',
+      '\n',
+      '\f',
+      '\r',
+      '\u001f',
+      '\u2028',
+      '\u2029'
+    );
+    fc.assert(
+      fc.property(
+        fc.string({ unit: specialCharacters, minLength: 1, maxLength: 12 }),
+        fc.string({ unit: specialCharacters, maxLength: 18 }),
+        (key, value) => {
+          const declaration = generateGlobalVarDeclarations([{ root: { [key]: value } }]);
+          const diagnostics = ts.transpileModule(declaration, {
+            reportDiagnostics: true,
+            compilerOptions: { target: ts.ScriptTarget.ESNext },
+          }).diagnostics;
+
+          expect(
+            diagnostics?.filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)
+          ).toEqual([]);
+        }
+      )
+    );
+  });
+
   it('should handle keys that are not valid identifiers by skipping them', () => {
     const objects = [{ 'not-valid': 1, validKey: 2 }];
     const expected = 'declare var validKey: number;';
     expect(generateGlobalVarDeclarations(objects)).toBe(expected);
+  });
+
+  it('skips reserved binding names that cannot declare global variables', () => {
+    const reserved = [
+      'await',
+      'class',
+      'const',
+      'enum',
+      'implements',
+      'interface',
+      'package',
+      'private',
+      'protected',
+      'public',
+      'static',
+      'yield',
+    ];
+
+    fc.assert(
+      fc.property(fc.constantFrom(...reserved), key => {
+        const declaration = generateGlobalVarDeclarations([{ [key]: 1, valid: 2 }]);
+        const diagnostics = ts.transpileModule(declaration, {
+          reportDiagnostics: true,
+          compilerOptions: { target: ts.ScriptTarget.ESNext },
+        }).diagnostics;
+
+        expect(declaration).toBe('declare var valid: number;');
+        expect(diagnostics?.filter(item => item.category === ts.DiagnosticCategory.Error)).toEqual(
+          []
+        );
+      }),
+      { seed: 20261230, examples: [['class']] }
+    );
   });
 
   it('should return Record<string, any> for objects with too many keys', () => {

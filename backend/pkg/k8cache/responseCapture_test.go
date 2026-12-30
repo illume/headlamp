@@ -188,3 +188,25 @@ func TestResponseCapture_Unwrap(t *testing.T) {
 	assert.NoError(t, http.NewResponseController(rc).Flush())
 	assert.True(t, recorder.Flushed)
 }
+
+func FuzzResponseCaptureKeepsFirstStatus(f *testing.F) {
+	f.Add(uint16(http.StatusAccepted), uint16(http.StatusInternalServerError))
+	f.Add(uint16(http.StatusNoContent), uint16(http.StatusOK))
+
+	f.Fuzz(func(t *testing.T, first, second uint16) {
+		firstStatus := 100 + int(first%500)
+		secondStatus := 100 + int(second%500)
+		recorder := httptest.NewRecorder()
+		capture := k8cache.NewResponseCapture(recorder)
+
+		capture.WriteHeader(firstStatus)
+		capture.WriteHeader(secondStatus)
+
+		if capture.StatusCode != firstStatus {
+			t.Fatalf("capture changed status from %d to %d", firstStatus, capture.StatusCode)
+		}
+		if recorder.Result().StatusCode != firstStatus {
+			t.Fatalf("response changed status from %d to %d", firstStatus, recorder.Result().StatusCode)
+		}
+	})
+}

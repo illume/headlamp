@@ -94,9 +94,17 @@ export async function fetchAccessibleNamespaces(
 ): Promise<AccessibleNamespacesResult> {
   const response = await clusterFetch('accessible-namespaces', { cluster });
   const body = await response.json();
+  const status =
+    body?.status === 'all' || body?.status === 'restricted' || body?.status === 'unsupported'
+      ? body.status
+      : 'unsupported';
   return {
-    status: body?.status ?? 'unsupported',
-    namespaces: Array.isArray(body?.namespaces) ? body.namespaces : [],
+    status,
+    namespaces: Array.isArray(body?.namespaces)
+      ? body.namespaces.filter(
+          (namespace: unknown): namespace is string => typeof namespace === 'string'
+        )
+      : [],
   };
 }
 

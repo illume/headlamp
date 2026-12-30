@@ -663,7 +663,7 @@ export function validateToolArgs(
     // Basic validation - check required properties
     if (schema.required && Array.isArray(schema.required)) {
       for (const requiredProp of schema.required) {
-        if (args[requiredProp] === undefined) {
+        if (!Object.hasOwn(args, requiredProp) || args[requiredProp] === undefined) {
           return {
             valid: false,
             error: `Required parameter '${requiredProp}' is missing`,
@@ -704,7 +704,7 @@ export function validateToolArgs(
             const nonNullTypes = propType.filter(t => t !== 'null');
             const matches = nonNullTypes.some(t => {
               if (t === 'string') return actualType === 'string';
-              if (t === 'number') return actualType === 'number';
+              if (t === 'number') return actualType === 'number' && Number.isFinite(args[propName]);
               if (t === 'integer') return Number.isInteger(args[propName]);
               if (t === 'boolean') return actualType === 'boolean';
               if (t === 'array') return Array.isArray(args[propName]);
@@ -733,10 +733,19 @@ export function validateToolArgs(
               error: `Parameter '${propName}' should be a string, got ${actualType}`,
             };
           }
-          if (propType === 'number' && actualType !== 'number') {
+          if (
+            propType === 'number' &&
+            (actualType !== 'number' || !Number.isFinite(args[propName]))
+          ) {
             return {
               valid: false,
               error: `Parameter '${propName}' should be a number, got ${actualType}`,
+            };
+          }
+          if (propType === 'integer' && !Number.isInteger(args[propName])) {
+            return {
+              valid: false,
+              error: `Parameter '${propName}' should be an integer, got ${actualType}`,
             };
           }
           if (propType === 'boolean' && actualType !== 'boolean') {
@@ -762,7 +771,7 @@ export function validateToolArgs(
           }
 
           // If the types are not covered above? We warn, and skip validation.
-          if (!['string', 'number', 'boolean', 'array', 'object'].includes(propType)) {
+          if (!['string', 'number', 'integer', 'boolean', 'array', 'object'].includes(propType)) {
             console.warn(`Unsupported parameter type in schema: ${propType}`);
 
             // return {

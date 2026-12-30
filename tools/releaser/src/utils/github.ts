@@ -21,6 +21,7 @@ import chalk from 'chalk';
 import * as semver from 'semver';
 import { isMap, isSeq, parseDocument } from 'yaml';
 import { isPractice, OWNER, REPO, repository } from './repository.js';
+import { isValidVersion } from './version.js';
 
 // Constants
 const REQUEST_TIMEOUT_MS = 10000;
@@ -336,8 +337,12 @@ export function optionalReleaseAssetNames(releaseVersion: string): string[] {
  * @returns The value stripped of its `v` or `headlamp-` prefix, or null if neither field yields a version.
  */
 export function releaseVersionFromRelease(release: GitHubRelease): string | null {
-  const version = release.tag_name?.replace(/^v/, '') || release.name?.replace(/^headlamp-/, '');
-  return version || null;
+  if (release.tag_name) {
+    const version = release.tag_name.startsWith('v') ? release.tag_name.slice(1) : '';
+    return isValidVersion(version) ? version : null;
+  }
+  const version = release.name?.replace(/^headlamp-/, '');
+  return version && isValidVersion(version) ? version : null;
 }
 
 /**
@@ -357,7 +362,11 @@ export function expectedReleaseName(version: string): string {
  * @returns True only for a completed upload with a positive byte count.
  */
 export function releaseAssetIsReady(asset: ReleaseAsset): boolean {
-  return asset.state === 'uploaded' && asset.size > 0;
+  return (
+    asset.state === 'uploaded' &&
+    Number.isSafeInteger(asset.size) &&
+    asset.size > 0
+  );
 }
 
 /**

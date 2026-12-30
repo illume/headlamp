@@ -14,12 +14,20 @@
  * limitations under the License.
  */
 
-import omit from 'lodash/omit';
 import type { QueryParameters } from './queryParameters';
 
 export function buildUrl(urlOrParts: string | string[], queryParams?: QueryParameters): string {
   const url = Array.isArray(urlOrParts) ? urlOrParts.filter(Boolean).join('/') : urlOrParts;
-  return url + asQuery(queryParams);
+  const queryString = asQuery(queryParams).slice(1);
+  if (!queryString) {
+    return url;
+  }
+
+  const hashIndex = url.indexOf('#');
+  const base = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? '' : url.slice(hashIndex);
+  const separator = base.includes('?') ? (/[?&]$/.test(base) ? '' : '&') : '?';
+  return `${base}${separator}${queryString}${hash}`;
 }
 
 /**
@@ -33,8 +41,8 @@ export function buildUrl(urlOrParts: string | string[], queryParams?: QueryParam
  * @returns The combined path.
  */
 export function combinePath(base: string, path: string): string {
-  if (base.endsWith('/')) base = base.slice(0, -1); // eslint-disable-line no-param-reassign
-  if (path.startsWith('/')) path = path.slice(1); // eslint-disable-line no-param-reassign
+  base = base.replace(/\/+$/, ''); // eslint-disable-line no-param-reassign
+  path = path.replace(/^\/+/, ''); // eslint-disable-line no-param-reassign
   return `${base}/${path}`;
 }
 
@@ -53,18 +61,8 @@ export function asQuery(queryParams?: QueryParameters): string {
     return '';
   }
 
-  let newQueryParams;
-  if (typeof queryParams.limit === 'number' || typeof queryParams.limit === 'string') {
-    newQueryParams = {
-      ...queryParams,
-      limit:
-        typeof queryParams.limit === 'number' ? queryParams.limit.toString() : queryParams.limit,
-    };
-  } else {
-    newQueryParams = { ...omit(queryParams, 'limit') };
-  }
-
-  return !!newQueryParams && !!Object.keys(newQueryParams).length
-    ? '?' + new URLSearchParams(newQueryParams).toString()
-    : '';
+  const entries = Object.entries(queryParams)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, String(value)]);
+  return entries.length > 0 ? `?${new URLSearchParams(entries).toString()}` : '';
 }

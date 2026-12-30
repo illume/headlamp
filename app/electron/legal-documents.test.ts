@@ -44,7 +44,7 @@ describe('getLegalDocuments', () => {
     'rejects a manifest without a document array: %j',
     manifest => {
       expect(getLegalDocuments(manifest)).toEqual([]);
-    }
+    },
   );
 
   it.each([
@@ -59,7 +59,11 @@ describe('getLegalDocuments', () => {
     { id: 'license', title: 't'.repeat(129), file: 'LICENSE' },
     { id: 'license', title: 'License', file: 1 },
     { id: 'license', title: 'License', file: '' },
+    { id: 'license', title: 'License', file: '   ' },
+    { id: 'license', title: 'License', file: 'LICENSE\0' },
     { id: 'license', title: 'License', file: 'f'.repeat(256) },
+    { id: 'license', title: '   ', file: 'LICENSE' },
+    { id: 'license', title: 'License\nNOTICE', file: 'LICENSE' },
     { id: 'license', title: 'License', file: '../LICENSE' },
     { id: 'license', title: 'License', file: '..\\LICENSE' },
     { id: 'license', title: 'License', file: '.' },
@@ -72,7 +76,7 @@ describe('getLegalDocuments', () => {
     const document = { id: 'notices', title: 'Third-party notices', file: 'NOTICE' };
 
     expect(
-      getLegalDocuments({ legalDocuments: [null, document, { ...document, id: 'BAD' }] })
+      getLegalDocuments({ legalDocuments: [null, document, { ...document, id: 'BAD' }] }),
     ).toEqual([document]);
   });
 
@@ -84,7 +88,7 @@ describe('getLegalDocuments', () => {
           { id: 'license', title: 'Other license', file: 'OTHER-LICENSE' },
           { id: 'notices', title: 'Notices', file: 'NOTICE' },
         ],
-      })
+      }),
     ).toEqual([
       { id: 'license', title: 'License', file: 'LICENSE' },
       { id: 'notices', title: 'Notices', file: 'NOTICE' },
@@ -105,10 +109,10 @@ describe('legal document files', () => {
 
   it('uses the working directory for development resources', () => {
     expect(getLegalDocumentsResourcePath(true, '/packaged/resources', resourcesPath)).toBe(
-      resourcesPath
+      resourcesPath,
     );
     expect(getLegalDocumentsResourcePath(false, '/packaged/resources', resourcesPath)).toBe(
-      '/packaged/resources'
+      '/packaged/resources',
     );
   });
 
@@ -118,7 +122,7 @@ describe('legal document files', () => {
       packagePath,
       JSON.stringify({
         legalDocuments: [{ id: 'notice', title: 'Notices', file: 'NOTICE' }],
-      })
+      }),
     );
 
     expect(loadLegalDocuments(packagePath)).toEqual([
@@ -135,7 +139,7 @@ describe('legal document files', () => {
       }
 
       expect(loadLegalDocuments(packagePath)).toEqual([]);
-    }
+    },
   );
 
   it('reads only a configured legal document', () => {
@@ -156,6 +160,18 @@ describe('legal document files', () => {
     });
   });
 
+  it('reads a valid filename beginning with two dots', () => {
+    fs.writeFileSync(path.join(resourcesPath, '..NOTICE'), 'notice text');
+
+    expect(
+      readLegalDocument(
+        resourcesPath,
+        [{ id: 'notices', title: 'Notices', file: '..NOTICE' }],
+        'notices',
+      ),
+    ).toEqual({ success: true, content: 'notice text' });
+  });
+
   it('rejects a configured path outside of the resources directory', () => {
     const documents = [{ id: 'license', title: 'License', file: '../LICENSE' }];
 
@@ -164,6 +180,29 @@ describe('legal document files', () => {
       error: 'Invalid legal document path',
     });
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'rejects a configured symlink that resolves outside the resources directory',
+    () => {
+      const target = path.join(
+        path.dirname(resourcesPath),
+        `${path.basename(resourcesPath)}-secret`,
+      );
+      fs.writeFileSync(target, 'secret');
+
+      try {
+        fs.symlinkSync(target, path.join(resourcesPath, 'LICENSE'));
+        const documents = [{ id: 'license', title: 'License', file: 'LICENSE' }];
+
+        expect(readLegalDocument(resourcesPath, documents, 'license')).toEqual({
+          success: false,
+          error: 'Invalid legal document path',
+        });
+      } finally {
+        fs.rmSync(target, { force: true });
+      }
+    },
+  );
 
   it('reports configured documents that cannot be read', () => {
     const documents = [{ id: 'notices', title: 'Notices', file: 'NOTICE' }];

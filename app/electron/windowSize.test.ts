@@ -36,4 +36,22 @@ describe('windowSize', () => {
   it.each(table)('windowSize(%p, %p) == %p', (workArea, useMargin, expected) => {
     expect(windowSize(workArea, useMargin)).toEqual(expected);
   });
+
+  it.each([
+    [{ width: 0, height: 0 }, true],
+    [{ width: 80, height: 160 }, true],
+    [{ width: -20, height: Number.NaN }, true],
+    [{ width: Number.POSITIVE_INFINITY, height: Number.NEGATIVE_INFINITY }, false],
+  ])('never returns a non-positive window dimension for %j', (workArea, useMargin) => {
+    const size = windowSize(workArea, useMargin);
+    expect(size.width).toBeGreaterThan(0);
+    expect(size.height).toBeGreaterThan(0);
+  });
+
+  it('returns integer dimensions for fractional display bounds', () => {
+    expect(windowSize({ width: 320.9, height: 200.1 }, false)).toEqual({
+      width: 320,
+      height: 200,
+    });
+  });
 });

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { Cluster } from '../lib/k8s/cluster';
 import { getRecentClusters, setRecentCluster } from './recentClusters';
 
@@ -100,6 +101,20 @@ describe('recentClusters', () => {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(['a', 'b', 'c']));
 
       expect(getRecentClusters()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('normalizes stale stored lists to the same invariant as newly written lists', () => {
+      fc.assert(
+        fc.property(
+          fc.array(fc.string({ minLength: 0, maxLength: 20 }), { maxLength: 8 }),
+          stored => {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+            const expected = [...new Set(stored.filter(Boolean))].slice(0, 3);
+            expect(getRecentClusters()).toEqual(expected);
+          }
+        ),
+        { seed: 7103, numRuns: 80, examples: [[['', 'a', 'a', 'b', 'c', 'd']]] }
+      );
     });
 
     it('returns an empty array when the stored value is not an array', () => {

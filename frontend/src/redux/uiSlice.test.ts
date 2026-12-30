@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import React from 'react';
 import uiSlice, { uiSlice as uiSliceObject } from './uiSlice';
 
@@ -68,6 +69,24 @@ describe('uiSlice', () => {
 
     expect(nextState.functionsToOverride.setToken).toBe(testSetToken);
     expect(nextState.functionsToOverride.getToken).toBe(testGetToken);
+  });
+
+  it('accepts overrides from null-prototype maps', () => {
+    fc.assert(
+      fc.property(fc.boolean(), withSetToken => {
+        const payload = Object.assign(Object.create(null), {
+          getToken: () => 'token',
+          ...(withSetToken ? { setToken: () => undefined } : {}),
+        });
+        const nextState = uiSlice(
+          initialState,
+          uiSliceObject.actions.setFunctionsToOverride(payload)
+        );
+        expect(nextState.functionsToOverride.getToken).toBe(payload.getToken);
+        expect(nextState.functionsToOverride.setToken).toBe(payload.setToken);
+      }),
+      { seed: 7115, numRuns: 2, examples: [[true]] }
+    );
   });
 
   it('should add UI panel', () => {

@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import type { TFunction } from 'i18next';
 import { describe, expect, it } from 'vitest';
 import type Job from '../../lib/k8s/job';
-import { jobExtraInfo } from './extraInfo';
+import { formatDuration, jobExtraInfo } from './extraInfo';
 
 // Passthrough translator: returns the key so rows can be matched by name.
 const t = ((key: string) => key) as TFunction;
@@ -42,5 +43,24 @@ describe('jobExtraInfo duration', () => {
       expect(row?.hide).toBeFalsy();
       expect(row?.value).toBeTruthy();
     }
+  });
+
+  it('never formats non-finite durations', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(Number.NaN, Infinity, -Infinity), duration => {
+        expect(formatDuration(duration)).toBe('');
+      }),
+      { seed: 20261230, numRuns: 10 }
+    );
+  });
+
+  it('shows an explicit zero TTL', () => {
+    const job = {
+      status: {},
+      spec: { ttlSecondsAfterFinished: 0 },
+      getDuration: () => -1,
+    } as unknown as Job;
+    const ttl = jobExtraInfo(job, t).find(row => row.name === 'glossary|TTL After Finished');
+    expect(ttl).toMatchObject({ value: '0s', hide: false });
   });
 });

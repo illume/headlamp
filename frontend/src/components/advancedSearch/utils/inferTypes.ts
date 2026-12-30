@@ -23,6 +23,8 @@ interface TypeInfoNode {
   stringLiterals: Set<string>;
   /** Flag to indicate if generic 'string' type was seen (used if literals exceed threshold) */
   hasStringType: boolean;
+  /** Whether observed strings cannot be represented safely by the literal set. */
+  useGenericString: boolean;
   isArray: boolean;
   /** Type information about items, if this is an array type */
   arrayElementInfo: TypeInfoNode | null;
@@ -40,6 +42,7 @@ function createTypeInfoNode(): TypeInfoNode {
     primitiveTypes: new Set(),
     stringLiterals: new Set(), // Initialize the new set
     hasStringType: false, // Initialize flag
+    useGenericString: false,
     isArray: false,
     arrayElementInfo: null,
     isObject: false,
@@ -67,12 +70,15 @@ function aggregateTypeInfo(value: any, node: TypeInfoNode, parentObjectCount: nu
     node.primitiveTypes.add('string');
     // Add the literal value if within reasonable limits for tracking
     // Avoid storing excessive amounts of unique strings if the threshold is eventually exceeded
-    if (node.stringLiterals.size < MAX_STRING_LITERALS) {
-      if (value.length < MAX_STRING_LITERAL_LENGTH) {
-        node.stringLiterals.add(value);
-      }
-    } else {
+    if (value.length >= MAX_STRING_LITERAL_LENGTH) {
       node.stringLiterals.clear();
+      node.useGenericString = true;
+    } else if (!node.useGenericString) {
+      node.stringLiterals.add(value);
+      if (node.stringLiterals.size >= MAX_STRING_LITERALS) {
+        node.stringLiterals.clear();
+        node.useGenericString = true;
+      }
     }
   } else if (type === 'number') {
     node.primitiveTypes.add('number');
@@ -112,6 +118,64 @@ function aggregateTypeInfo(value: any, node: TypeInfoNode, parentObjectCount: nu
 }
 
 const validIdentifierRegex = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
+const reservedBindingNames = new Set([
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'instanceof',
+  'interface',
+  'let',
+  'new',
+  'null',
+  'package',
+  'private',
+  'protected',
+  'public',
+  'return',
+  'static',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+]);
+
+function isBindingIdentifier(value: string): boolean {
+  return validIdentifierRegex.test(value) && !reservedBindingNames.has(value);
+}
+
+function formatStringLiteral(value: string): string {
+  return JSON.stringify(value)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 /**
  * Recursively generates a TypeScript type string from a TypeInfoNode.
@@ -134,12 +198,9 @@ function generateTypeString(
 
   if (node.hasStringType) {
     // Check if we should use literals (size > 0 and within limit)
-    if (node.stringLiterals.size > 0 && node.stringLiterals.size < MAX_STRING_LITERALS) {
-      // Add quoted literals
+    if (!node.useGenericString && node.stringLiterals.size > 0) {
       node.stringLiterals.forEach(literal => {
-        // Basic escaping for quotes inside the string literal itself
-        const escapedLiteral = literal.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        types.push(`"${escapedLiteral}"`);
+        types.push(formatStringLiteral(literal));
       });
     } else {
       // Fallback to generic 'string' if too many literals or none were stored
@@ -161,7 +222,7 @@ function generateTypeString(
       const isOptional =
         propertyNode.parentObjectCount > 0 &&
         propertyNode.presenceCount < propertyNode.parentObjectCount;
-      const formattedKey = validIdentifierRegex.test(key) ? key : `"${key}"`;
+      const formattedKey = validIdentifierRegex.test(key) ? key : formatStringLiteral(key);
       const optionalMarker = isOptional ? '?' : '';
       const propertyTypeString = generateTypeString(
         propertyNode,
@@ -265,7 +326,7 @@ export function generateGlobalVarDeclarations(
   const sortedKeys = Array.from(topLevelPropertyNodes.keys()).sort();
 
   for (const key of sortedKeys) {
-    if (validIdentifierRegex.test(key)) {
+    if (isBindingIdentifier(key)) {
       const propertyNode = topLevelPropertyNodes.get(key)!;
       propertyNode.parentObjectCount = propertyNode.presenceCount; // Set for type generation
 

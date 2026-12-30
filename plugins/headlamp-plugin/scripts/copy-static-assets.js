@@ -34,7 +34,7 @@ function copyStaticFiles(src, dest) {
 
     if (entry.isDirectory()) {
       copyStaticFiles(srcPath, destPath);
-    } else if (staticExtensions.some(ext => entry.name.endsWith(ext))) {
+    } else if (staticExtensions.some(ext => entry.name.toLowerCase().endsWith(ext))) {
       fse.ensureDirSync(dest);
       fse.copyFileSync(srcPath, destPath);
       if (verbose) {

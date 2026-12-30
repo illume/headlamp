@@ -89,12 +89,13 @@ func EndSpan(ctx context.Context, err error) {
 func CreateSpan(ctx context.Context, r *http.Request, tracerName string,
 	operationName string, attributes ...attribute.KeyValue,
 ) (context.Context, trace.Span) {
+	spanAttributes := append([]attribute.KeyValue(nil), attributes...)
 	ctx, span := otel.Tracer(tracerName).Start(
 		ctx,
 		operationName,
 		trace.WithAttributes(
 			append(
-				attributes,
+				spanAttributes,
 				attribute.String("request.method", r.Method),
 				attribute.String("http.path", r.URL.Path),
 			)...,

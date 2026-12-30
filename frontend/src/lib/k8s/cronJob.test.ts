@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import App from '../../App';
 import CronJob from './cronJob';
@@ -67,6 +68,40 @@ describe('CronJob class', () => {
           { lastScheduleTime: '2026-01-01T00:05:00Z', lastSuccessfulTime: '2026-01-01T00:00:00Z' }
         ).getHealth()
       ).toBe('failed');
+    });
+
+    it('fails closed when a recorded schedule timestamp is invalid', () => {
+      expect(
+        makeCronJob(
+          {},
+          { lastScheduleTime: 'not-a-date', lastSuccessfulTime: '2026-01-01T00:00:00Z' }
+        ).getHealth()
+      ).toBe('failed');
+    });
+
+    it('classifies generated ordered timestamp pairs consistently', () => {
+      fc.assert(
+        fc.property(
+          fc.date({
+            min: new Date('2000-01-01T00:00:00Z'),
+            max: new Date('2100-01-01T00:00:00Z'),
+          }),
+          fc.integer({ min: 0, max: 10_000_000 }),
+          (lastSuccess, delay) => {
+            const lastSchedule = new Date(lastSuccess.getTime() + delay);
+            expect(
+              makeCronJob(
+                {},
+                {
+                  lastScheduleTime: lastSchedule.toISOString(),
+                  lastSuccessfulTime: lastSuccess.toISOString(),
+                }
+              ).getHealth()
+            ).toBe(delay > 0 ? 'failed' : 'healthy');
+          }
+        ),
+        { seed: 20261230, numRuns: 100 }
+      );
     });
 
     it('treats suspend as taking priority over a failing schedule', () => {

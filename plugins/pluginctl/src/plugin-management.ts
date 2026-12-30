@@ -2317,25 +2317,32 @@ export function normalizeChecksum(checksum: string): string {
  * @returns true if the archiveURL looks good.
  */
 export function validateArchiveURL(archiveURL: string): boolean {
-  const githubRegex = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(releases|archive)\/.*$/;
-  const bitbucketRegex = /^https:\/\/bitbucket\.org\/[^/]+\/[^/]+\/(downloads|get)\/.*$/;
-  const gitlabRegex = /^https:\/\/gitlab\.com\/[^/]+\/[^/]+\/(-\/archive|releases)\/.*$/;
-  // For testing purposes, we allow localhost URLs.
-  const localRegex = /^https?:\/\/localhost(:\d+)?\/.*$/;
-
-  // @todo There is a test plugin at https://github.com/yolossn/headlamp-plugins/
-  // need to move that somewhere else, or test differently.
+  let url: URL;
+  try {
+    url = new URL(archiveURL);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password) return false;
 
   const urlGood =
-    githubRegex.test(archiveURL) ||
-    bitbucketRegex.test(archiveURL) ||
-    gitlabRegex.test(archiveURL) ||
-    archiveURL.startsWith('https://github.com/yolossn/headlamp-plugins/');
+    (url.protocol === 'https:' &&
+      url.host === 'github.com' &&
+      (/^\/[^/]+\/[^/]+\/(?:releases|archive)\//.test(url.pathname) ||
+        url.pathname.startsWith('/yolossn/headlamp-plugins/'))) ||
+    (url.protocol === 'https:' &&
+      url.host === 'bitbucket.org' &&
+      /^\/[^/]+\/[^/]+\/(?:downloads|get)\//.test(url.pathname)) ||
+    (url.protocol === 'https:' &&
+      url.host === 'gitlab.com' &&
+      /^\/[^/]+\/[^/]+\/(?:-\/archive|releases)\//.test(url.pathname));
 
-  if (localhostDownloadsEnabledForTesting) {
-    return urlGood || localRegex.test(archiveURL);
-  }
-  return urlGood;
+  const localGood =
+    localhostDownloadsEnabledForTesting &&
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
+    url.hostname === 'localhost' &&
+    url.pathname !== '';
+  return urlGood || localGood;
 }
 
 /**
@@ -2658,9 +2665,48 @@ async function downloadAndExtractSingleArchive(
   if (!validateArchiveURL(archiveURL)) {
     throw new Error('Invalid plugin/archive-url:' + archiveURL);
   }
+  if (/[\u0000-\u001f\u007f]/.test(archiveURL)) {
+    throw new Error('Invalid file name in archive URL');
+  }
 
   if (!archiveURL || !archiveChecksum) {
     throw new Error('Invalid plugin metadata. Please check the plugin details.');
+  }
+
+  const parsedArchive = new URL(archiveURL);
+  const preprocessedArchiveURL = archiveURL
+    .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')
+    .replace(/[\t\n\r]/g, '')
+    .replaceAll('\\', '/');
+  const rawPathMatch = preprocessedArchiveURL.match(
+    /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(?<path>\/[^?#]*)?/i
+  );
+  if (!rawPathMatch?.groups?.path) {
+    throw new Error('Invalid file name in archive URL');
+  }
+  const rawSegments = rawPathMatch.groups.path.split('/');
+  for (const segment of rawSegments) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw new Error('Invalid file name in archive URL');
+    }
+    if (
+      decoded === '.' ||
+      decoded === '..' ||
+      decoded.includes('/') ||
+      decoded.includes('\\') ||
+      /[\u0000-\u001f\u007f]/.test(decoded)
+    ) {
+      throw new Error('Invalid file name in archive URL');
+    }
+  }
+  let rawFileName: string;
+  try {
+    rawFileName = decodeURIComponent(rawSegments.at(-1) ?? '');
+  } catch {
+    throw new Error('Invalid file name in archive URL');
   }
 
   const checksum = normalizeChecksum(archiveChecksum);
@@ -2722,14 +2768,10 @@ async function downloadAndExtractSingleArchive(
     throw new Error('Download cancelled');
   }
 
-  // Determine if this is a tar.gz archive or a plain file
-  const isTarGz =
-    archiveURL.endsWith('.tar.gz') ||
-    archiveURL.endsWith('.tgz') ||
-    archiveURL.endsWith('.tar') ||
-    archiveURL.includes('.tar.gz?') ||
-    archiveURL.includes('.tgz?') ||
-    archiveURL.includes('.tar?');
+  // Determine the archive type from the URL path. Query strings and fragments
+  // identify the same resource and must not change how it is processed.
+  const archivePath = parsedArchive.pathname.toLowerCase();
+  const isTarGz = /\.(?:tar\.gz|tgz|tar)$/.test(archivePath);
 
   if (isTarGz) {
     // Keep tar's module graph unloaded until an archive actually needs extraction.
@@ -2777,11 +2819,11 @@ async function downloadAndExtractSingleArchive(
   } else {
     // Only allow safe filenames (no path traversal, no absolute paths)
     // Note: we also have an allow list of trusted domains, so this is just an extra check.
-    const fileName = path.basename(archiveURL.split('?')[0]);
+    const fileName = rawFileName;
     if (
       fileName.includes('..') ||
-      fileName.startsWith('/') ||
-      fileName.startsWith('\\') ||
+      fileName.includes('/') ||
+      fileName.includes('\\') ||
       fileName === '' ||
       fileName === '.' ||
       fileName === '..'

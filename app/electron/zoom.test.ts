@@ -104,6 +104,36 @@ describe('zoom load/save', () => {
     await expect(loadZoomFactor(filePath)).resolves.toBe(0.8);
   });
 
+  it('persists the latest value for every file in a debounced save batch', async () => {
+    vi.useFakeTimers();
+    const secondPath = `${filePath}.second`;
+
+    try {
+      const saves = Array.from({ length: 24 }, (_, index) => ({
+        filePath:
+          index % 3 === 0 ? filePath : index % 3 === 1 ? secondPath : `${filePath}.${index}`,
+        factor: 0.25 + index / 20,
+      }));
+      const expected = new Map(saves.map(save => [save.filePath, save.factor]));
+      for (const save of saves) {
+        saveZoomFactor(save.filePath, save.factor);
+      }
+
+      vi.runAllTimers();
+
+      for (const [path, factor] of expected) {
+        await expect(loadZoomFactor(path)).resolves.toBe(clampZoom(factor));
+        if (path !== filePath) {
+          fs.rmSync(path, { force: true });
+        }
+      }
+    } finally {
+      flushZoomFactorSave();
+      fs.rmSync(secondPath, { force: true });
+      vi.useRealTimers();
+    }
+  });
+
   it('flushZoomFactorSave is a no-op with nothing pending', () => {
     const writeSpy = vi.spyOn(fs, 'writeFileSync');
 

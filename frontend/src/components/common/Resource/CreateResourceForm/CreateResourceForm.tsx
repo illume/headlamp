@@ -980,6 +980,15 @@ export interface LabelRow {
   value: string;
 }
 
+function setOwnLabel(map: Record<string, string>, key: string, value: string): void {
+  Object.defineProperty(map, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
 /** Build the editor's internal rows from a Kubernetes labels map. Insertion
  *  order is preserved so the YAML and the form stay visually aligned. */
 export function buildLabelRows(map: Record<string, string> | undefined): LabelRow[] {
@@ -996,7 +1005,7 @@ export function labelRowsToMap(rows: LabelRow[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const r of rows) {
     if (r.key && !Object.prototype.hasOwnProperty.call(out, r.key)) {
-      out[r.key] = r.value;
+      setOwnLabel(out, r.key, r.value);
     }
   }
   return out;
@@ -1041,7 +1050,7 @@ export function parseLabelsString(input: string): Record<string, string> {
     const k = key.trim();
     const v = rest.join('=').trim();
     if (k) {
-      result[k] = v;
+      setOwnLabel(result, k, v);
     }
   });
   return result;

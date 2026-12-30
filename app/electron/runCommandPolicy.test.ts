@@ -96,13 +96,12 @@ describe('parseRunCommandGrants', () => {
     expect(() => parseRunCommandGrants([{ tool: 'scriptjs', args: [] }])).toThrow('Invalid args');
   });
 
-  it('accepts schema-distinct grants with an explicit false default', () => {
+  it('rejects semantically duplicate grants with an explicit false default', () => {
     const grant = { tool: 'examplectl', args: ['project', 'list'] };
 
-    expect(parseRunCommandGrants([grant, { ...grant, allowTrailingArgs: false }])).toEqual([
-      grant,
-      grant,
-    ]);
+    expect(() => parseRunCommandGrants([grant, { ...grant, allowTrailingArgs: false }])).toThrow(
+      'Duplicate'
+    );
   });
 });
 

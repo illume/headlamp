@@ -16,10 +16,18 @@
 
 /** Formats a UTC offset given in hours, so 5.5 becomes +5:30 and 9 stays +9. */
 export function formatOffset(offset: number) {
-  const minutes = Math.round(Math.abs(offset) * 60);
+  if (!Number.isFinite(offset)) {
+    return '';
+  }
+  const absoluteMinutes = Math.abs(offset) * 60;
+  if (!Number.isFinite(absoluteMinutes)) {
+    return '';
+  }
+  const minutes = Math.round(absoluteMinutes);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return `${offset < 0 ? '-' : '+'}${hours}${rest ? `:${String(rest).padStart(2, '0')}` : ''}`;
+  const sign = offset < 0 && minutes !== 0 ? '-' : '+';
+  return `${sign}${hours}${rest ? `:${String(rest).padStart(2, '0')}` : ''}`;
 }
 
 /** Returns the current UTC offset in hours for an IANA timezone using Intl. */

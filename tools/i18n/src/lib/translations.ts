@@ -18,6 +18,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Translations, Namespace, TranslationCounts, CopyOptions } from './types';
 
+const hasOwn = (value: object, key: PropertyKey): boolean =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
 export function getLanguages(localesDir: string): string[] {
   return fs.readdirSync(localesDir)
     .filter(file => fs.statSync(path.join(localesDir, file)).isDirectory())
@@ -31,7 +34,16 @@ export function loadTranslationFile(localesDir: string, lang: string, namespace:
   }
   try {
     const content = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(content) as Translations;
+    const parsed: unknown = JSON.parse(content);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed) ||
+      Object.values(parsed).some(value => typeof value !== 'string')
+    ) {
+      throw new Error('Translation file must contain a string-valued object');
+    }
+    return parsed as Translations;
   } catch (error) {
     console.error(`Error loading ${filePath}:`, (error as Error).message);
     return null;
@@ -43,7 +55,8 @@ export function countTranslations(translations: Translations | null): Translatio
 
   const keys = Object.keys(translations);
   const total = keys.length;
-  const empty = keys.filter(key => translations[key] === '').length;
+  const empty = keys.filter(key => typeof translations[key] !== 'string' || translations[key] === '')
+    .length;
   const translated = total - empty;
 
   return { total, translated, empty };
@@ -71,16 +84,22 @@ export function copyTranslations(
   let skippedCount = 0;
   const updatedTranslations = { ...destData };
 
-  for (const key in srcData) {
+  for (const key of Object.keys(srcData)) {
+    const destinationHasKey = hasOwn(destData, key);
     const shouldCopy =
       (srcData[key] || options.all) &&
-      (destData.hasOwnProperty(key) || options.all) &&
-      (!destData[key] || options.force);
+      (destinationHasKey || options.all) &&
+      (!destinationHasKey || !destData[key] || options.force);
 
     if (shouldCopy) {
-      updatedTranslations[key] = srcData[key];
+      Object.defineProperty(updatedTranslations, key, {
+        configurable: true,
+        enumerable: true,
+        value: srcData[key],
+        writable: true,
+      });
       copiedCount++;
-    } else if (srcData[key] && destData.hasOwnProperty(key)) {
+    } else if (srcData[key] && destinationHasKey) {
       skippedCount++;
     }
   }

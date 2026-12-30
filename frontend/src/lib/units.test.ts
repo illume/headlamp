@@ -96,8 +96,8 @@ describe('parseRam', () => {
 
   it('should not treat the lowercase ki as a binary suffix', () => {
     // Kubernetes binary suffixes are Ki, Mi, Gi and so on. There is no
-    // lowercase ki, so it must not be read as 1024.
-    expect(parseRam('1ki')).toBe(1);
+    // lowercase ki, so it must be rejected rather than partially parsed.
+    expect(parseRam('1ki')).toBeNaN();
   });
 
   it('should parse decimal values with binary units', () => {
@@ -111,6 +111,38 @@ describe('parseRam', () => {
     expect(parseRam('1.5K')).toBe(1500);
     expect(parseRam('2.5M')).toBe(2500000);
     expect(parseRam('0.5G')).toBe(500000000);
+  });
+
+  it('parses fractional quantities without a leading zero for every suffix', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 99 }),
+        fc.constantFrom('', 'k', 'K', 'M', 'G', 'T', 'P', 'E', 'Ki', 'Mi', 'Gi', 'Ti', 'Pi', 'Ei'),
+        (hundredths, suffix) => {
+          const coefficient = hundredths / 100;
+          const quantity = `.${String(hundredths).padStart(2, '0')}${suffix}`;
+          const exponent = ['Ki', 'Mi', 'Gi', 'Ti', 'Pi', 'Ei'].indexOf(suffix);
+          const decimalExponents: Record<string, number> = {
+            '': 0,
+            k: 1,
+            K: 1,
+            M: 2,
+            G: 3,
+            T: 4,
+            P: 5,
+            E: 6,
+          };
+          const multiplier =
+            exponent >= 0 ? 1024 ** (exponent + 1) : 1000 ** decimalExponents[suffix];
+
+          expect(parseRam(quantity)).toBeCloseTo(coefficient * multiplier, 6);
+        }
+      )
+    );
+  });
+
+  it('does not read a trailing decimal point as an unsuffixed quantity', () => {
+    expect(parseRam('1.Gi')).toBe(1024 ** 3);
   });
 
   it('should scale binary units by powers of 1024', () => {
@@ -237,6 +269,11 @@ describe('parseCpu', () => {
     );
   });
 
+  it('applies Kubernetes binary and decimal suffixes to CPU quantities', () => {
+    expect(parseCpu('1Ki')).toBe(1024 * 1000000000);
+    expect(parseCpu('1k')).toBe(1000 * 1000000000);
+  });
+
   it('should always return non-negative values', () => {
     fc.assert(
       fc.property(fc.nat(), fc.constantFrom('n', 'u', 'm', ''), (num, unit) => {
@@ -261,6 +298,20 @@ describe('unparseCpu', () => {
 });
 
 describe('divideK8sResources', () => {
+  it('rejects invalid dividends instead of returning NaN', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('invalid', '1GiB', 'NaN', 'Infinity'),
+        value => {
+          expect(() => divideK8sResources(value, '1Gi')).toThrow(
+            `Dividend must be a finite quantity: ${value}`
+          );
+        }
+      ),
+      { seed: 7112, numRuns: 20, examples: [['invalid']] }
+    );
+  });
+
   it('should divide two resource quantities with binary units', () => {
     expect(divideK8sResources('1Gi', '1Mi')).toBe(1024);
     expect(divideK8sResources('2Gi', '1Gi')).toBe(2);

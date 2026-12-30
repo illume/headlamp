@@ -94,6 +94,12 @@ const initialState: HeaderActionState = {
   appBarActions: [],
   appBarActionsProcessors: [],
 };
+let generatedId = 0;
+
+function createGeneratedId(): string {
+  generatedId += 1;
+  return `generated-id-${Date.now().toString(36)}-${generatedId.toString(36)}`;
+}
 
 /**
  * Normalizes a header actions processor by ensuring it has an 'id' and a processor function.
@@ -120,7 +126,7 @@ function _normalizeProcessor<Processor, ProcessorProcessor>(
   set(
     headerActionsProcessor as Object,
     'id',
-    get(headerActionsProcessor, 'id') || `generated-id-${Date.now().toString(36)}`
+    get(headerActionsProcessor, 'id') || createGeneratedId()
   );
   return headerActionsProcessor;
 }
@@ -132,14 +138,16 @@ export const actionButtonsSlice = createSlice({
     setDetailsViewHeaderAction(state, action: PayloadAction<HeaderActionType | HeaderAction>) {
       let headerAction = action.payload as HeaderAction;
 
-      if (headerAction.id === undefined) {
+      if (headerAction === null) {
+        headerAction = { id: '', action: null };
+      } else if (headerAction.id === undefined) {
         if (headerAction.action === undefined) {
           headerAction = { id: '', action: headerAction as unknown as HeaderActionType };
         } else {
           headerAction = { id: '', action: headerAction.action };
         }
       }
-      headerAction.id = headerAction.id || `generated-id-${Date.now().toString(36)}`;
+      headerAction.id = headerAction.id || createGeneratedId();
 
       state.headerActions.push(headerAction);
     },

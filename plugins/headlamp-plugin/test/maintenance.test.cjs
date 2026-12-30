@@ -73,12 +73,28 @@ test('hash cache requires both content and matching git state and surfaces unava
   assert.equal(utils.getRemoteGitHash('https://example.test/repo'), null);
 });
 
+test('hash lookups return no hash when git succeeds without a matching revision', t => {
+  const { sdk } = fixture(t);
+  const utils = load('scripts/git-hash-utils.js', {
+    mocks: {
+      child_process: {
+        execFileSync: (_cmd, args) => (args[0] === 'ls-remote' ? '' : '\n'),
+      },
+    },
+  });
+
+  assert.equal(utils.getLocalGitHash('plugins/examples', sdk), null);
+  assert.equal(utils.getRemoteGitHash('https://example.test/empty'), null);
+});
+
 test('example bundling excludes generated assets and skips unchanged trees', t => {
   const { dir, sdk } = fixture(t);
   const source = path.join(dir, 'plugins/examples/demo');
   fs.mkdirSync(source, { recursive: true });
   for (const name of [
     'src/index.tsx',
+    'src/distinctive.txt',
+    'docs/node_modules-guide.md',
     'node_modules/x',
     'dist/main.js',
     '.eslintcache',
@@ -97,6 +113,8 @@ test('example bundling excludes generated assets and skips unchanged trees', t =
   };
   load('scripts/bundle-examples.js', options);
   assert.ok(fs.existsSync(path.join(sdk, 'examples/demo/src/index.tsx')));
+  assert.ok(fs.existsSync(path.join(sdk, 'examples/demo/src/distinctive.txt')));
+  assert.ok(fs.existsSync(path.join(sdk, 'examples/demo/docs/node_modules-guide.md')));
   for (const name of [
     'node_modules',
     'dist',
@@ -125,6 +143,7 @@ test('official-plugin fetch copies only source, cleans a successful checkout and
           const checkout = args.at(-1);
           for (const file of [
             'demo/src/index.tsx',
+            'demo/src/distinctive.txt',
             'demo/node_modules/x',
             'demo/dist/x',
             'demo/.git/x',
@@ -141,6 +160,7 @@ test('official-plugin fetch copies only source, cleans a successful checkout and
   };
   load('scripts/fetch-official-plugins.js', options);
   assert.ok(fs.existsSync(path.join(sdk, 'official-plugins/demo/src/index.tsx')));
+  assert.ok(fs.existsSync(path.join(sdk, 'official-plugins/demo/src/distinctive.txt')));
   assert.deepEqual(fs.readdirSync(path.join(sdk, 'official-plugins/demo')), ['src']);
   assert.ok(!fs.existsSync(path.join(sdk, '.temp-official-plugins')));
   assert.throws(() => load('scripts/fetch-official-plugins.js', options), /exit:0/);

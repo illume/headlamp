@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -210,15 +211,17 @@ func ConnectionCluster(cluster *api.Cluster) (*api.Cluster, error) {
 
 	server, err := url.Parse(cluster.Server)
 	if err != nil || server.Scheme != "https" || server.Hostname() == "" || server.User != nil || server.RawQuery != "" ||
-		server.Fragment != "" {
+		server.Fragment != "" || !validDiscoveryURLPort(server) {
 		return nil, errors.New("discovery server must be an HTTPS URL without credentials, query or fragment")
 	}
 
 	if cluster.ProxyURL != "" {
 		proxy, err := url.Parse(cluster.ProxyURL)
 		if err != nil || proxy.Hostname() == "" ||
-			(proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") {
-			return nil, errors.New("discovery proxy must be an HTTP, HTTPS or SOCKS5 URL")
+			proxy.User != nil ||
+			(proxy.Scheme != "http" && proxy.Scheme != "https" && proxy.Scheme != "socks5") ||
+			!validDiscoveryURLPort(proxy) {
+			return nil, errors.New("discovery proxy must be an HTTP, HTTPS or SOCKS5 URL without credentials")
 		}
 	}
 
@@ -230,6 +233,21 @@ func ConnectionCluster(cluster *api.Cluster) (*api.Cluster, error) {
 		ProxyURL:                 cluster.ProxyURL,
 		DisableCompression:       cluster.DisableCompression,
 	}, nil
+}
+
+func validDiscoveryURLPort(target *url.URL) bool {
+	if target == nil {
+		return false
+	}
+
+	port := target.Port()
+	if port == "" {
+		return !strings.HasSuffix(target.Host, ":")
+	}
+
+	number, err := strconv.ParseUint(port, 10, 16)
+
+	return err == nil && number != 0
 }
 
 // loadGenerated uses the same loader and OIDC settings for every registered source.

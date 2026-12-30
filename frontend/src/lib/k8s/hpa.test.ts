@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import App from '../../App';
 import HPA from './hpa';
@@ -161,16 +162,29 @@ describe('HPA class', () => {
       status: {
         ...mockHpaData.status,
         currentMetrics: [
-          { type: 'External', external: { current: { value: '15' }, metric: {} as any } },
+          {
+            type: 'External',
+            external: { current: { value: '15' }, metric: { name: 'queue_messages' } as any },
+          },
           {
             type: 'Object',
             object: {
               current: { averageValue: '5k' },
-              metric: {} as any,
-              desiredObject: {} as any,
+              metric: { name: 'requests_per_second' } as any,
+              describedObject: {
+                apiVersion: 'networking.k8s.io/v1',
+                kind: 'Ingress',
+                name: 'web',
+              },
             },
           },
-          { type: 'Pods', pods: { current: { averageUtilization: 42 }, metric: {} as any } },
+          {
+            type: 'Pods',
+            pods: {
+              current: { averageUtilization: 42 },
+              metric: { name: 'packets_per_second' } as any,
+            },
+          },
           { type: 'Resource', resource: { name: 'memory', current: {} } },
           {
             type: 'ContainerResource',
@@ -322,6 +336,185 @@ describe('HPA class', () => {
     const containerZeroMetrics = hpaContainerZero.metrics(mockT);
     expect(containerZeroMetrics[0].value).toBe('0%/50%');
     expect(containerZeroMetrics[0].shortValue).toBe('0%/50%');
+  });
+
+  it('matches current metrics by identity instead of list position', () => {
+    const hpa = new HPA({
+      ...mockHpaData,
+      spec: {
+        ...mockHpaData.spec,
+        metrics: [
+          {
+            type: 'Resource',
+            resource: { name: 'cpu', target: { type: 'AverageValue', averageValue: '1' } },
+          },
+          {
+            type: 'Resource',
+            resource: { name: 'memory', target: { type: 'AverageValue', averageValue: '1Gi' } },
+          },
+        ],
+      },
+      status: {
+        ...mockHpaData.status,
+        currentMetrics: [
+          {
+            type: 'Resource',
+            resource: { name: 'memory', current: { averageValue: '512Mi' } },
+          },
+          { type: 'Resource', resource: { name: 'cpu', current: { averageValue: '500m' } } },
+        ],
+      },
+    } as any);
+
+    expect(hpa.metrics(mockT).map(metric => metric.value)).toEqual(['500m/1', '512Mi/1Gi']);
+  });
+
+  it('ignores malformed partial current-metric identities without throwing', () => {
+    fc.assert(
+      fc.property(
+        fc.option(fc.string({ minLength: 1, maxLength: 12 }), { nil: undefined }),
+        metricName => {
+          const hpa = new HPA({
+            ...mockHpaData,
+            spec: {
+              ...mockHpaData.spec,
+              metrics: [
+                {
+                  type: 'Object',
+                  object: {
+                    metric: { name: 'requests' },
+                    describedObject: {
+                      apiVersion: 'networking.k8s.io/v1',
+                      kind: 'Ingress',
+                      name: 'web',
+                    },
+                    target: { type: 'Value', value: '1' },
+                  },
+                },
+              ],
+            },
+            status: {
+              ...mockHpaData.status,
+              currentMetrics: [
+                {
+                  type: 'Object',
+                  object: metricName === undefined ? {} : { metric: { name: metricName } },
+                },
+              ],
+            },
+          } as any);
+
+          expect(() => hpa.metrics(mockT)).not.toThrow();
+          expect(hpa.metrics(mockT)[0].value).toBe('<unknown>/1');
+        }
+      ),
+      { seed: 20261230, examples: [[undefined]] }
+    );
+  });
+
+  it('is invariant to current metric ordering', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('cpu', 'memory', 'storage'), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        names => {
+          const uniqueNames = [...new Set(names)];
+          const specMetrics = uniqueNames.map(name => ({
+            type: 'Resource',
+            resource: { name, target: { type: 'AverageValue', averageValue: name } },
+          }));
+          const currentMetrics = uniqueNames.map(name => ({
+            type: 'Resource',
+            resource: { name, current: { averageValue: `current-${name}` } },
+          }));
+          const hpa = new HPA({
+            ...mockHpaData,
+            spec: { ...mockHpaData.spec, metrics: specMetrics },
+            status: {
+              ...mockHpaData.status,
+              currentMetrics: [...currentMetrics].reverse(),
+            },
+          } as any);
+          expect(hpa.metrics(mockT).map(metric => metric.value)).toEqual(
+            uniqueNames.map(name => `current-${name}/${name}`)
+          );
+        }
+      ),
+      { seed: 20261230, numRuns: 100 }
+    );
+  });
+
+  it('does not assign a status with a different identity to an earlier spec metric', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/), {
+          minLength: 2,
+          maxLength: 4,
+        }),
+        names => {
+          const specMetrics = names.map(name => ({
+            type: 'Resource',
+            resource: {
+              name,
+              target: { type: 'AverageValue', averageValue: `target-${name}` },
+            },
+          }));
+          const availableName = names[names.length - 1];
+          const hpa = new HPA({
+            ...mockHpaData,
+            spec: { ...mockHpaData.spec, metrics: specMetrics },
+            status: {
+              ...mockHpaData.status,
+              currentMetrics: [
+                {
+                  type: 'Resource',
+                  resource: {
+                    name: availableName,
+                    current: { averageValue: `current-${availableName}` },
+                  },
+                },
+              ],
+            },
+          } as any);
+
+          expect(hpa.metrics(mockT).map(metric => metric.value)).toEqual([
+            ...names.slice(0, -1).map(name => `<unknown>/target-${name}`),
+            `current-${availableName}/target-${availableName}`,
+          ]);
+        }
+      ),
+      {
+        seed: 20261230,
+        numRuns: 50,
+        examples: [[['missing', 'present']]],
+      }
+    );
+  });
+
+  it('matches external metrics by selector as well as name', () => {
+    const metric = (tenant: string, value: string) => ({
+      type: 'External',
+      external: {
+        metric: {
+          name: 'queue_depth',
+          selector: { matchLabels: { tenant } },
+        },
+        current: { value },
+        target: { type: 'Value', value: '100' },
+      },
+    });
+    const hpa = new HPA({
+      ...mockHpaData,
+      spec: { ...mockHpaData.spec, metrics: [metric('a', ''), metric('b', '')] },
+      status: {
+        ...mockHpaData.status,
+        currentMetrics: [metric('b', '20'), metric('a', '10')],
+      },
+    } as any);
+
+    expect(hpa.metrics(mockT).map(item => item.value)).toEqual(['10/100', '20/100']);
   });
 
   it('resolves referenceObject when target kind is known and returns null otherwise', () => {

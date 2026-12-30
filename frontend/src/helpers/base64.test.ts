@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { decodeBase64, encodeBase64 } from './base64';
 
 describe('base64 helpers', () => {
@@ -51,5 +52,29 @@ describe('base64 helpers', () => {
     // btoa(latin1String) and must still decode to the original text.
     const input = 'café';
     expect(decodeBase64(btoa(input))).toBe(input);
+  });
+
+  it('round-trips generated Unicode text', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 256, unit: 'grapheme' }), text => {
+        expect(decodeBase64(encodeBase64(text))).toBe(text);
+      }),
+      { numRuns: 500 }
+    );
+  });
+
+  it('matches platform base64 for generated ASCII text', () => {
+    fc.assert(
+      fc.property(
+        fc.string({
+          maxLength: 256,
+          unit: fc.integer({ min: 0, max: 127 }).map(String.fromCharCode),
+        }),
+        text => {
+          expect(encodeBase64(text)).toBe(btoa(text));
+          expect(decodeBase64(btoa(text))).toBe(text);
+        }
+      )
+    );
   });
 });

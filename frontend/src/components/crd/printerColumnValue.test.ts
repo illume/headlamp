@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { localeDate } from '../../lib/util';
 import { getPrinterColumnTime, getPrinterColumnValue } from './printerColumnValue';
@@ -37,6 +38,23 @@ describe('getPrinterColumnValue', () => {
     expect(value).not.toBe('Invalid Date');
   });
 
+  it('returns an empty value for an invalid date instead of displaying Invalid Date', () => {
+    const item = { jsonData: { status: { completionTime: 'not-a-date' } } };
+    expect(getPrinterColumnValue(item, dateCol)).toBe('');
+  });
+
+  it('formats arbitrary valid timestamps without losing milliseconds', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: Date.UTC(2100, 0, 1) }), timestamp => {
+        const value = new Date(timestamp).toISOString();
+        expect(
+          getPrinterColumnTime({ jsonData: { status: { completionTime: value } } }, dateCol)
+        ).toBe(timestamp);
+      }),
+      { seed: 20261230, numRuns: 100 }
+    );
+  });
+
   it('returns non-date columns as strings', () => {
     const item = { jsonData: { status: { phase: 'Running' } } };
 
@@ -55,5 +73,8 @@ describe('getPrinterColumnTime', () => {
 
     expect(getPrinterColumnTime(item, dateCol)).toBe(Date.UTC(2026, 0, 2, 9));
     expect(getPrinterColumnTime({ jsonData: {} }, dateCol)).toBe(0);
+    expect(
+      getPrinterColumnTime({ jsonData: { status: { completionTime: 'not-a-date' } } }, dateCol)
+    ).toBe(0);
   });
 });

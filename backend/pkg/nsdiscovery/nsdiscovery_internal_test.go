@@ -210,6 +210,20 @@ func TestDiscoverListError(t *testing.T) {
 	assert.Contains(t, err.Error(), "Headlamp service account")
 }
 
+func TestListNamespaceNamesDeduplicatesNamesAcrossPages(t *testing.T) {
+	client := fake.NewClientset()
+	client.PrependReactor("list", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &corev1.NamespaceList{Items: []corev1.Namespace{
+			{ObjectMeta: metav1.ObjectMeta{Name: "team"}},
+			{ObjectMeta: metav1.ObjectMeta{Name: "team"}},
+		}}, nil
+	})
+
+	names, err := listNamespaceNames(context.Background(), client)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"team"}, names)
+}
+
 func TestDiscoverReviewErrorIsNotCached(t *testing.T) {
 	d := New()
 
@@ -245,4 +259,60 @@ func TestCacheKeyDoesNotContainToken(t *testing.T) {
 	assert.NotContains(t, key, "secret-token")
 	assert.NotEqual(t, key, CacheKey("cluster", "other-token"))
 	assert.NotEqual(t, key, CacheKey("other", "secret-token"))
+}
+
+func TestDiscoverCacheReturnsIndependentResults(t *testing.T) {
+	d := New()
+	d.store("key", Result{Status: StatusRestricted, Namespaces: []string{"safe"}})
+
+	first, ok := d.cached("key")
+	require.True(t, ok)
+	first.Namespaces[0] = "mutated"
+
+	second, ok := d.cached("key")
+	require.True(t, ok)
+	assert.Equal(t, []string{"safe"}, second.Namespaces)
+}
+
+func FuzzCacheKeyFieldBoundaries(f *testing.F) {
+	f.Add("cluster", "user", "token")
+	f.Add("", "middle", "")
+	f.Add("日本語", "\x00", "token")
+
+	f.Fuzz(func(t *testing.T, first, middle, last string) {
+		if len(first)+len(middle)+len(last) > 4096 {
+			t.Skip()
+		}
+
+		left := CacheKey(first, middle+"\x00"+last)
+		right := CacheKey(first+"\x00"+middle, last)
+		if left == right {
+			t.Fatalf("cache key collision for (%q,%q) and (%q,%q)",
+				first, middle+"\x00"+last, first+"\x00"+middle, last)
+		}
+	})
+}
+
+func FuzzDiscovererRejectsEntryAtExpiry(f *testing.F) {
+	f.Add("key")
+
+	f.Fuzz(func(t *testing.T, key string) {
+		if len(key) > 4096 {
+			t.Skip()
+		}
+
+		now := time.Unix(100, 0)
+		discoverer := New()
+		discoverer.now = func() time.Time { return now }
+		discoverer.cache = map[string]cacheEntry{
+			key: {
+				result:    Result{Status: StatusAll},
+				expiresAt: now,
+			},
+		}
+
+		if _, ok := discoverer.cached(key); ok {
+			t.Fatalf("cache entry %q remained valid at its expiry", key)
+		}
+	})
 }

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { matchExpressionSimplifier, matchLabelsSimplifier } from './labelSelector';
 
@@ -54,6 +55,21 @@ describe('matchLabelsSimplifier', () => {
       'app.kubernetes.io/name=headlamp',
       'app.kubernetes.io/part-of=',
     ]);
+  });
+
+  it('ignores inherited enumerable properties', () => {
+    const labels = Object.assign(Object.create({ inherited: 'secret' }), { app: 'web' });
+    expect(matchLabelsSimplifier(labels, true)).toEqual(['app=web']);
+  });
+
+  it('formats exactly the own keys for arbitrary label maps', () => {
+    fc.assert(
+      fc.property(fc.dictionary(fc.string({ minLength: 1 }), fc.string()), labels => {
+        const expected = Object.entries(labels).map(([key, value]) => `${key}=${value}`);
+        expect(matchLabelsSimplifier(labels, true)).toEqual(expected);
+      }),
+      { seed: 20261230, numRuns: 100 }
+    );
   });
 });
 

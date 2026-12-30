@@ -21,6 +21,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/logger"
@@ -33,7 +36,20 @@ import (
 func HTTPGetStream(ctx context.Context, uri string, w http.ResponseWriter) error {
 	setResponseSecurityHeaders(w)
 
-	cli := &http.Client{Timeout: 10 * time.Second}
+	origin, err := url.Parse(uri)
+	if err != nil {
+		return fmt.Errorf("parsing request URL: %w", err)
+	}
+	cli := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if !sameOrigin(origin, req.URL) {
+				return fmt.Errorf("refusing redirect outside service origin")
+			}
+
+			return nil
+		},
+	}
 
 	logger.Log(logger.LevelInfo, nil, nil, fmt.Sprintf("make request to %s", uri))
 
@@ -54,6 +70,33 @@ func HTTPGetStream(ctx context.Context, uri string, w http.ResponseWriter) error
 	}
 
 	return nil
+}
+
+func sameOrigin(expected, actual *url.URL) bool {
+	return expected != nil && actual != nil &&
+		strings.EqualFold(expected.Scheme, actual.Scheme) &&
+		strings.EqualFold(expected.Hostname(), actual.Hostname()) &&
+		effectivePort(expected) == effectivePort(actual)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		parsed, err := strconv.ParseUint(port, 10, 16)
+		if err == nil {
+			return strconv.FormatUint(parsed, 10)
+		}
+
+		return port
+	}
+
+	switch {
+	case strings.EqualFold(u.Scheme, "http"):
+		return "80"
+	case strings.EqualFold(u.Scheme, "https"):
+		return "443"
+	default:
+		return ""
+	}
 }
 
 func setResponseSecurityHeaders(w http.ResponseWriter) {

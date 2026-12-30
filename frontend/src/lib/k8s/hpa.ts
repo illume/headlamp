@@ -25,15 +25,15 @@ export interface CrossVersionObjectReference {
 
 interface MetricIdentifier {
   name: string;
-  selector: {
-    matchLabels: {
+  selector?: {
+    matchLabels?: {
       [key: string]: string;
     };
-    matchExpressions: {
+    matchExpressions?: {
       key: string;
       operator: string;
       values: string[];
-    };
+    }[];
   };
 }
 
@@ -43,14 +43,14 @@ interface MetricValueStatus {
   value?: string;
 }
 
-function metricValueStatus(status: MetricValueStatus, t: Function): string {
-  if (status.averageUtilization !== undefined && status.averageUtilization !== null) {
+function metricValueStatus(status: MetricValueStatus | undefined, t: Function): string {
+  if (status?.averageUtilization !== undefined && status.averageUtilization !== null) {
     return `${status.averageUtilization}%`;
   }
-  if (status.averageValue) {
+  if (status?.averageValue) {
     return `${status.averageValue}`;
   }
-  if (status.value) {
+  if (status?.value) {
     return `${status.value}`;
   }
   return t('translation|<unknown>');
@@ -164,7 +164,7 @@ interface HpaStatus {
         object?: {
           current: MetricValueStatus;
           metric: MetricIdentifier;
-          desiredObject: CrossVersionObjectReference;
+          describedObject: CrossVersionObjectReference;
         };
         pods?: {
           current: MetricValueStatus;
@@ -201,6 +201,112 @@ interface HPAMetrics {
   shortValue: string;
 }
 
+type CurrentMetricStatus = NonNullable<HpaStatus['currentMetrics']>[number];
+
+function normalizedMetricSelector(selector: MetricIdentifier['selector']) {
+  return {
+    matchLabels: Object.entries(selector?.matchLabels ?? {}).sort(([left], [right]) =>
+      left.localeCompare(right)
+    ),
+    matchExpressions: (selector?.matchExpressions ?? [])
+      .map(expression => ({
+        key: expression.key,
+        operator: expression.operator,
+        values: [...(expression.values ?? [])].sort(),
+      }))
+      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+  };
+}
+
+function sameMetricIdentity(spec?: MetricIdentifier, status?: MetricIdentifier): boolean {
+  return Boolean(
+    spec &&
+      status?.name === spec.name &&
+      JSON.stringify(normalizedMetricSelector(status.selector)) ===
+        JSON.stringify(normalizedMetricSelector(spec.selector))
+  );
+}
+
+function sameObjectReference(
+  spec?: CrossVersionObjectReference,
+  status?: CrossVersionObjectReference
+): boolean {
+  return (
+    spec?.apiVersion === status?.apiVersion &&
+    spec?.kind === status?.kind &&
+    spec?.name === status?.name
+  );
+}
+
+function currentMetricMatches(
+  spec: HpaSpec['metrics'][number],
+  status: CurrentMetricStatus
+): boolean {
+  if (spec.type !== status.type) return false;
+
+  switch (spec.type) {
+    case 'Resource': {
+      const specName = spec.resource?.name;
+      const statusName = status.resource?.name;
+      return Boolean(specName && statusName === specName);
+    }
+    case 'ContainerResource': {
+      const specMetric = spec.containerResource;
+      const statusMetric = status.containerResource;
+      return Boolean(
+        specMetric &&
+          statusMetric?.name === specMetric.name &&
+          statusMetric.container === specMetric.container
+      );
+    }
+    case 'External':
+    case 'Pods': {
+      const specMetric = spec.type === 'External' ? spec.external?.metric : spec.pods?.metric;
+      const statusMetric = spec.type === 'External' ? status.external?.metric : status.pods?.metric;
+      return sameMetricIdentity(specMetric, statusMetric);
+    }
+    case 'Object': {
+      const specMetric = spec.object;
+      const statusMetric = status.object;
+      const specObject = specMetric?.describedObject;
+      const statusObject = statusMetric?.describedObject;
+      return Boolean(
+        sameMetricIdentity(specMetric?.metric, statusMetric?.metric) &&
+          sameObjectReference(specObject, statusObject)
+      );
+    }
+    default:
+      return true;
+  }
+}
+
+function currentMetricHasIdentity(status: CurrentMetricStatus): boolean {
+  switch (status.type) {
+    case 'Resource':
+      return typeof status.resource?.name === 'string';
+    case 'ContainerResource':
+      return (
+        typeof status.containerResource?.name === 'string' &&
+        typeof status.containerResource.container === 'string'
+      );
+    case 'External':
+    case 'Pods':
+      return (
+        typeof (status.type === 'External' ? status.external?.metric : status.pods?.metric)?.name ===
+        'string'
+      );
+    case 'Object':
+      return (
+        typeof status.object?.metric?.name === 'string' &&
+        typeof status.object?.describedObject?.apiVersion === 'string' &&
+        typeof status.object?.describedObject.kind === 'string' &&
+        typeof status.object?.describedObject.name === 'string'
+      );
+    default:
+      return false;
+  }
+}
+
 class HPA extends KubeObject<KubeHPA> {
   static kind = 'HorizontalPodAutoscaler';
   static apiName = 'horizontalpodautoscalers';
@@ -231,9 +337,21 @@ class HPA extends KubeObject<KubeHPA> {
   metrics(t: Function): HPAMetrics[] {
     const metrics: HPAMetrics[] = [];
     const specMetrics = this.spec?.metrics || [];
+    const remainingStatuses = [...(this.status?.currentMetrics ?? [])];
     for (let iter = 0; iter < specMetrics.length; iter++) {
       const spec = specMetrics[iter];
-      const status = this.status?.currentMetrics?.[iter];
+      const exactIndex = remainingStatuses.findIndex(status => currentMetricMatches(spec, status));
+      const typeIndexes = remainingStatuses
+        .map((status, index) => (status.type === spec.type ? index : -1))
+        .filter(index => index !== -1);
+      const fallbackIndex = typeIndexes.length === 1 ? typeIndexes[0] : -1;
+      const statusIndex =
+        exactIndex !== -1
+          ? exactIndex
+          : fallbackIndex !== -1 && !currentMetricHasIdentity(remainingStatuses[fallbackIndex])
+          ? fallbackIndex
+          : -1;
+      const [status] = statusIndex === -1 ? [] : remainingStatuses.splice(statusIndex, 1);
       switch (spec.type) {
         case 'External':
           {

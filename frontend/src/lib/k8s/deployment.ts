@@ -53,7 +53,6 @@ class Deployment extends KubeObject<KubeDeployment> {
   static apiVersion = 'apps/v1';
   static isNamespaced = true;
   static isScalable = true;
-  private revisionHistoryCache?: { resourceVersion?: string; history: RevisionInfo[] };
 
   get spec() {
     return this.getValue('spec');
@@ -200,10 +199,6 @@ class Deployment extends KubeObject<KubeDeployment> {
 
       const result = await jsonPatch(url, patchOperations, true, { cluster: this.cluster });
 
-      if (!dryRun) {
-        this.revisionHistoryCache = undefined;
-      }
-
       return {
         success: true,
         message: dryRun
@@ -226,12 +221,6 @@ class Deployment extends KubeObject<KubeDeployment> {
    * Returns a list of RevisionInfo objects sorted by revision number (descending).
    */
   async getRevisionHistory(): Promise<RevisionInfo[]> {
-    const resourceVersion = this.metadata?.resourceVersion;
-    const cachedHistory = this.revisionHistoryCache;
-    if (cachedHistory && cachedHistory.resourceVersion === resourceVersion) {
-      return cachedHistory.history;
-    }
-
     const replicaSets = await this.getOwnedReplicaSets();
     const currentRevision = this.getCurrentRevision();
 
@@ -254,11 +243,6 @@ class Deployment extends KubeObject<KubeDeployment> {
       })
       .filter(r => r.revision > 0)
       .sort((a, b) => b.revision - a.revision);
-
-    this.revisionHistoryCache = {
-      resourceVersion,
-      history,
-    };
 
     return history;
   }

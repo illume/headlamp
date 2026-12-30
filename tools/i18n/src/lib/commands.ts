@@ -141,7 +141,10 @@ export function commandExtract(projectRoot: string, translationsFile: string, ou
 
     const outputFileName = outputFile
       ? resolveFilePath(projectRoot, outputFile)
-      : absoluteTranslationsFile.slice(0, absoluteTranslationsFile.lastIndexOf('.')) + '_empty.json';
+      : path.join(
+          path.dirname(absoluteTranslationsFile),
+          `${path.basename(absoluteTranslationsFile, path.extname(absoluteTranslationsFile))}_empty.json`
+        );
 
     saveTranslationFile(outputFileName, emptyTranslations);
 

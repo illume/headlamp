@@ -23,14 +23,17 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/knadh/koanf"
 	"github.com/knadh/koanf/providers/basicflag"
@@ -214,7 +217,25 @@ func (c *Config) validateOIDC() error {
 func (c *Config) validateAPIProxy() error {
 	if c.OidcAPIProxy != "" {
 		proxyURL, err := url.Parse(c.OidcAPIProxy)
-		if err != nil || proxyURL.Host == "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
+		invalidURL := err != nil ||
+			proxyURL.Host == "" ||
+			(proxyURL.Scheme != "http" && proxyURL.Scheme != "https") ||
+			proxyURL.User != nil ||
+			proxyURL.RawQuery != "" ||
+			proxyURL.ForceQuery ||
+			strings.Contains(c.OidcAPIProxy, "#") ||
+			proxyURL.Opaque != ""
+
+		if !invalidURL {
+			invalidURL = strings.HasSuffix(proxyURL.Host, ":")
+
+			if port := proxyURL.Port(); port != "" {
+				parsedPort, portErr := strconv.ParseUint(port, 10, 16)
+				invalidURL = invalidURL || portErr != nil || parsedPort == 0
+			}
+		}
+
+		if invalidURL {
 			return errors.New("oidc-api-proxy must be a valid http(s) URL")
 		}
 
@@ -236,6 +257,34 @@ func (c *Config) validateAPIProxy() error {
 	if c.OidcAPIProxySkipTLSVerify {
 		logger.Log(logger.LevelWarn, nil, nil,
 			"oidc-api-proxy-skip-tls-verify is set, this is not safe for production")
+	}
+
+	return nil
+}
+
+func validateBaseURL(baseURL string) error {
+	if baseURL == "" {
+		return nil
+	}
+
+	parsed, err := url.Parse(baseURL)
+	if err != nil || !strings.HasPrefix(baseURL, "/") || strings.HasPrefix(baseURL, "//") ||
+		parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil || parsed.Opaque != "" ||
+		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.Path != baseURL {
+		return errors.New("base-url must be an absolute path without query or fragment")
+	}
+
+	for _, character := range baseURL {
+		if unicode.IsControl(character) || character == '\u2028' || character == '\u2029' ||
+			strings.ContainsRune(`"'<>\\() `, character) {
+			return errors.New("base-url contains unsafe path characters")
+		}
+	}
+
+	for _, segment := range strings.Split(baseURL, "/") {
+		if segment == "." || segment == ".." {
+			return errors.New("base-url must not contain dot path segments")
+		}
 	}
 
 	return nil
@@ -265,9 +314,11 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if c.BaseURL != "" && !strings.HasPrefix(c.BaseURL, "/") {
-		return errors.New("base-url needs to start with a '/' or be empty")
+	if err := validateBaseURL(c.BaseURL); err != nil {
+		return err
 	}
+
+	c.BaseURL = normalizeBaseURL(c.BaseURL)
 
 	if err := c.validateTTLAndCache(); err != nil {
 		return err
@@ -284,15 +335,20 @@ func (c *Config) Validate() error {
 			return errors.New("service-name is required when tracing is enabled")
 		}
 
-		if (c.JaegerEndpoint != nil && *c.JaegerEndpoint == "") &&
-			(c.OTLPEndpoint != nil && *c.OTLPEndpoint == "") &&
-			(c.StdoutTraceEnabled != nil && *c.StdoutTraceEnabled) {
-			return errors.New("at least one tracing exporter (jaeger, otlp, or stdout) must be configured")
+		if c.SamplingRate != nil && (math.IsNaN(*c.SamplingRate) || math.IsInf(*c.SamplingRate, 0)) {
+			return errors.New("sampling-rate must be a finite number")
 		}
 
 		if (c.UseOTLPHTTP != nil && *c.UseOTLPHTTP) &&
 			(c.OTLPEndpoint == nil || *c.OTLPEndpoint == "") {
 			return errors.New("otlp-endpoint must be configured when use-otlp-http is enabled")
+		}
+
+		jaegerConfigured := c.JaegerEndpoint != nil && strings.TrimSpace(*c.JaegerEndpoint) != ""
+		otlpConfigured := c.OTLPEndpoint != nil && strings.TrimSpace(*c.OTLPEndpoint) != ""
+		stdoutConfigured := c.StdoutTraceEnabled != nil && *c.StdoutTraceEnabled
+		if !jaegerConfigured && !otlpConfigured && !stdoutConfigured {
+			return errors.New("at least one tracing exporter (jaeger, otlp, or stdout) must be configured")
 		}
 	}
 
@@ -313,6 +369,15 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+func normalizeBaseURL(baseURL string) string {
+	normalized := path.Clean(baseURL)
+	if normalized == "." || normalized == "/" {
+		return ""
+	}
+
+	return normalized
 }
 
 // validateTTLAndCache ensures session-ttl and cache-max-clientsets are within valid bounds.

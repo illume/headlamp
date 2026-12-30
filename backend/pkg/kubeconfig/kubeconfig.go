@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,6 +54,9 @@ import (
 	rest "k8s.io/client-go/rest"
 	"k8s.io/client-go/transport"
 )
+
+// ErrInvalidAPIProxyURL marks an API proxy value that is not a safe absolute HTTP(S) URL.
+var ErrInvalidAPIProxyURL = errors.New("invalid API proxy URL")
 
 var (
 	Version = "unknown"
@@ -1190,8 +1194,28 @@ func parseAPIProxyConfig(cfg map[string]string) (*APIProxySettings, error) {
 	}
 
 	proxyURL, err := url.Parse(apiProxy)
-	if err != nil || proxyURL.Host == "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
-		return nil, fmt.Errorf("api-proxy %q is not a valid http(s) URL", apiProxy)
+	invalidURL := err != nil ||
+		proxyURL.Host == "" ||
+		proxyURL.Hostname() == "" ||
+		proxyURL.User != nil ||
+		proxyURL.RawQuery != "" ||
+		proxyURL.ForceQuery ||
+		proxyURL.Fragment != "" ||
+		strings.Contains(apiProxy, "#") ||
+		proxyURL.Opaque != "" ||
+		(proxyURL.Scheme != "http" && proxyURL.Scheme != "https")
+
+	if !invalidURL {
+		invalidURL = strings.HasSuffix(proxyURL.Host, ":")
+
+		if port := proxyURL.Port(); port != "" {
+			parsedPort, portErr := strconv.ParseUint(port, 10, 16)
+			invalidURL = invalidURL || portErr != nil || parsedPort == 0
+		}
+	}
+
+	if invalidURL {
+		return nil, fmt.Errorf("%w: api-proxy %q is not a valid http(s) URL", ErrInvalidAPIProxyURL, apiProxy)
 	}
 
 	settings := &APIProxySettings{
@@ -2728,19 +2752,22 @@ func MakeDNSFriendly(name string) string {
 
 // SetDiscoveryMetadata copies public source metadata and retains the legacy Inventory view.
 func (c *Context) SetDiscoveryMetadata(metadata map[string]json.RawMessage) error {
-	c.DiscoveryMetadata = make(map[string]json.RawMessage, len(metadata))
+	copiedMetadata := make(map[string]json.RawMessage, len(metadata))
 	for key, value := range metadata {
-		c.DiscoveryMetadata[key] = append(json.RawMessage(nil), value...)
+		copiedMetadata[key] = append(json.RawMessage(nil), value...)
 	}
+
+	var clusterInventory *inventorymetadata.Metadata
 
 	if inventory, ok := metadata["clusterInventory"]; ok {
-		value := &inventorymetadata.Metadata{}
-		if err := json.Unmarshal(inventory, value); err != nil {
+		clusterInventory = &inventorymetadata.Metadata{}
+		if err := json.Unmarshal(inventory, clusterInventory); err != nil {
 			return fmt.Errorf("invalid Inventory metadata: %w", err)
 		}
-
-		c.ClusterInventory = value
 	}
+
+	c.DiscoveryMetadata = copiedMetadata
+	c.ClusterInventory = clusterInventory
 
 	return nil
 }

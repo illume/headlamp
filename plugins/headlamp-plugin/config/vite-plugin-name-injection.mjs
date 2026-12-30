@@ -20,6 +20,47 @@
  */
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
+
+function manifestPluginName(manifest) {
+  const name = manifest?.name;
+  return typeof name === 'string' &&
+    name !== '' &&
+    name === name.trim() &&
+    !/[\s\u0000-\u001f\u007f\u2028\u2029]/.test(name)
+    ? name
+    : null;
+}
+
+function translationImports(sourceFile, checker) {
+  const bindings = new Set();
+
+  for (const statement of sourceFile.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !(
+        statement.moduleSpecifier.text === '@kinvolk/headlamp-plugin' ||
+        statement.moduleSpecifier.text.startsWith('@kinvolk/headlamp-plugin/')
+      )
+    ) {
+      continue;
+    }
+
+    const namedBindings = statement.importClause?.namedBindings;
+    if (!namedBindings || !ts.isNamedImports(namedBindings)) {
+      continue;
+    }
+    for (const element of namedBindings.elements) {
+      if ((element.propertyName ?? element.name).text === 'useTranslation') {
+        const symbol = checker.getSymbolAtLocation(element.name);
+        if (symbol) bindings.add(symbol);
+      }
+    }
+  }
+
+  return bindings;
+}
 
 export function pluginNameInjection() {
   let pluginName = null;
@@ -37,9 +78,12 @@ export function pluginNameInjection() {
         if (fs.existsSync(packageJsonPath)) {
           try {
             const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-            pluginName = packageJson.name;
-            console.log(`🎯 Plugin name detected: '${pluginName}'`);
-            break;
+            const candidate = manifestPluginName(packageJson);
+            if (candidate) {
+              pluginName = candidate;
+              console.log(`🎯 Plugin name detected: '${pluginName}'`);
+              break;
+            }
           } catch (error) {
             // Continue searching
           }
@@ -51,7 +95,8 @@ export function pluginNameInjection() {
     // Transform code to inject plugin name into useTranslation calls
     transform(code, id) {
       // Only transform TypeScript/JavaScript files that import useTranslation
-      if (!/\.(tsx?|jsx?)$/.test(id)) return null;
+      const sourcePath = id.split(/[?#]/, 1)[0];
+      if (!/\.(tsx?|jsx?)$/.test(sourcePath)) return null;
       if (!code.includes('useTranslation')) return null;
 
       // Determine plugin name: prefer the name found at buildStart, but if not
@@ -65,8 +110,9 @@ export function pluginNameInjection() {
           if (fs.existsSync(packageJsonPath)) {
             try {
               const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-              if (packageJson && packageJson.name) {
-                localPluginName = packageJson.name;
+              const candidate = manifestPluginName(packageJson);
+              if (candidate) {
+                localPluginName = candidate;
                 console.log(
                   `🎯 Plugin name detected from '${path.relative(
                     process.cwd(),
@@ -85,29 +131,60 @@ export function pluginNameInjection() {
 
       if (!localPluginName) return null;
 
-      // Transform useTranslation/registerPluginSettings calls using the resolved name
-      let transformedCode = code;
-      let hasTransformations = false;
-
+      const sourceFile = ts.createSourceFile(
+        sourcePath,
+        code,
+        ts.ScriptTarget.Latest,
+        true,
+        sourcePath.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
+      const options = {
+        allowJs: true,
+        jsx: ts.JsxEmit.Preserve,
+        noLib: true,
+        noResolve: true,
+        target: ts.ScriptTarget.Latest,
+        types: [],
+      };
+      const host = ts.createCompilerHost(options);
+      host.fileExists = fileName => fileName === sourcePath || ts.sys.fileExists(fileName);
+      host.readFile = fileName => (fileName === sourcePath ? code : ts.sys.readFile(fileName));
+      host.getSourceFile = fileName => (fileName === sourcePath ? sourceFile : undefined);
+      const checker = ts.createProgram([sourcePath], options, host).getTypeChecker();
+      const bindings = translationImports(sourceFile, checker);
+      if (bindings.size === 0) return null;
       const nameLiteral = JSON.stringify(localPluginName);
+      const insertions = [];
 
-      // Transform useTranslation() calls without parameters
-      const useTranslationMatches = transformedCode.match(/\buseTranslation\(\s*\)/g);
-      if (useTranslationMatches) {
-        console.log(`🔄 Found ${useTranslationMatches.length} useTranslation() calls to transform`);
-        transformedCode = transformedCode.replace(
-          /\buseTranslation\(\s*\)/g,
-          `useTranslation(${nameLiteral})`
-        );
-        hasTransformations = true;
+      function visit(node) {
+        if (
+          ts.isCallExpression(node) &&
+          node.arguments.length === 0 &&
+          ts.isIdentifier(node.expression) &&
+          bindings.has(checker.getSymbolAtLocation(node.expression))
+        ) {
+          const openingParenthesis = code.indexOf('(', node.expression.end);
+          if (openingParenthesis >= 0 && openingParenthesis < node.end) {
+            insertions.push(openingParenthesis + 1);
+          }
+        }
+        ts.forEachChild(node, visit);
       }
+      visit(sourceFile);
+      if (insertions.length === 0) return null;
 
-      if (hasTransformations) {
-        console.log(`🔄 Transformed useTranslation() calls in ${path.relative(process.cwd(), id)}`);
-        return transformedCode;
+      let transformedCode = code;
+      for (const position of insertions.sort((a, b) => b - a)) {
+        transformedCode =
+          transformedCode.slice(0, position) + nameLiteral + transformedCode.slice(position);
       }
-
-      return null;
+      console.log(
+        `🔄 Transformed ${insertions.length} useTranslation() calls in ${path.relative(
+          process.cwd(),
+          id
+        )}`
+      );
+      return transformedCode;
     },
   };
 }

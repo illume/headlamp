@@ -1491,6 +1491,21 @@ func TestValidatePort(t *testing.T) {
 	}
 }
 
+func TestValidateBaseURLSafety(t *testing.T) {
+	for _, baseURL := range []string{
+		"//evil.example",
+		"/headlamp?next=/",
+		"/headlamp#section",
+		"/headlamp';alert(1)//",
+		"/headlamp)url(javascript:alert(1)",
+	} {
+		t.Run(baseURL, func(t *testing.T) {
+			_, err := config.Parse([]string{"go run ./cmd", "--base-url=" + baseURL})
+			require.ErrorContains(t, err, "base-url")
+		})
+	}
+}
+
 func TestValidateCacheMaxClientsets(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -1728,6 +1743,37 @@ var validateTracingTests = []struct {
 		},
 		expectError:   true,
 		errorContains: "otlp-endpoint must be configured when use-otlp-http is enabled",
+	},
+	{
+		name: "stdout_is_a_valid_tracing_exporter",
+		args: []string{
+			"go run ./cmd",
+			"--tracing-enabled=true",
+			"--stdout-trace-enabled=true",
+			"--otlp-endpoint=",
+		},
+		expectError: false,
+	},
+	{
+		name: "tracing_requires_an_exporter",
+		args: []string{
+			"go run ./cmd",
+			"--tracing-enabled=true",
+			"--stdout-trace-enabled=false",
+			"--otlp-endpoint=",
+		},
+		expectError:   true,
+		errorContains: "at least one tracing exporter",
+	},
+	{
+		name: "tracing_rejects_non_finite_sampling_rate",
+		args: []string{
+			"go run ./cmd",
+			"--tracing-enabled=true",
+			"--sampling-rate=NaN",
+		},
+		expectError:   true,
+		errorContains: "sampling-rate must be a finite number",
 	},
 	{
 		name: "tracing_disabled_no_validation",

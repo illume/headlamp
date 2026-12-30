@@ -15,6 +15,8 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
+import * as fc from 'fast-check';
+import { vi } from 'vitest';
 import resourceTableReducer, {
   addResourceTableColumnsProcessor,
   TableColumnsProcessor,
@@ -76,5 +78,28 @@ describe('resourceTableSlice', () => {
     store.dispatch(addResourceTableColumnsProcessor(processor2));
 
     expect(store.getState().resourceTable.tableColumnsProcessors).toEqual([processor1, processor2]);
+  });
+
+  it('generates distinct IDs for processors added in the same millisecond', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1);
+    fc.assert(
+      fc.property(fc.integer({ min: 2, max: 8 }), count => {
+        const nextStore = configureStore({
+          reducer: {
+            resourceTable: resourceTableReducer,
+          },
+        });
+        for (let index = 0; index < count; index++) {
+          nextStore.dispatch(addResourceTableColumnsProcessor(({ columns }) => columns));
+        }
+
+        const ids = nextStore
+          .getState()
+          .resourceTable.tableColumnsProcessors.map(processor => processor.id);
+        expect(new Set(ids).size).toBe(ids.length);
+      }),
+      { seed: 20261230, examples: [[2]] }
+    );
+    vi.restoreAllMocks();
   });
 });

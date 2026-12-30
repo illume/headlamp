@@ -45,7 +45,7 @@ function mapElectronArchToGoArch(electronArch) {
     ia32: '386',
   };
 
-  return archMap[electronArch] || electronArch;
+  return Object.hasOwn(archMap, electronArch) ? archMap[electronArch] : electronArch;
 }
 
 exports.mapElectronArchToGoArch = mapElectronArchToGoArch;

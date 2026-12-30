@@ -42,7 +42,8 @@ export function getPrinterColumnValue(
 ): string {
   const value = getValueWithJSONPath(item, colSpec.jsonPath);
   if (colSpec.type === 'date' && value) {
-    return localeDate(new Date(value));
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? localeDate(new Date(timestamp)) : '';
   }
   return value;
 }
@@ -56,5 +57,6 @@ export function getPrinterColumnTime(
   item: { jsonData: object },
   colSpec: { jsonPath: string }
 ): number {
-  return Date.parse(getValueWithJSONPath(item, colSpec.jsonPath)) || 0;
+  const timestamp = Date.parse(getValueWithJSONPath(item, colSpec.jsonPath));
+  return Number.isFinite(timestamp) ? timestamp : 0;
 }

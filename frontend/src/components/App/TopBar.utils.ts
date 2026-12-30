@@ -32,10 +32,20 @@ export function handleLogoutPathUpdate(
     const clusterSegmentMatch = currentPath.match(/\/c\/([^/]+)(\/|$)/);
     if (clusterSegmentMatch) {
       const currentClusterParam = clusterSegmentMatch[1];
-      const clustersInPath = currentClusterParam.split('+');
+      const clustersInPath = currentClusterParam.split('+').map(cluster => {
+        try {
+          return decodeURIComponent(cluster);
+        } catch {
+          return cluster;
+        }
+      });
       const remainingClustersInPath = clustersInPath.filter(c => c !== clusterToLogout);
+      if (remainingClustersInPath.length === clustersInPath.length) {
+        historyPush(currentPath);
+        return;
+      }
       if (remainingClustersInPath.length > 0) {
-        const newClusterParam = remainingClustersInPath.join('+');
+        const newClusterParam = remainingClustersInPath.map(encodeURIComponent).join('+');
         const newPath = currentPath.replace(`/c/${currentClusterParam}`, `/c/${newClusterParam}`);
         historyPush(newPath);
         return;

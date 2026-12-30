@@ -806,6 +806,7 @@ describe('validateCommandData', () => {
     expect(validateCommandData(null as any)[0]).toBe(false);
     expect(validateCommandData(undefined as any)[0]).toBe(false);
     expect(validateCommandData('string' as any)[0]).toBe(false);
+    expect(validateCommandData([] as any)[0]).toBe(false);
   });
 
   it('returns false if id is missing, empty, or not a string', () => {
@@ -854,6 +855,15 @@ describe('validateCommandData', () => {
         permissionSecrets: {},
       })[0]
     ).toBe(false);
+    expect(
+      validateCommandData({
+        id: 'id',
+        command: 'minikube',
+        args: [],
+        options: [] as any,
+        permissionSecrets: {},
+      })[0]
+    ).toBe(false);
   });
 
   it('rejects spawn options when a command capability is provided', () => {
@@ -890,6 +900,15 @@ describe('validateCommandData', () => {
         args: [],
         options: {},
         permissionSecrets: 123 as any,
+      })[0]
+    ).toBe(false);
+    expect(
+      validateCommandData({
+        id: 'id',
+        command: 'minikube',
+        args: [],
+        options: {},
+        permissionSecrets: [] as any,
       })[0]
     ).toBe(false);
   });

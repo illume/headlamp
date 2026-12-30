@@ -49,6 +49,19 @@ describe('configuredBackendExecutable', () => {
     ).toBe(path.resolve(invocationDirectory, '../backend/headlamp-server'));
   });
 
+  test.each(['.', '..'])('resolves the path segment %p from the invocation directory', segment => {
+    const invocationDirectory = path.resolve('test-invocation');
+
+    expect(
+      configuredBackendExecutable(
+        {
+          HEADLAMP_E2E_BACKEND: segment,
+        },
+        invocationDirectory
+      )
+    ).toBe(path.resolve(invocationDirectory, segment));
+  });
+
   test('preserves bare commands for PATH lookup', () => {
     expect(
       configuredBackendExecutable(
@@ -58,6 +71,35 @@ describe('configuredBackendExecutable', () => {
         path.resolve('test-invocation')
       )
     ).toBe('headlamp-server');
+  });
+
+  test('expands the current-user home marker before resolving executable paths', () => {
+    const home = path.resolve('test-home');
+    for (const relative of ['', 'bin', 'nested/bin/headlamp-server']) {
+      for (const separator of ['/', '\\']) {
+        const configured = relative ? `~${separator}${relative}` : '~';
+        expect(
+          configuredBackendExecutable(
+            { HEADLAMP_E2E_BACKEND: configured },
+            path.resolve('test-invocation'),
+            home
+          )
+        ).toBe(relative ? path.resolve(home, relative.replaceAll('/', path.sep)) : home);
+      }
+    }
+    expect(() =>
+      configuredBackendExecutable({ HEADLAMP_E2E_BACKEND: '~other/bin' })
+    ).toThrow(/home directory marker/);
+  });
+
+  test('rejects NUL bytes before spawning a path', () => {
+    for (let position = 0; position <= 8; position++) {
+      const prefix = 'abcdefg h'.slice(0, position);
+      const suffix = 'abcdefg h'.slice(position);
+      expect(() =>
+        configuredBackendExecutable({ HEADLAMP_E2E_BACKEND: `${prefix}\0${suffix}` })
+      ).toThrow(/NUL/);
+    }
   });
 
   test('requests a checkout build when neither variable has a value', () => {

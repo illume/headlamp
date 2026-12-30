@@ -128,8 +128,11 @@ export function filterGeneric<T extends { [key: string]: any } = { [key: string]
         }
       } else if (Array.isArray(value)) {
         value.forEach((elem: any) => {
-          if (!!elem && typeof elem === 'string') {
-            usedMatchCriteria.push(elem.toLowerCase());
+          if (typeof elem === 'string' || typeof elem === 'number') {
+            const normalized = String(elem).toLowerCase();
+            if (normalized !== '') {
+              usedMatchCriteria.push(normalized);
+            }
           }
         });
       }

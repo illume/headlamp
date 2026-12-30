@@ -40,7 +40,7 @@ spec:
       - name: nginx-${index}
         image: nginx:1.14.2
         ports:
-        - containerPort: ${index + 80}`;
+        - containerPort: 80`;
 }
 
 /**
@@ -62,26 +62,40 @@ function createDeployments(numDeployments) {
   console.log(`Created ${numDeployments} deployments in ${elapsed}s`);
 }
 
-yargs
-  .scriptName("create-deployments")
-  .usage("$0 <cmd> [args]")
-  .command(
-    "$0 <numDeployments> [sleepInterval]",
-    "Create Kubernetes deployments",
-    (yargs) => {
-      yargs.positional("numDeployments", {
-        describe: "Number of deployments to create",
-        type: "number",
-      });
-      yargs.positional("sleepInterval", {
-        describe: "Deprecated, ignored. Kept for backward compatibility.",
-        type: "number",
-        default: 0,
-      });
-    },
-    (argv) => {
-      assertContextKwok();
-      createDeployments(argv.numDeployments);
-    },
-  )
-  .help().argv;
+function validCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+if (require.main === module) {
+  yargs
+    .scriptName("create-deployments")
+    .usage("$0 <cmd> [args]")
+    .command(
+      "$0 <numDeployments> [sleepInterval]",
+      "Create Kubernetes deployments",
+      (yargs) => {
+        yargs.positional("numDeployments", {
+          describe: "Number of deployments to create",
+          type: "number",
+        });
+        yargs.positional("sleepInterval", {
+          describe: "Deprecated, ignored. Kept for backward compatibility.",
+          type: "number",
+          default: 0,
+        });
+        yargs.check(argv => {
+          if (!validCount(argv.numDeployments)) {
+            throw new Error("numDeployments must be a non-negative integer");
+          }
+          return true;
+        });
+      },
+      (argv) => {
+        assertContextKwok();
+        createDeployments(argv.numDeployments);
+      },
+    )
+    .help().argv;
+}
+
+exports.deploymentYaml = deploymentYaml;

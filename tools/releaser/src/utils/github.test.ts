@@ -148,6 +148,15 @@ describe('compareAsset', () => {
     assert.equal(compareAsset(Buffer.from('signature'), Buffer.from('signature')), 'ok');
   });
 
+  describe('release assets', () => {
+    it('requires a finite positive integer upload size', () => {
+      assert.equal(releaseAssetIsReady({ state: 'uploaded', size: 1 } as any), true);
+      for (const size of [0, -1, 1.5, Number.POSITIVE_INFINITY, Number.NaN]) {
+        assert.equal(releaseAssetIsReady({ state: 'uploaded', size } as any), false, String(size));
+      }
+    });
+  });
+
   it('rejects a file that is not attached', () => {
     assert.equal(compareAsset(Buffer.from('signature'), null), 'missing');
   });
@@ -273,6 +282,35 @@ describe('release asset readiness', () => {
       }),
       '0.47.0-rc.1'
     );
+  });
+
+  it('only derives release versions from valid tagged or draft manifest identities', () => {
+    const base = {
+      id: 1,
+      name: '',
+      html_url: '',
+      draft: true,
+      prerelease: false,
+      created_at: '',
+      published_at: null,
+      assets: [],
+    };
+    const valid = ['0.47.0', '0.47.0-alpha.1', '1.2.3-rc.9'];
+    for (const version of valid) {
+      for (const tag_name of [`v${version}`, `V${version}`, '', `not-v${version}`]) {
+        const expected = tag_name === `v${version}` ? version : null;
+        assert.equal(releaseVersionFromRelease({ ...base, tag_name }), expected, tag_name);
+      }
+      for (const name of [version, `headlamp-${version}`]) {
+        assert.equal(releaseVersionFromRelease({ ...base, tag_name: '', name }), version);
+      }
+    }
+    for (const tag_name of ['v0.47.0+build', 'version', 'v', 'headlamp-v0.47.0']) {
+      assert.equal(releaseVersionFromRelease({ ...base, tag_name }), null, tag_name);
+    }
+    for (const name of ['', 'headlamp-', 'headlamp-version', '0.47', 'v0.47.0']) {
+      assert.equal(releaseVersionFromRelease({ ...base, tag_name: '', name }), null, name);
+    }
   });
 
   it('uses a legacy-client-safe display name for prereleases', () => {

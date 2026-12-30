@@ -62,5 +62,22 @@ const tableLocalizationMap: Partial<Record<string, MRT_Localization>> = {
 };
 
 export function getTableLocalization(language: string): MRT_Localization | undefined {
-  return tableLocalizationMap[language];
+  const normalized = language.replaceAll('_', '-').toLowerCase();
+  const localizationKey =
+    normalized === 'pt-br'
+      ? 'pt-BR'
+      : normalized.startsWith('zh-hant') ||
+        normalized === 'zh-tw' ||
+        normalized === 'zh-hk' ||
+        normalized === 'zh-mo'
+      ? 'zh-TW'
+      : normalized.startsWith('zh')
+      ? 'zh'
+      : normalized.startsWith('pt')
+      ? 'pt-PT'
+      : Object.keys(tableLocalizationMap).find(
+          key => key.toLowerCase() === normalized || key.toLowerCase() === normalized.split('-')[0]
+        );
+
+  return localizationKey ? tableLocalizationMap[localizationKey] : undefined;
 }

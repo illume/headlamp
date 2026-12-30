@@ -28,7 +28,12 @@ export function getAllContainers(item: Pod): Array<{ name: string }> {
     ...(item.spec?.containers ?? []),
     ...(item.spec?.initContainers ?? []),
     ...(item.spec?.ephemeralContainers ?? []),
-  ];
+  ]
+    .filter(
+      container =>
+        typeof container === 'object' && container !== null && typeof container.name === 'string'
+    )
+    .map(container => ({ name: container.name }));
 }
 
 /**
@@ -62,23 +67,36 @@ export function getDefaultContainer(item: Pod): string {
     return '';
   }
 
+  const mainContainerNames = new Set(
+    (item.spec?.containers ?? []).filter(Boolean).map(container => container?.name)
+  );
+  const initContainerNames = new Set(
+    (item.spec?.initContainers ?? []).filter(Boolean).map(container => container?.name)
+  );
+
   const annotatedName = item.metadata?.annotations?.['kubectl.kubernetes.io/default-container'];
   if (annotatedName && getAllContainers(item).some(c => c.name === annotatedName)) {
     return annotatedName;
   }
 
   // Prefer a running main container
-  const runningMain = item.status?.containerStatuses?.find(s => s.state?.running);
+  const runningMain = item.status?.containerStatuses?.find(
+    status => status.state?.running && mainContainerNames.has(status.name)
+  );
   if (runningMain) {
     return runningMain.name;
   }
 
   // Otherwise use running init container
-  const runningInit = item.status?.initContainerStatuses?.find(s => s.state?.running);
+  const runningInit = item.status?.initContainerStatuses?.find(
+    status => status.state?.running && initContainerNames.has(status.name)
+  );
   if (runningInit) {
     return runningInit.name;
   }
 
   // Fallback to first main container
-  return item.spec?.containers?.[0]?.name ?? '';
+  return (
+    (item.spec?.containers ?? []).find(container => typeof container?.name === 'string')?.name ?? ''
+  );
 }

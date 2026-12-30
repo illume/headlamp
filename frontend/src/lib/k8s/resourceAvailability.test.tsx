@@ -16,6 +16,7 @@
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
+import * as fc from 'fast-check';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
@@ -95,6 +96,21 @@ describe('isResourceServed', () => {
 
     await expect(isResourceServed('any', 'v1', 'pods')).resolves.toBe(true);
     expect(mockRequest).toHaveBeenCalledWith('/api/v1', { cluster: 'any' });
+  });
+
+  it('treats malformed discovery resources as not served', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.oneof(fc.constant(null), fc.constant({}), fc.constant('resources'), fc.integer()),
+        async resources => {
+          mockRequest.mockResolvedValueOnce({ resources });
+          await expect(isResourceServed('cluster', 'example.io/v1', 'widgets')).resolves.toBe(
+            false
+          );
+        }
+      ),
+      { seed: 7112, numRuns: 20, examples: [[{}]] }
+    );
   });
 });
 

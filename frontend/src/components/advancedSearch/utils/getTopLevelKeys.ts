@@ -20,4 +20,10 @@
  * @param items - An array of objects from which to extract top-level keys
  */
 export const getTopLevelKeys = (items: any[]) =>
-  Array.from(new Set(items.flatMap(obj => Object.keys(obj))));
+  Array.from(
+    new Set(
+      items.flatMap(obj =>
+        obj !== null && typeof obj === 'object' && !Array.isArray(obj) ? Object.keys(obj) : []
+      )
+    )
+  );

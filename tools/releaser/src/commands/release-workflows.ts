@@ -69,7 +69,7 @@ function parseRunIds(value: string): string {
   if (
     ids.length > 3 ||
     new Set(ids).size !== ids.length ||
-    ids.some(id => !/^[1-9]\d*$/.test(id))
+    ids.some(id => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))
   ) {
     throw new InvalidArgumentError(
       'Supply one to three distinct positive build run IDs, separated by commas.'

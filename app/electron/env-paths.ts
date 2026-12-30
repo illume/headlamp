@@ -36,6 +36,24 @@ const homedir = os.homedir();
 const tmpdir = os.tmpdir();
 const { env } = process;
 
+function assertPathSegment(value: string, platform: NodeJS.Platform = process.platform) {
+  if (
+    value === '' ||
+    value === '.' ||
+    value === '..' ||
+    value.includes('/') ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    (platform === 'win32' &&
+      (value.endsWith('.') ||
+        value.endsWith(' ') ||
+        /[<>:"|?*\u0001-\u001f\u007f]/.test(value) ||
+        /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value)))
+  ) {
+    throw new TypeError('Expected a path-safe application name');
+  }
+}
+
 function macos(name: string) {
   const library = path.join(homedir, 'Library');
 
@@ -49,8 +67,17 @@ function macos(name: string) {
 }
 
 function windows(name: string) {
-  const appData = env.APPDATA || path.join(homedir, 'AppData', 'Roaming');
-  const localAppData = env.LOCALAPPDATA || path.join(homedir, 'AppData', 'Local');
+  const isAbsoluteWindowsPath = (value: string) =>
+    path.win32.isAbsolute(value) &&
+    (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value));
+  const appData =
+    env.APPDATA && isAbsoluteWindowsPath(env.APPDATA)
+      ? env.APPDATA
+      : path.join(homedir, 'AppData', 'Roaming');
+  const localAppData =
+    env.LOCALAPPDATA && isAbsoluteWindowsPath(env.LOCALAPPDATA)
+      ? env.LOCALAPPDATA
+      : path.join(homedir, 'AppData', 'Local');
 
   return {
     // Data/config/cache/log are invented by me as Windows isn't opinionated about this
@@ -65,13 +92,15 @@ function windows(name: string) {
 // https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html
 function linux(name: string) {
   const username = path.basename(homedir);
+  const xdgPath = (configured: string | undefined, fallback: string) =>
+    configured && path.isAbsolute(configured) ? configured : fallback;
 
   return {
-    data: path.join(env.XDG_DATA_HOME || path.join(homedir, '.local', 'share'), name),
-    config: path.join(env.XDG_CONFIG_HOME || path.join(homedir, '.config'), name),
-    cache: path.join(env.XDG_CACHE_HOME || path.join(homedir, '.cache'), name),
+    data: path.join(xdgPath(env.XDG_DATA_HOME, path.join(homedir, '.local', 'share')), name),
+    config: path.join(xdgPath(env.XDG_CONFIG_HOME, path.join(homedir, '.config')), name),
+    cache: path.join(xdgPath(env.XDG_CACHE_HOME, path.join(homedir, '.cache')), name),
     // https://wiki.debian.org/XDGBaseDirectorySpecification#state
-    log: path.join(env.XDG_STATE_HOME || path.join(homedir, '.local', 'state'), name),
+    log: path.join(xdgPath(env.XDG_STATE_HOME, path.join(homedir, '.local', 'state')), name),
     temp: path.join(tmpdir, username, name),
   };
 }
@@ -83,6 +112,8 @@ export default function envPaths(name: string, { suffix = 'nodejs' } = {}) {
 
   // Add suffix to prevent possible conflict with native apps
   const theName = suffix ? `${name}-${suffix}` : name;
+  assertPathSegment(name);
+  assertPathSegment(theName);
 
   if (process.platform === 'darwin') {
     return macos(theName);

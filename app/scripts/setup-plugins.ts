@@ -109,6 +109,16 @@ export function pathsReferToSameFile(firstPath: string, secondPath: string): boo
   return canonicalize(firstPath) === canonicalize(secondPath);
 }
 
+function isPathWithinRoot(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return (
+    relative === '' ||
+    (relative !== '..' &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  );
+}
+
 /**
  * Validates the syntax of a declared SHA-256 digest.
  *
@@ -594,7 +604,11 @@ function isAllowedRedirectHost(sourceHostname: string, targetHostname: string): 
  * @throws When the URL pathname does not contain a filename.
  */
 export function getArchiveFileName(url: string): string {
-  const archiveName = path.posix.basename(new URL(url).pathname);
+  const pathname = new URL(url).pathname;
+  if (pathname.endsWith('/')) {
+    throw new Error(`Plugin archive URL does not contain a file name: ${url}`);
+  }
+  const archiveName = path.posix.basename(pathname);
   if (!archiveName) {
     throw new Error(`Plugin archive URL does not contain a file name: ${url}`);
   }
@@ -643,13 +657,11 @@ export function resolveLocalPluginArchive(manifestFile: string, source: string):
   }
   const manifestDirectory = fs.realpathSync.native(path.dirname(manifestFile));
   const candidate = path.resolve(manifestDirectory, source);
-  const lexicalRelative = path.relative(manifestDirectory, candidate);
-  if (lexicalRelative.startsWith('..') || path.isAbsolute(lexicalRelative)) {
+  if (!isPathWithinRoot(manifestDirectory, candidate)) {
     throw new Error(`Plugin file source must stay within the manifest directory: ${source}`);
   }
   const realCandidate = fs.realpathSync.native(candidate);
-  const realRelative = path.relative(manifestDirectory, realCandidate);
-  if (realRelative.startsWith('..') || path.isAbsolute(realRelative)) {
+  if (!isPathWithinRoot(manifestDirectory, realCandidate)) {
     throw new Error(`Plugin file source must stay within the manifest directory: ${source}`);
   }
   if (!fs.statSync(realCandidate).isFile()) {

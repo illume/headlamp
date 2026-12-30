@@ -1315,6 +1315,7 @@ describe('archive and process cleanup', () => {
   test.each([
     'plugin.tgz',
     'plugin.tar',
+    'plugin.tar.gz#artifact',
     'plugin.tar.gz?download=1',
     'plugin.tgz?download=1',
     'plugin.tar?download=1',
@@ -1449,6 +1450,69 @@ describe('archive and process cleanup', () => {
       []
     );
   });
+
+  test.each(['\t', '\n', '\r'])(
+    'rejects WHATWG-stripped control characters in archive dot segments: %j',
+    async control => {
+      const bytes = Buffer.from('plugin');
+      const checksum = crypto.createHash('sha256').update(bytes).digest('hex');
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, body: [bytes] });
+
+      await expect(
+        pluginManagement.PluginManager.installFromPluginPkg(
+          {
+            ...metadata,
+            archiveURL: `https://github.com/example/plugin/releases/v1/.${control}./plugin.tar.gz`,
+            archiveChecksum: checksum,
+          },
+          path.join(root, 'unsafe-control')
+        )
+      ).rejects.toThrow('Invalid file name in archive URL');
+    }
+  );
+
+  test.each(
+    Array.from({ length: 32 }, (_, code) => `%${code.toString(16).padStart(2, '0')}`).concat(
+      '%7f'
+    )
+  )('rejects percent-encoded control characters in archive paths: %s', async encoded => {
+    const bytes = Buffer.from('plugin');
+    const checksum = crypto.createHash('sha256').update(bytes).digest('hex');
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, body: [bytes] });
+
+    await expect(
+      pluginManagement.PluginManager.installFromPluginPkg(
+        {
+          ...metadata,
+          archiveURL: `https://github.com/example/plugin/releases/download/v1/tool${encoded}`,
+          archiveChecksum: checksum,
+        },
+        path.join(root, 'unsafe-control-path')
+      )
+    ).rejects.toThrow('Invalid file name in archive URL');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test.each(['tool%5cother', 'tool%2fother'])(
+    'rejects encoded path separators in plain archive filenames: %s',
+    async fileName => {
+      const bytes = Buffer.from('plugin');
+      const checksum = crypto.createHash('sha256').update(bytes).digest('hex');
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, body: [bytes] });
+
+      await expect(
+        pluginManagement.PluginManager.installFromPluginPkg(
+          {
+            ...metadata,
+            archiveURL: `https://github.com/example/plugin/releases/download/v1/${fileName}`,
+            archiveChecksum: checksum,
+          },
+          path.join(root, 'unsafe-separator')
+        )
+      ).rejects.toThrow('Invalid file name in archive URL');
+      expect(global.fetch).not.toHaveBeenCalled();
+    }
+  );
 
   test('saves a safe plain file before rejecting it as an invalid plugin bundle', async () => {
     const bytes = Buffer.from('plain tool');

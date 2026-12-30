@@ -31,6 +31,14 @@ import (
 	"k8s.io/client-go/util/connrotation"
 )
 
+func TestGetAuthenticatorRejectsNilConfig(t *testing.T) {
+	require.NotPanics(t, func() {
+		authenticator, err := GetAuthenticator(nil, nil)
+		require.Nil(t, authenticator)
+		require.ErrorContains(t, err, "config is nil")
+	})
+}
+
 func TestUpdateTransportConfigEdgeCases(t *testing.T) {
 	a := &Authenticator{
 		connTracker: connrotation.NewConnectionTracker(),

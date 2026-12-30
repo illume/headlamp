@@ -36,7 +36,7 @@ export function detectSeverity(line: string): LogSeverity | null {
 
   // --- JSON fields: "level":"error", "severity":"warn" ---
   const jsonMatch = lower.match(
-    /["'](?:level|severity)["']\s*[:=]\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)["']?/
+    /["'](?:level|severity)["']\s*[:=]\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)\b["']?/
   );
   if (jsonMatch) {
     return normalizeSeverity(jsonMatch[1]);
@@ -44,7 +44,7 @@ export function detectSeverity(line: string): LogSeverity | null {
 
   // --- Key-value: level=error, severity=ERROR ---
   const kvMatch = lower.match(
-    /(?:level|severity)\s*=\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)["']?/
+    /(?:level|severity)\s*=\s*["']?(error|err|fatal|panic|warn|warning|info|debug|trace)\b["']?/
   );
   if (kvMatch) {
     return normalizeSeverity(kvMatch[1]);
@@ -103,12 +103,12 @@ function normalizeSeverity(token: string): LogSeverity {
  * @returns The matching entries, preserving any existing trailing newline.
  */
 export function filterLogsBySeverity(logs: string[], selectedSeverities: LogSeverity[]): string[] {
+  const severitySet = new Set(selectedSeverities);
+
   // If all severities are selected, skip filtering for performance
-  if (selectedSeverities.length === ALL_SEVERITIES.length) {
+  if (ALL_SEVERITIES.every(severity => severitySet.has(severity))) {
     return logs;
   }
-
-  const severitySet = new Set(selectedSeverities);
 
   return logs.filter(entry => {
     const severity = detectSeverity(entry);

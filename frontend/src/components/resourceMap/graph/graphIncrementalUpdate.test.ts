@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import fc from 'fast-check';
 import App from '../../../App';
 import Pod from '../../../lib/k8s/pod';
 import { detectGraphChanges, shouldUseIncrementalUpdate } from './graphIncrementalUpdate';
@@ -162,6 +163,18 @@ describe('graphIncrementalUpdate', () => {
       expect(result.addedEdges.size).toBe(0);
     });
 
+    it('detects topology changes that retain the same edge ID', () => {
+      const nodes: GraphNode[] = [];
+      const previous = [{ id: 'edge-1', source: 'a', target: 'b' }];
+      const changed = [{ id: 'edge-1', source: 'a', target: 'c' }];
+
+      const result = detectGraphChanges(nodes, previous, nodes, changed);
+
+      expect(result.addedEdges).toEqual(new Set(['edge-1']));
+      expect(result.deletedEdges).toEqual(new Set(['edge-1']));
+      expect(shouldUseIncrementalUpdate(result)).toBe(false);
+    });
+
     it('should calculate change percentage correctly', () => {
       const prevNodes: GraphNode[] = Array.from({ length: 100 }, (_, i) => ({
         id: `node-${i}`,
@@ -284,6 +297,38 @@ describe('graphIncrementalUpdate', () => {
   });
 
   describe('shouldUseIncrementalUpdate', () => {
+    it('does not use an incremental update after one edge is deleted', () => {
+      const changes = {
+        addedNodes: new Set<string>(),
+        modifiedNodes: new Set<string>(),
+        deletedNodes: new Set<string>(),
+        addedEdges: new Set<string>(),
+        deletedEdges: new Set<string>(['edge-1']),
+        changePercentage: 0,
+      };
+
+      expect(shouldUseIncrementalUpdate(changes)).toBe(false);
+    });
+
+    it('requires a full update for every edge topology change', () => {
+      fc.assert(
+        fc.property(fc.constantFrom('addedEdges', 'deletedEdges'), changedSet => {
+          const changes = {
+            addedNodes: new Set<string>(),
+            modifiedNodes: new Set<string>(),
+            deletedNodes: new Set<string>(),
+            addedEdges: new Set<string>(),
+            deletedEdges: new Set<string>(),
+            changePercentage: 0,
+          };
+          changes[changedSet].add('edge-1');
+
+          expect(shouldUseIncrementalUpdate(changes)).toBe(false);
+        }),
+        { seed: 0x5eed, numRuns: 20 }
+      );
+    });
+
     it('should recommend incremental update for small changes', () => {
       const changes = {
         addedNodes: new Set<string>(['node-1']),

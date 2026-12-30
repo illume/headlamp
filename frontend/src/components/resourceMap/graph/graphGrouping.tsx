@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { groupBy } from 'lodash';
 import Namespace from '../../../lib/k8s/namespace';
 import Node from '../../../lib/k8s/node';
 import Pod from '../../../lib/k8s/pod';
@@ -555,11 +554,24 @@ const groupByProperty = (
     allowSingleMemberGroup?: boolean;
   }
 ) => {
-  const groups = Object.entries(
-    groupBy(nodes, node => {
-      return accessor(node);
-    })
-  ).map(
+  const groupedNodes = new Map<string, GraphNode[]>();
+  const ungroupedNodes: GraphNode[] = [];
+  for (const node of nodes) {
+    const property = accessor(node);
+    if (property === null || property === undefined) {
+      ungroupedNodes.push(node);
+      continue;
+    }
+    const group = groupedNodes.get(property);
+    if (group) {
+      group.push(node);
+    } else {
+      groupedNodes.set(property, [node]);
+    }
+  }
+
+  const groups = Array.from(
+    groupedNodes,
     ([property, components]): GraphNode => ({
       id: getGroupId(label, property),
       nodes: components,
@@ -568,17 +580,12 @@ const groupByProperty = (
       label: property,
     })
   );
+  const result = groups.flatMap(group => {
+    const hasOneMember = group.nodes?.length === 1;
+    return hasOneMember && !allowSingleMemberGroup ? group.nodes ?? [] : [group];
+  });
 
-  const result = groups
-    .flatMap(it => {
-      const nonGroup = it.id.includes('undefined');
-      const hasOneMember = it.nodes?.length === 1;
-
-      return nonGroup || (hasOneMember && !allowSingleMemberGroup) ? it.nodes : [it];
-    })
-    .filter(Boolean) as GraphNode[];
-
-  return result;
+  return [...result, ...ungroupedNodes];
 };
 
 /**

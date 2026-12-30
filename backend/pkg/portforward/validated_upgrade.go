@@ -292,6 +292,8 @@ func (r *validatedWebSocketRoundTripper) Connection() *gwebsocket.Conn {
 func (r *validatedWebSocketRoundTripper) RoundTrip(
 	request *http.Request,
 ) (*http.Response, error) {
+	request = request.Clone(request.Context())
+
 	protocols := request.Header[wsstream.WebSocketProtocolHeader]
 	request.Header.Del(wsstream.WebSocketProtocolHeader)
 

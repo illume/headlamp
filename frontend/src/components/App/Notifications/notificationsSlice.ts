@@ -95,7 +95,7 @@ export class Notification implements NotificationIface {
       if (messageOrOptions) {
         this.message = this.prepareMessage(messageOrOptions);
       }
-      if (date) {
+      if (date !== undefined) {
         this.date = date;
       }
     } else if (messageOrOptions) {
@@ -103,19 +103,19 @@ export class Notification implements NotificationIface {
       if (message) {
         this.message = this.prepareMessage(message);
       }
-      if (date) {
+      if (date !== undefined && date !== null) {
         if (date instanceof Date) {
           this.date = date.getTime();
         } else {
           this.date = date;
         }
       }
-      if (cluster) {
+      if (cluster !== undefined) {
         this.cluster = cluster;
       }
     }
     // generate the id based on the message and the date attached to a notification
-    this.id = encodeBase64(`${this.date},${this.message},${this.cluster}`);
+    this.id = encodeBase64(JSON.stringify([this.date, this.message, this.cluster]));
   }
 
   prepareMessage(message: string) {

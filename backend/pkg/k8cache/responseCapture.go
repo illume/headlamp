@@ -28,18 +28,28 @@ import (
 // while the response is coming from the K8s clusters.
 type ResponseCapture struct {
 	http.ResponseWriter
-	StatusCode int
-	Body       *bytes.Buffer
+	StatusCode  int
+	Body        *bytes.Buffer
+	wroteHeader bool
 }
 
 // WriteHeader sets the status code and delegates to the underlying ResponseWriter.
 func (r *ResponseCapture) WriteHeader(code int) {
+	if r.wroteHeader {
+		return
+	}
+
+	r.wroteHeader = true
 	r.StatusCode = code
 	r.ResponseWriter.WriteHeader(code)
 }
 
 // Write stores the response body and writes it to the underlying ResponseWriter.
 func (r *ResponseCapture) Write(b []byte) (int, error) {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
+
 	if _, err := r.Body.Write(b); err != nil {
 		return 0, err
 	}

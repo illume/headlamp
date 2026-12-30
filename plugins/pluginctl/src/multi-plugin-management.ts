@@ -107,6 +107,51 @@ const pluginNameSchema = {
   pattern: '^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?(?![\\s\\S])',
   minLength: 1,
 };
+
+function isArtifactHubPluginSource(source: string): boolean {
+  const prefix = 'https://artifacthub.io/packages/headlamp/';
+  if (!source.startsWith(prefix)) return false;
+  try {
+    const url = new URL(source);
+    if (
+      url.origin !== 'https://artifacthub.io' ||
+      url.username ||
+      url.password
+    ) {
+      return false;
+    }
+    const rawPath = source
+      .slice('https://artifacthub.io'.length)
+      .split(/[?#]/, 1)[0]
+      .replace(/\/$/, '');
+    const segments = rawPath.split('/');
+    if (
+      segments.length !== 5 ||
+      segments[1] !== 'packages' ||
+      segments[2] !== 'headlamp' ||
+      !segments[3] ||
+      !segments[4]
+    ) {
+      return false;
+    }
+    return segments.slice(3).every(segment => {
+      const decoded = decodeURIComponent(segment);
+      return decoded !== '.' && decoded !== '..' && !/[/\\\0-\x1f\x7f]/.test(decoded);
+    });
+  } catch {
+    return false;
+  }
+}
+
+function artifactHubPluginIdentity(source: string): string {
+  const url = new URL(source);
+  return url.pathname
+    .replace(/\/+$/, '')
+    .split('/')
+    .map(segment => decodeURIComponent(segment))
+    .join('/');
+}
+
 // Plugin configuration schema
 const pluginConfigSchema = {
   type: 'object',
@@ -121,7 +166,7 @@ const pluginConfigSchema = {
           name: pluginNameSchema,
           source: {
             type: 'string',
-            pattern: '^https://artifacthub\\.io/packages/[^\\s]+$',
+            format: 'artifact-hub-plugin',
           },
           version: {
             type: 'string',
@@ -155,6 +200,7 @@ const pluginConfigSchema = {
 };
 
 const ajv = new Ajv({ allErrors: true });
+ajv.addFormat('artifact-hub-plugin', isArtifactHubPluginSource);
 // node-semver accepts a leading "v" and surrounding whitespace; configuration
 // versions must instead be complete, unprefixed SemVer identifiers.
 ajv.addFormat(
@@ -462,13 +508,10 @@ export class MultiPluginManager {
 
     // after installation, clean up plugins that are not in the config
     const configuredPlugins = new Set<string>(
-      config.plugins.map(
-        p =>
-          p.source
-            .replace(/^\/+|\/+$/g, '') // remove leading and trailing slashes
-            .split('/')
-            .pop()!
-      )
+      config.plugins.map(plugin => {
+        const pathname = new URL(plugin.source).pathname.replace(/\/+$/, '');
+        return pathname.slice(pathname.lastIndexOf('/') + 1);
+      })
     );
     this._cleanupUnusedPlugins(configuredPlugins);
 
@@ -540,10 +583,13 @@ export class MultiPluginManager {
         throw new Error(`Duplicate plugin names found: ${duplicatesNames.join(', ')}`);
       }
       // duplicate sources
-      const sources = config.plugins.map(p => p.source);
+      const sources = config.plugins.map(p => artifactHubPluginIdentity(p.source));
       const duplicateSources = sources.filter((source, index) => sources.indexOf(source) !== index);
       if (duplicateSources.length > 0) {
-        throw new Error(`Duplicate plugin sources found: ${duplicateSources.join(', ')}`);
+        const duplicateSource =
+          config.plugins[sources.lastIndexOf(duplicateSources[0])]?.source ??
+          duplicateSources[0];
+        throw new Error(`Duplicate plugin sources found: ${duplicateSource}`);
       }
       this._checkCircularDependencies(config.plugins);
       return config;

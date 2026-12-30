@@ -552,6 +552,27 @@ func TestWebsocketConnContextKey(t *testing.T) { //nolint:funlen // Table covers
 			expectedKey:    "test-cluster",
 			expectedHeader: "v4.channel.k8s.io",
 		},
+		{
+			name:           "Authorization prefix in a different protocol is not an identity",
+			protocols:      "xbase64url.headlamp.authorization.k8s.io.user123, v4.channel.k8s.io",
+			clusterName:    "test-cluster",
+			expectedKey:    "test-cluster",
+			expectedHeader: "xbase64url.headlamp.authorization.k8s.io.user123, v4.channel.k8s.io",
+		},
+		{
+			name:           "Malformed authorization protocol is stripped but ignored",
+			protocols:      "base64url.headlamp.authorization.k8s.io.user!123, v4.channel.k8s.io",
+			clusterName:    "test-cluster",
+			expectedKey:    "test-cluster",
+			expectedHeader: "v4.channel.k8s.io",
+		},
+		{
+			name:          "Conflicting authorization protocols do not select an identity",
+			protocols:     "base64url.headlamp.authorization.k8s.io.user1, base64url.headlamp.authorization.k8s.io.user2",
+			clusterName:   "test-cluster",
+			expectedKey:   "test-cluster",
+			headerDeleted: true,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -571,11 +592,71 @@ func TestWebsocketConnContextKey(t *testing.T) { //nolint:funlen // Table covers
 	}
 }
 
+func TestWebSocketRoutingProtocolsAcrossHeaderValues(t *testing.T) {
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	req.Header.Add("Sec-Websocket-Protocol", "v4.channel.k8s.io")
+	req.Header.Add(
+		"Sec-Websocket-Protocol",
+		"base64url.headlamp.connection.authorization.k8s.io.connection-"+
+			"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+	)
+	req.Header.Add("Sec-Websocket-Protocol", "headlamp.backend.connection.k8s.io")
+
+	capability, malformed := websocketConnectionCapability(req)
+	assert.False(t, malformed)
+	assert.Equal(
+		t,
+		"connection-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		capability,
+	)
+	assert.True(t, websocketBackendConnection(req))
+}
+
+func FuzzConsumeWebSocketRoutingProtocols(f *testing.F) {
+	f.Add("xbase64url.headlamp.authorization.k8s.io.user")
+	f.Add("base64url.headlamp.authorization.k8s.io.user!invalid")
+	f.Add("base64url.headlamp.authorization.k8s.io.user1,base64url.headlamp.authorization.k8s.io.user2")
+
+	f.Fuzz(func(t *testing.T, protocols string) {
+		if len(protocols) > 16*1024 {
+			t.Skip()
+		}
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		req.Header.Set("Sec-Websocket-Protocol", protocols)
+
+		ownerID, _ := consumeWebSocketRoutingProtocols(req)
+		if ownerID == "" {
+			return
+		}
+
+		exact := false
+		for _, protocol := range strings.Split(protocols, ",") {
+			candidate, found := strings.CutPrefix(strings.TrimSpace(protocol), webSocketOwnerProtocolPrefix)
+			if found && validWebSocketOwnerProtocol(candidate) && candidate == ownerID {
+				exact = true
+			}
+		}
+
+		assert.True(t, exact, "extracted owner %q from a non-exact subprotocol in %q", ownerID, protocols)
+	})
+}
+
 func TestMarshalCustomObject_InvalidJSON(t *testing.T) {
 	mockInfo := &runtime.Unknown{
 		Raw: []byte(`{invalid-json`),
 	}
 
 	_, err := MarshalCustomObject(mockInfo, "test-context")
+	assert.Error(t, err)
+}
+
+func TestMarshalCustomObjectRejectsNil(t *testing.T) {
+	_, err := MarshalCustomObject(nil, "test-context")
+	assert.Error(t, err)
+
+	var typedNil *runtime.Unknown
+
+	_, err = MarshalCustomObject(typedNil, "test-context")
 	assert.Error(t, err)
 }

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatOffset, getTimezoneOffsetHours } from './formatOffset';
 
@@ -30,6 +31,40 @@ describe('formatOffset', () => {
     [13.75, '+13:45'],
   ])('formats %s as %s', (offset, label) => {
     expect(formatOffset(offset)).toBe(label);
+  });
+
+  it('formats generated finite offsets without invalid labels or negative zero', () => {
+    fc.assert(
+      fc.property(fc.double({ min: -24, max: 24, noNaN: true }), offset => {
+        const formatted = formatOffset(offset);
+        expect(formatted).toMatch(/^[+-]\d+(?::\d{2})?$/);
+      })
+    );
+  });
+
+  it('does not emit a negative sign for rounded zero', () => {
+    expect(formatOffset(-0.001)).toBe('+0');
+  });
+
+  it.each([Number.NaN, Infinity, -Infinity])('does not format non-finite %s as a label', value => {
+    expect(formatOffset(value)).toBe('');
+  });
+
+  it('never formats finite offsets with overflowing minute arithmetic', () => {
+    fc.assert(
+      fc.property(
+        fc.double({
+          min: -Number.MAX_VALUE,
+          max: Number.MAX_VALUE,
+          noNaN: true,
+          noDefaultInfinity: true,
+        }),
+        offset => {
+          expect(formatOffset(offset)).not.toMatch(/NaN|Infinity/);
+        }
+      ),
+      { seed: 20261230, examples: [[Number.MAX_VALUE]] }
+    );
   });
 
   // None of these zones has daylight saving time, so their offset is the same all year.

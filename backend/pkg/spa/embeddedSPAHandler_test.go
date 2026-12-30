@@ -206,6 +206,31 @@ func TestEmbeddedSpaHandlerTraversal(t *testing.T) {
 	}
 }
 
+func TestEmbeddedSpaHandlerDoesNotRewriteNonRelativeCSSURLs(t *testing.T) {
+	content := []byte(`<style>.a{background:url(https://cdn.example.test/a.png)}
+.b{background:url(data:image/png;base64,AAAA)}
+.c{background:url("images/c.png")}</style>`)
+	handler := spa.NewEmbeddedHandler(createTestFS(map[string]*fstest.MapFile{
+		"static/index.html": {Data: content},
+	}), "index.html", "/headlamp")
+
+	request := httptest.NewRequest(http.MethodGet, "/headlamp/", nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	body := recorder.Body.String()
+	assert.Contains(t, body, "url(https://cdn.example.test/a.png)")
+	assert.Contains(t, body, "url(data:image/png;base64,AAAA)")
+	assert.Contains(t, body, `url("/headlamp/images/c.png")`)
+
+	quoted := spa.NewEmbeddedHandler(createTestFS(map[string]*fstest.MapFile{
+		"static/index.html": {Data: []byte(`<style>.x{background:url("a)b.png")}</style>`)},
+	}), "index.html", "/headlamp")
+	recorder = httptest.NewRecorder()
+	quoted.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/headlamp/", nil))
+	assert.Contains(t, recorder.Body.String(), `url("/headlamp/a)b.png")`)
+}
+
 func TestEmbeddedSpaHandlerCacheControl(t *testing.T) {
 	testHTML := getTestHTML()
 	files := map[string]*fstest.MapFile{

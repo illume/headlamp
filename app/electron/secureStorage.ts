@@ -248,21 +248,24 @@ export function writeSecureStorageFile(storagePath: string, data: Record<string,
     throw new Error('Secure storage size limit reached');
   }
   const temporaryPath = `${storagePath}.tmp-${process.pid}-${Date.now()}`;
-  const descriptor = fs.openSync(temporaryPath, 'w', 0o600);
+  let createdTemporaryFile = false;
   try {
-    fs.writeFileSync(descriptor, serialized, 'utf8');
-    fs.fsyncSync(descriptor);
-  } finally {
-    fs.closeSync(descriptor);
-  }
-
-  try {
+    const descriptor = fs.openSync(temporaryPath, 'wx', 0o600);
+    createdTemporaryFile = true;
+    try {
+      fs.writeFileSync(descriptor, serialized, 'utf8');
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
     fs.renameSync(temporaryPath, storagePath);
   } catch (error) {
-    try {
-      fs.unlinkSync(temporaryPath);
-    } catch {
-      // Best-effort cleanup.
+    if (createdTemporaryFile) {
+      try {
+        fs.unlinkSync(temporaryPath);
+      } catch {
+        // Best-effort cleanup.
+      }
     }
     throw error;
   }

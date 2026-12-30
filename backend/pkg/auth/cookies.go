@@ -62,7 +62,7 @@ func escapeCookiePathSegment(s string) string {
 
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c <= ' ' || c >= 0x7f || strings.IndexByte("\"#<>?`{}", c) >= 0 {
+		if c <= ' ' || c >= 0x7f || strings.IndexByte("\"#;<>?`{}", c) >= 0 {
 			fmt.Fprintf(&b, "%%%02X", c)
 			continue
 		}
@@ -93,6 +93,10 @@ func DecodeClusterFromURL(segment string) (string, error) {
 		return "", errors.New("cluster URL segment is not valid UTF-8")
 	}
 
+	if EncodeClusterForURL(string(cluster)) != segment {
+		return "", errors.New("cluster URL segment is not canonical base64url")
+	}
+
 	return string(cluster), nil
 }
 
@@ -115,6 +119,11 @@ func SanitizeClusterName(cluster string) string {
 	// Limit length to prevent issues
 	if len(sanitized) > 50 {
 		sanitized = sanitized[:50]
+	}
+
+	if sanitized == "" && cluster != "" {
+		sum := sha256.Sum256([]byte(cluster))
+		sanitized = "cluster-" + base64.RawURLEncoding.EncodeToString(sum[:8])
 	}
 
 	return sanitized

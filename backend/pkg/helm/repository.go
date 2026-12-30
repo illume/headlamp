@@ -29,10 +29,12 @@ import (
 	"hash/fnv"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -755,7 +757,19 @@ func decodeAddUpdateRepoRequest(
 	r.Body = http.MaxBytesReader(w, r.Body, maxRepositoryRequestBytes)
 	decoder := json.NewDecoder(r.Body)
 
-	return decoder.Decode(request)
+	if err := decoder.Decode(request); err != nil {
+		return err
+	}
+
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return err
+		}
+
+		return errors.New("request body must contain a single JSON object")
+	}
+
+	return nil
 }
 
 // Validate enforces the repository name and URL boundary accepted by the HTTP
@@ -790,6 +804,17 @@ func (r AddUpdateRepoRequest) Validate() error {
 
 	if u.Hostname() == "" {
 		return errors.New("url host is required")
+	}
+
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("url port must not be empty")
+	}
+
+	if port := u.Port(); port != "" {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 1 || number > 65535 {
+			return errors.New("url port must be between 1 and 65535")
+		}
 	}
 
 	return nil
@@ -1242,6 +1267,27 @@ func repositoryURLsEqual(first, second string) bool {
 		return filepath.Clean(first) == filepath.Clean(second)
 	}
 
+	normalizeRepositoryURL := func(parsed *url.URL) {
+		parsed.Scheme = strings.ToLower(parsed.Scheme)
+		hostname := strings.ToLower(parsed.Hostname())
+		port := parsed.Port()
+		if (parsed.Scheme == "http" && port == "80") ||
+			(parsed.Scheme == "https" && port == "443") {
+			port = ""
+		}
+
+		if port != "" {
+			parsed.Host = net.JoinHostPort(hostname, port)
+		} else if strings.Contains(hostname, ":") {
+			parsed.Host = "[" + hostname + "]"
+		} else {
+			parsed.Host = hostname
+		}
+	}
+
+	normalizeRepositoryURL(firstURL)
+	normalizeRepositoryURL(secondURL)
+
 	if firstURL.Path == "" {
 		firstURL.Path = "/"
 	}
@@ -1250,8 +1296,14 @@ func repositoryURLsEqual(first, second string) bool {
 		secondURL.Path = "/"
 	}
 
-	firstURL.Path = filepath.Clean(firstURL.Path)
-	secondURL.Path = filepath.Clean(secondURL.Path)
+	firstURL.Path = strings.TrimRight(firstURL.Path, "/")
+	secondURL.Path = strings.TrimRight(secondURL.Path, "/")
+	if firstURL.Path == "" {
+		firstURL.Path = "/"
+	}
+	if secondURL.Path == "" {
+		secondURL.Path = "/"
+	}
 
 	return firstURL.String() == secondURL.String()
 }

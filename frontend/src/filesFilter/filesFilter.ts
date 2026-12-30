@@ -26,6 +26,19 @@ interface Options {
   baseDir?: string;
 }
 
+function regexMatches(pattern: RegExp, value: string): boolean {
+  pattern.lastIndex = 0;
+  const matches = pattern.test(value);
+  pattern.lastIndex = 0;
+  return matches;
+}
+
+function ignoredPath(options: Options, value: string): boolean {
+  return Array.isArray(options.ignore)
+    ? options.ignore.some(ignore => regexMatches(ignore, value))
+    : regexMatches(options.ignore, value);
+}
+
 /**
  * Synchronously matches files based on the provided regex pattern and options.
  *
@@ -40,14 +53,19 @@ export function sync(regexPattern: string, options: Options): string[] {
   const filePattern = new RegExp(regexPattern);
 
   walkSync(baseDir, {
+    deepFilter: entry => {
+      const relativePath = path.relative(baseDir, entry.path).replace(/\\/g, '/');
+      return !ignoredPath(options, relativePath);
+    },
     entryFilter: entry => {
+      if (!entry.dirent.isFile()) {
+        return false;
+      }
       const relativePath = path.relative(baseDir, entry.path);
       // Normalize path to handle windows paths.
       const normalizedPath = relativePath.replace(/\\/g, '/');
-      const fileTest = filePattern.test(normalizedPath);
-      const ignoreTest = Array.isArray(options.ignore)
-        ? options.ignore.some(ignore => ignore.test(normalizedPath))
-        : options.ignore.test(normalizedPath);
+      const fileTest = regexMatches(filePattern, normalizedPath);
+      const ignoreTest = ignoredPath(options, normalizedPath);
 
       return fileTest && !ignoreTest;
     },

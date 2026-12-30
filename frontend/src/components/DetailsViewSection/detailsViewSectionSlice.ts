@@ -57,6 +57,12 @@ export type DetailsViewSectionsProcessor = {
   processor: DetailsViewSectionProcessorType;
 };
 
+let generatedIdCounter = 0;
+function nextGeneratedId() {
+  generatedIdCounter++;
+  return `generated-id-${Date.now().toString(36)}-${generatedIdCounter.toString(36)}`;
+}
+
 /**
  * Normalizes a header actions processor by ensuring it has an 'id' and a processor function.
  *
@@ -68,23 +74,22 @@ export type DetailsViewSectionsProcessor = {
 function _normalizeProcessor<Processor, ProcessorProcessor>(
   action: PayloadAction<Processor | ProcessorProcessor>
 ) {
-  let defailsViewSectionsProcessor: Processor = action.payload as Processor;
-  if (
-    get(defailsViewSectionsProcessor, 'id') === undefined &&
-    typeof defailsViewSectionsProcessor === 'function'
-  ) {
-    const headerActionsProcessor2: unknown = {
+  const submitted = action.payload;
+  let detailsViewSectionsProcessor: Processor;
+  if (typeof submitted === 'function') {
+    detailsViewSectionsProcessor = {
       id: '',
-      processor: defailsViewSectionsProcessor,
-    };
-    defailsViewSectionsProcessor = headerActionsProcessor2 as Processor;
+      processor: submitted,
+    } as Processor;
+  } else {
+    detailsViewSectionsProcessor = { ...(submitted as object) } as Processor;
   }
   set(
-    defailsViewSectionsProcessor as Object,
+    detailsViewSectionsProcessor as Object,
     'id',
-    get(defailsViewSectionsProcessor, 'id') || `generated-id-${Date.now().toString(36)}`
+    get(detailsViewSectionsProcessor, 'id') || nextGeneratedId()
   );
-  return defailsViewSectionsProcessor;
+  return detailsViewSectionsProcessor;
 }
 
 export interface DetailsViewSectionState {
@@ -128,15 +133,21 @@ const detailsViewSectionSlice = createSlice({
       state,
       action: PayloadAction<DetailsViewSectionType | DetailsViewSection>
     ) {
-      let section = action.payload as DetailsViewSection;
-      if (section.id === undefined) {
-        if (section.section === undefined) {
-          section = { id: '', section: section as unknown as DetailsViewSectionType };
-        } else {
-          section = { id: '', section: section.section };
-        }
+      const submitted = action.payload;
+      let section: DetailsViewSection;
+      if (
+        typeof submitted === 'object' &&
+        submitted !== null &&
+        ('id' in submitted || 'section' in submitted)
+      ) {
+        const submittedSection = submitted as DetailsViewSection;
+        section = {
+          ...submittedSection,
+          id: submittedSection.id || nextGeneratedId(),
+        };
+      } else {
+        section = { id: nextGeneratedId(), section: submitted };
       }
-      section.id = section.id || `generated-id-${Date.now().toString(36)}`;
 
       state.detailsViewSections.push(section);
     },

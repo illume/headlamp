@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { ALL_SEVERITIES, detectSeverity, filterLogsBySeverity } from './logSeverityFilter';
 
 describe('logSeverityFilter', () => {
@@ -46,6 +47,23 @@ describe('logSeverityFilter', () => {
       expect(detectSeverity('INFO app started')).toBe('info');
       expect(detectSeverity('DEBUG tracing execution')).toBe('debug');
       expect(detectSeverity('ERR failed')).toBe('error');
+    });
+
+    it('does not treat an identifier prefix as a structured severity', () => {
+      fc.assert(
+        fc.property(
+          fc.constantFrom('error', 'warn', 'warning', 'info', 'debug', 'trace'),
+          fc.string({
+            minLength: 1,
+            maxLength: 8,
+            unit: fc.constantFrom('a', 'Z', '0', '_'),
+          }),
+          (severity, suffix) => {
+            expect(detectSeverity(`level=${severity}${suffix}`)).toBeNull();
+          }
+        ),
+        { seed: 7110, examples: [['info', 'a']] }
+      );
     });
 
     it('returns null for lines with no detectable severity', () => {
@@ -97,6 +115,22 @@ describe('logSeverityFilter', () => {
     it('returns only structureless logs if no severities are selected', () => {
       const result = filterLogsBySeverity(logs, []);
       expect(result).toEqual(['Plain text log without severity']);
+    });
+
+    it('does not treat four duplicate selections as all severity levels', () => {
+      fc.assert(
+        fc.property(fc.constantFrom('error', 'warn', 'info', 'debug'), severity => {
+          const selections = Array(4).fill(severity);
+          const expected = filterLogsBySeverity(
+            ['[ERROR]', '[WARN]', '[INFO]', '[DEBUG]'],
+            [severity]
+          );
+          expect(
+            filterLogsBySeverity(['[ERROR]', '[WARN]', '[INFO]', '[DEBUG]'], selections)
+          ).toEqual(expected);
+        }),
+        { seed: 20261230, numRuns: 20 }
+      );
     });
   });
 

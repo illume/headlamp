@@ -15,6 +15,7 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
+import * as fc from 'fast-check';
 import detailsViewSectionReducer, {
   addDetailsViewSectionsProcessor,
   DefaultDetailsViewSection,
@@ -49,6 +50,27 @@ describe('detailsViewSectionSlice', () => {
   });
 
   describe('setDetailsViewSection', () => {
+    it('generates unique IDs within one timestamp', () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1);
+      try {
+        fc.assert(
+          fc.property(fc.integer({ min: 2, max: 20 }), count => {
+            for (let index = 0; index < count; index++) {
+              store.dispatch(setDetailsViewSection(DefaultDetailsViewSection.METADATA));
+            }
+            const ids = store
+              .getState()
+              .detailsViewSection.detailsViewSections.map(section => section.id);
+            expect(new Set(ids).size).toBe(ids.length);
+            store = configureStore({ reducer: { detailsViewSection: detailsViewSectionReducer } });
+          }),
+          { seed: 20261230, numRuns: 20 }
+        );
+      } finally {
+        now.mockRestore();
+      }
+    });
+
     it('should generate an ID if not provided and payload is a section type', () => {
       const section = DefaultDetailsViewSection.METADATA;
       store.dispatch(setDetailsViewSection(section));
@@ -75,6 +97,16 @@ describe('detailsViewSectionSlice', () => {
       const savedSection = store.getState().detailsViewSection.detailsViewSections[0];
       expect(savedSection.id).toEqual('test-id');
       expect(savedSection.section).toEqual(DefaultDetailsViewSection.METADATA);
+    });
+
+    it('does not mutate submitted section objects while assigning generated IDs', () => {
+      const submitted = { section: DefaultDetailsViewSection.METADATA } as DetailsViewSection;
+      store.dispatch(setDetailsViewSection(submitted));
+      expect(submitted.id).toBeUndefined();
+      expect(store.getState().detailsViewSection.detailsViewSections[0]).toMatchObject({
+        id: expect.stringMatching(/^generated-id-/),
+        section: DefaultDetailsViewSection.METADATA,
+      });
     });
   });
 

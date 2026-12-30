@@ -58,7 +58,7 @@ function getLocalGitHash(dirPath, cwd) {
       cwd: cwd,
       encoding: 'utf8',
     });
-    return output.trim();
+    return output.trim() || null;
   } catch (error) {
     console.log('Git not available or not in a git repository');
     return null;
@@ -75,7 +75,7 @@ function getRemoteGitHash(repoUrl) {
     const output = execFileSync('git', ['ls-remote', repoUrl, 'HEAD'], {
       encoding: 'utf8',
     });
-    return output.split('\t')[0].trim();
+    return output.split('\t')[0].trim() || null;
   } catch (error) {
     console.error('Failed to get remote hash:', error.message);
     return null;

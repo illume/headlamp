@@ -15,6 +15,7 @@
  */
 
 import { act, renderHook } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { createMemoryHistory } from 'history';
 import { Router } from 'react-router-dom';
 import { useQueryParamsState } from './useQueryParamsState';
@@ -101,5 +102,24 @@ describe('useQueryParamsState', () => {
     expect(history.location.search).toBe('?test=new-value');
     expect(result.current[0]).toBe('new-value');
     expect(history.length).toBe(1);
+  });
+
+  it('does not replace an explicit empty query value with the initial state', () => {
+    fc.assert(
+      fc.property(fc.string({ minLength: 1, maxLength: 20 }), initialState => {
+        const history = createMemoryHistory();
+        history.replace('?test=');
+        const wrapper = ({ children }: { children: React.ReactNode }) => (
+          <Router history={history}>{children}</Router>
+        );
+        const { result, unmount } = renderHook(() => useQueryParamsState('test', initialState), {
+          wrapper,
+        });
+        expect(result.current[0]).toBe('');
+        expect(history.location.search).toBe('?test=');
+        unmount();
+      }),
+      { seed: 20261230, numRuns: 30 }
+    );
   });
 });

@@ -14,8 +14,31 @@
  * limitations under the License.
  */
 
-/** A GitHub `owner/name` pair, excluding the reserved names `.`, `..`, and `*.git`. */
-const githubRepositoryPattern = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$|.*\.git$)[A-Za-z0-9._-]+$/;
+/** A syntactically possible GitHub `owner/name` pair. */
+function isGitHubRepository(value: string): boolean {
+  const separator = value.indexOf('/');
+  if (separator <= 0 || separator !== value.lastIndexOf('/')) {
+    return false;
+  }
+  const owner = value.slice(0, separator);
+  const name = value.slice(separator + 1);
+  return (
+    owner.length <= 39 &&
+    /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(owner) &&
+    name.length > 0 &&
+    name.length <= 100 &&
+    /^[A-Za-z0-9._-]+$/.test(name) &&
+    name !== '.' &&
+    name !== '..' &&
+    !name.toLowerCase().endsWith('.git')
+  );
+}
+const protocolSchemePattern = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+function isSafeMetadataText(value: string): boolean {
+  return value.trim() !== '' && value.trim() === value && !CONTROL_CHARACTERS.test(value);
+}
 
 /** Product identity fields consumed by Electron Builder and the app runtime. */
 export type ProductMetadata = {
@@ -76,16 +99,37 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
       throw new Error(`Build manifest product.${field} must be a string`);
     }
   }
+  for (const field of [
+    'name',
+    'companyName',
+    'version',
+    'appId',
+    'artifactName',
+    'trayIcon',
+  ] as const) {
+    if (metadata[field] !== undefined && !isSafeMetadataText(metadata[field]!)) {
+      throw new Error(`Build manifest product.${field} must be non-blank printable text`);
+    }
+  }
+  if (
+    metadata.productName !== undefined &&
+    (metadata.productName.trim() === '' ||
+      metadata.productName.trim() !== metadata.productName ||
+      metadata.productName === '.' ||
+      metadata.productName === '..' ||
+      /[<>:"/\\|?*\u0000-\u001f\u007f]/.test(metadata.productName) ||
+      metadata.productName.endsWith('.') ||
+      /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(metadata.productName))
+  ) {
+    throw new Error('Build manifest product.productName must be a safe directory name');
+  }
   if (
     metadata.backendAppName !== undefined &&
     (metadata.backendAppName.trim() === '' || /[^\x20-\x7e]/.test(metadata.backendAppName))
   ) {
     throw new Error('Build manifest product.backendAppName must be non-blank printable ASCII');
   }
-  if (
-    metadata.releaseRepository !== undefined &&
-    !githubRepositoryPattern.test(metadata.releaseRepository)
-  ) {
+  if (metadata.releaseRepository !== undefined && !isGitHubRepository(metadata.releaseRepository)) {
     throw new Error('Build manifest product.releaseRepository must be a GitHub owner/name pair');
   }
   if (
@@ -98,13 +142,17 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
   }
   if (metadata.protocols !== undefined) {
     const schemes = metadata.protocols.schemes;
+    const name = metadata.protocols.name;
+    if (name !== undefined && (typeof name !== 'string' || !isSafeMetadataText(name))) {
+      throw new Error('Build manifest product.protocols.name must be non-blank printable text');
+    }
     if (
       !Array.isArray(schemes) ||
       schemes.length === 0 ||
-      schemes.some(scheme => typeof scheme !== 'string' || scheme === '')
+      schemes.some(scheme => typeof scheme !== 'string' || !protocolSchemePattern.test(scheme))
     ) {
       throw new Error(
-        'Build manifest product.protocols.schemes must be a non-empty array of strings'
+        'Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes'
       );
     }
   }

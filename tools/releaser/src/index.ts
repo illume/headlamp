@@ -39,6 +39,17 @@ const packageJsonPath = join(__dirname, '..', 'package.json');
 const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
 const version = packageJson.version;
 
+function parsePositiveInteger(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new InvalidArgumentError(`Expected a positive integer, got "${value}".`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new InvalidArgumentError(`Expected a positive integer, got "${value}".`);
+  }
+  return parsed;
+}
+
 const program = new Command();
 
 program
@@ -116,7 +127,12 @@ ci.command('app')
   )
   .option('--list', 'List the latest app build workflow runs')
   .option('-p, --platform <platform>', 'Platform filter: all, windows, mac, or linux', 'all')
-  .option('--latest <number>', 'Number of recent runs to fetch when listing', '1')
+  .option(
+    '--latest <number>',
+    'Number of recent runs to fetch when listing',
+    parsePositiveInteger,
+    1
+  )
   .option('-o, --output <format>', 'Output format when listing: simple or json')
   .option('--force', 'Skip confirmation prompt when building')
   .action(async options => {
@@ -140,14 +156,9 @@ ci.command('app')
       });
     } else if (options.list) {
       // List app runs
-      const latestNum = parseInt(options.latest, 10);
-      if (isNaN(latestNum) || !Number.isInteger(latestNum) || latestNum <= 0) {
-        console.error(`Error: --latest must be a valid positive integer (got "${options.latest}")`);
-        process.exit(1);
-      }
       await getAppRuns({
         platform: options.platform,
-        latest: latestNum,
+        latest: options.latest,
         output: options.output,
       });
     }

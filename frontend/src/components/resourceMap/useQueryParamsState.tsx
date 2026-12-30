@@ -73,7 +73,7 @@ export function useQueryParamsState<T extends string | undefined>(
 
   // Apply initialState if any
   useEffect(() => {
-    if (initialState && !value) {
+    if (initialState && value === undefined) {
       setValue(initialState, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -87,6 +88,23 @@ func validateClusterTags(tags map[string]string) error {
 	return nil
 }
 
+func decodeClusterTagsRequest(w http.ResponseWriter, r *http.Request, dst any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024))
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return err
+		}
+
+		return errors.New("request body must contain a single JSON value")
+	}
+
+	return nil
+}
+
 // updateClusterTags only writes to a context already loaded by this server.
 //
 //nolint:funlen // Validation, identity checks, and the file update form one authorization boundary.
@@ -102,7 +120,7 @@ func (c *HeadlampConfig) updateClusterTags(w http.ResponseWriter, r *http.Reques
 		ExpectedAuthType *string           `json:"authType"`
 	}
 
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&body); err != nil {
+	if err := decodeClusterTagsRequest(w, r, &body); err != nil {
 		http.Error(w, "invalid cluster tags request", http.StatusBadRequest)
 		return
 	}

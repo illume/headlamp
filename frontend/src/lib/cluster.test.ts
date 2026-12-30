@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { Base64 } from 'js-base64';
 import * as getBaseUrl from '../helpers/getBaseUrl';
 import * as isElectron from '../helpers/isElectron';
@@ -70,6 +71,23 @@ describe('getClusterGroup', () => {
     vi.mocked(getBaseUrl.getBaseUrl).mockReturnValue('/headlamp');
     window.history.replaceState({}, '', '/headlamp/c/west+east/nodes');
     expect(getClusterGroup()).toEqual(['west', 'east']);
+  });
+
+  it('round-trips generated cluster names without delimiter confusion', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.string({ minLength: 1, maxLength: 32, unit: 'grapheme' }), {
+          minLength: 1,
+          maxLength: 5,
+        }),
+        clusters => {
+          const formatted = formatClusterPathParam(clusters);
+          expect(getSelectedClusters([], `/c/${formatted}/pods`)).toEqual(clusters);
+          expect(formatted.split('+')).toHaveLength(clusters.length);
+        }
+      ),
+      { numRuns: 500 }
+    );
   });
 
   it('returns all selected clusters from the desktop hash', () => {

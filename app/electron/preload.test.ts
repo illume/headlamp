@@ -138,6 +138,19 @@ describe('desktop preload API', () => {
     expect(electronMocks.removeListener).toHaveBeenCalledWith('locale', wrappedListener);
   });
 
+  it('tracks every registration of the same listener and channel independently', () => {
+    const listener = vi.fn();
+    const firstUnsubscribe = desktopApi.receive('locale', listener);
+    desktopApi.receive('locale', listener);
+    const [firstWrapped, secondWrapped] = electronMocks.on.mock.calls.map(call => call[1]);
+
+    firstUnsubscribe();
+    desktopApi.removeListener('locale', listener);
+
+    expect(electronMocks.removeListener).toHaveBeenNthCalledWith(1, 'locale', firstWrapped);
+    expect(electronMocks.removeListener).toHaveBeenNthCalledWith(2, 'locale', secondWrapped);
+  });
+
   it('exposes only capability-bound GitHub OAuth requests', async () => {
     electronMocks.invoke.mockResolvedValue({ success: true });
     const capability = 'a'.repeat(64);

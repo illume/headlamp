@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,55 @@ func preserveOtelGlobals(t *testing.T) {
 }
 
 func TestNewTelemetryWithTracingAndMetrics(t *testing.T) {
+	t.Run("rejects nil required options", func(t *testing.T) {
+		disabled := false
+		enabled := true
+		version := "1.0.0"
+
+		tests := []struct {
+			name   string
+			config cfg.Config
+			err    string
+		}{
+			{
+				name: "service version",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", TracingEnabled: &disabled, MetricsEnabled: &disabled,
+				},
+				err: "service version cannot be nil",
+			},
+			{
+				name: "tracing enabled",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", ServiceVersion: &version, MetricsEnabled: &disabled,
+				},
+				err: "tracing enabled cannot be nil",
+			},
+			{
+				name: "metrics enabled",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", ServiceVersion: &version, TracingEnabled: &disabled,
+				},
+				err: "metrics enabled cannot be nil",
+			},
+			{
+				name: "sampling rate",
+				config: cfg.Config{
+					ServiceName: "headlamp-test", ServiceVersion: &version,
+					TracingEnabled: &enabled, MetricsEnabled: &disabled,
+				},
+				err: "sampling rate cannot be nil when tracing is enabled",
+			},
+		}
+
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				_, err := NewTelemetry(test.config)
+				require.ErrorContains(t, err, test.err)
+			})
+		}
+	})
+
 	t.Run("enabled tracing stdout and metrics", func(t *testing.T) {
 		preserveOtelGlobals(t)
 
@@ -107,6 +157,52 @@ func TestNewTelemetryWithTracingAndMetrics(t *testing.T) {
 	})
 }
 
+func TestResponseWriterUsesFirstStatus(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writer := newResponseWriter(recorder)
+
+	writer.WriteHeader(http.StatusCreated)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, http.StatusCreated, recorder.Code)
+	require.Equal(t, http.StatusCreated, writer.statusCode)
+}
+
+func TestResponseWriterWriteCommitsOKStatus(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writer := newResponseWriter(recorder)
+
+	_, err := writer.Write([]byte("body"))
+	require.NoError(t, err)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, http.StatusOK, writer.statusCode)
+}
+
+func TestResponseWriterForwardsInformationalBeforeFinalStatus(t *testing.T) {
+	recorder := &fuzzHeaderRecorder{header: make(http.Header)}
+	writer := newResponseWriter(recorder)
+
+	writer.WriteHeader(http.StatusEarlyHints)
+	writer.WriteHeader(http.StatusCreated)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, []int{http.StatusEarlyHints, http.StatusCreated}, recorder.codes)
+	require.Equal(t, http.StatusCreated, writer.statusCode)
+}
+
+func TestResponseWriterTreatsSwitchingProtocolsAsFinal(t *testing.T) {
+	recorder := &fuzzHeaderRecorder{header: make(http.Header)}
+	writer := newResponseWriter(recorder)
+
+	writer.WriteHeader(http.StatusSwitchingProtocols)
+	writer.WriteHeader(http.StatusInternalServerError)
+
+	require.Equal(t, []int{http.StatusSwitchingProtocols}, recorder.codes)
+	require.Equal(t, http.StatusSwitchingProtocols, writer.statusCode)
+}
+
 func TestRequestHandlerRecordingMethods(t *testing.T) {
 	preserveOtelGlobals(t)
 
@@ -151,4 +247,66 @@ func TestRequestHandlerRecordingMethods(t *testing.T) {
 	nilRH.RecordErrorCount(ctx)
 	nilRH.RecordClusterProxyRequestsCount(ctx)
 	nilRH.RecordRequestCount(ctx, req)
+}
+
+type fuzzHeaderRecorder struct {
+	header http.Header
+	codes  []int
+}
+
+func (r *fuzzHeaderRecorder) Header() http.Header {
+	return r.header
+}
+
+func (r *fuzzHeaderRecorder) WriteHeader(code int) {
+	r.codes = append(r.codes, code)
+}
+
+func (r *fuzzHeaderRecorder) Write(body []byte) (int, error) {
+	return len(body), nil
+}
+
+func FuzzResponseWriterCommitsFirstStatus(f *testing.F) {
+	f.Add([]byte{0, 0})
+	f.Add([]byte{1})
+
+	f.Fuzz(func(t *testing.T, operations []byte) {
+		if len(operations) == 0 || len(operations) > 64 {
+			t.Skip()
+		}
+
+		recorder := &fuzzHeaderRecorder{header: make(http.Header)}
+		wrapper := newResponseWriter(recorder)
+
+		for _, operation := range operations {
+			switch operation % 3 {
+			case 0:
+				wrapper.WriteHeader(http.StatusEarlyHints)
+			case 1:
+				wrapper.WriteHeader(http.StatusCreated)
+			default:
+				wrapper.WriteHeader(http.StatusAccepted)
+			}
+		}
+
+		firstFinalIndex := slices.IndexFunc(operations, func(operation byte) bool {
+			return operation%3 != 0
+		})
+		if firstFinalIndex < 0 {
+			if wrapper.statusCode != http.StatusOK || len(recorder.codes) != len(operations) {
+				t.Fatalf("informational-only response recorded incorrectly: status %d, codes %v",
+					wrapper.statusCode, recorder.codes)
+			}
+			return
+		}
+
+		want := http.StatusCreated
+		if operations[firstFinalIndex]%3 != 1 {
+			want = http.StatusAccepted
+		}
+		if recorder.codes[len(recorder.codes)-1] != want || wrapper.statusCode != want {
+			t.Fatalf("first final status was %d/%d, want %d",
+				recorder.codes[len(recorder.codes)-1], wrapper.statusCode, want)
+		}
+	})
 }

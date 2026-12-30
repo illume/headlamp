@@ -238,6 +238,71 @@ test('package copies locales and extra assets, computes real archive bytes, and 
   assert.equal((await run(['package', 'example', 'archives'])).status, 1);
 });
 
+test('package rejects manifest versions that can alter the archive path', async t => {
+  fixture(t);
+  plugin('example', { version: '1/../../escaped' });
+  fs.outputFileSync('example/dist/main.js', 'main');
+
+  const result = await run(['package', 'example', 'archives']);
+
+  assert.equal(result.status, 1);
+  assert.ok(result.messages.some(message => message.includes('Invalid package name or version')));
+  assert.ok(!fs.existsSync('escaped.tar.gz'));
+});
+
+test('package rejects extraDist targets that escape the dist directory', async t => {
+  fixture(t);
+  plugin('example', {
+    headlamp: {
+      extraDist: {
+        '../escaped': 'asset',
+      },
+    },
+  });
+  fs.outputFileSync('example/dist/main.js', 'main');
+  fs.writeFileSync('example/asset', 'asset');
+
+  const result = await run(['package', 'example', 'archives']);
+
+  assert.equal(result.status, 1);
+  assert.ok(!fs.existsSync('example/escaped'));
+  assert.deepEqual(fs.readdirSync('archives'), []);
+  assert.ok(result.messages.some(message => message.includes('Invalid extraDist target')));
+});
+
+test('package rejects malformed and escaping extraDist sources deterministically', async t => {
+  fixture(t);
+  const outside = path.resolve('outside.txt');
+  fs.writeFileSync(outside, 'outside');
+  const cases = [
+    { config: 'not-an-object', expected: /extraDist must be an object/ },
+    { config: [], expected: /extraDist must be an object/ },
+    { config: { 'inside.txt': 1 }, expected: /extraDist must be an object/ },
+    { config: { 'inside.txt': outside }, expected: /Invalid extraDist source/ },
+    { config: { 'inside.txt': '../outside.txt' }, expected: /Invalid extraDist source/ },
+  ];
+
+  for (const [index, candidate] of cases.entries()) {
+    const root = `extra-${index}`;
+    plugin(root, { headlamp: { extraDist: candidate.config } });
+    fs.outputFileSync(path.join(root, 'dist/main.js'), 'main');
+    const result = await run(['package', root, `archives-${index}`]);
+
+    assert.equal(result.status, 1, String(index));
+    assert.ok(result.messages.some(message => candidate.expected.test(message)), String(index));
+  }
+
+  if (process.platform !== 'win32') {
+    const root = 'extra-symlink';
+    plugin(root, { headlamp: { extraDist: { 'inside.txt': 'link-outside' } } });
+    fs.outputFileSync(path.join(root, 'dist/main.js'), 'main');
+    fs.symlinkSync(outside, path.join(root, 'link-outside'));
+    const result = await run(['package', root, 'archives-symlink']);
+    assert.equal(result.status, 1);
+    assert.ok(result.messages.some(message => /Invalid extraDist source/.test(message)));
+  }
+});
+
 test('build preserves scoped env values and maintains compressed assets without stale sidecars', async t => {
   fixture(t);
   plugin();

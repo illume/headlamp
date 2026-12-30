@@ -62,6 +62,9 @@ export function getTablesRowsPerPage(defaultRowsPerPage: number = minTablesRowsP
  * @returns {void}
  */
 export function setTablesRowsPerPage(perPage: number) {
+  if (parseTablesRowsPerPage(String(perPage)) === null) {
+    return;
+  }
   try {
     localStorage.setItem(tablesRowsPerPageKey, perPage.toString());
   } catch (error) {

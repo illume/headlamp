@@ -40,6 +40,15 @@ function getAdminSettingsDirectoryName(productName: string, platform: NodeJS.Pla
   if (!safeName) {
     return platform === 'linux' ? 'headlamp' : 'Headlamp';
   }
+  const extensionStart = safeName.indexOf('.');
+  const base = extensionStart === -1 ? safeName : safeName.slice(0, extensionStart);
+  if (
+    platform === 'win32' &&
+    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base.replace(/[ .]+$/, ''))
+  ) {
+    const extension = extensionStart === -1 ? '' : safeName.slice(extensionStart);
+    return `${base}-app${extension}`;
+  }
   return platform === 'linux' ? getAdminSettingsName(safeName) : safeName;
 }
 
@@ -56,7 +65,13 @@ export function getAdminSettingsPath(
     return path.posix.join('/Library/Application Support', settingsName, 'settings.json');
   }
   if (platform === 'win32') {
-    return path.win32.join(env.ProgramData || 'C:\\ProgramData', settingsName, 'settings.json');
+    const programData =
+      env.ProgramData &&
+      path.win32.isAbsolute(env.ProgramData) &&
+      (/^[A-Za-z]:[\\/]/.test(env.ProgramData) || /^\\\\[^\\]+\\[^\\]+/.test(env.ProgramData))
+        ? env.ProgramData
+        : 'C:\\ProgramData';
+    return path.win32.join(programData, settingsName, 'settings.json');
   }
   if (platform === 'linux') {
     return path.posix.join('/etc', settingsName, 'settings.json');
@@ -78,7 +93,7 @@ function asSettingsObject(value: unknown): Record<string, any> {
 export function loadSettings(settingsPath: string): Record<string, any> {
   try {
     const data = fs.readFileSync(settingsPath, 'utf-8');
-    return JSON.parse(data);
+    return asSettingsObject(JSON.parse(data));
   } catch (error) {
     return {};
   }

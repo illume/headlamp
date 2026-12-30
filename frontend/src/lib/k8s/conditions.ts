@@ -57,7 +57,9 @@ export function getTopCondition(
     return undefined;
   }
 
-  let selected = metConditions[0];
+  let selected = metConditions.reduce((left, right) =>
+    left.type < right.type ? left : right
+  );
   let bestPriorityIndex = priority.length;
 
   for (const condition of metConditions) {

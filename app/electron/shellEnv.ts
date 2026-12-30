@@ -33,14 +33,14 @@ const execFilePromisify = promisify(execFile);
 export function sanitizeExecutableEnvironment(
   environment: NodeJS.ProcessEnv,
   excludedRoots: readonly string[],
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const entries = Object.entries(environment).filter(([key]) => key.toUpperCase() === 'PATH');
   const value =
     entries.find(([key, value]) => key === 'PATH' && value !== undefined)?.[1] ??
     entries.find(([, value]) => value !== undefined)?.[1];
   const sanitized = Object.fromEntries(
-    Object.entries(environment).filter(([key]) => key.toUpperCase() !== 'PATH')
+    Object.entries(environment).filter(([key]) => key.toUpperCase() !== 'PATH'),
   );
   if (value === undefined) {
     return sanitized;
@@ -51,10 +51,14 @@ export function sanitizeExecutableEnvironment(
     PATH: value
       .split(paths.delimiter)
       .map(directory =>
-        platform === 'win32' ? directory.trim().replace(/^"([^"]*)"$/, '$1') : directory
+        platform === 'win32' ? directory.trim().replace(/^"([^"]*)"$/, '$1') : directory,
       )
       .filter(directory => {
-        if (!paths.isAbsolute(directory) || (platform === 'win32' && directory.includes('"'))) {
+        if (
+          directory.includes('\0') ||
+          !paths.isAbsolute(directory) ||
+          (platform === 'win32' && directory.includes('"'))
+        ) {
           return false;
         }
         return excludedRoots.every(root => {
@@ -120,7 +124,7 @@ const executeShellCommand: ShellCommandExecutor = async (file, args, environment
  * @returns A promise that resolves to the shell path.
  */
 export async function getShell(
-  dependencies: ShellLookupDependencies = defaultShellLookupDependencies
+  dependencies: ShellLookupDependencies = defaultShellLookupDependencies,
 ): Promise<string> {
   const shells = ['/bin/zsh', '/bin/bash', '/bin/sh'];
 
@@ -158,7 +162,7 @@ export async function getShellEnv(
     environment: process.env,
     getShell,
     execute: executeShellCommand,
-  }
+  },
 ): Promise<NodeJS.ProcessEnv> {
   const isWindows = dependencies.platform === 'win32';
 
@@ -169,7 +173,11 @@ export async function getShellEnv(
 
   // For Unix-like systems, get the shell
   const shell = await dependencies.getShell();
-  const isZsh = shell.includes('zsh');
+  const shellName = path
+    .basename(shell)
+    .toLowerCase()
+    .replace(/\.exe$/, '');
+  const isZsh = shellName === 'zsh';
   // interactive is supported only on zsh
   const shellArgs = isZsh ? ['--login', '--interactive', '-c'] : ['--login', '-c'];
 
@@ -187,15 +195,20 @@ export async function getShellEnv(
     }
 
     const processLines = (separator: string) => {
-      return stdout.split(separator).reduce((acc, line) => {
+      const lines = stdout.split(separator);
+      let currentKey: string | undefined;
+      return lines.reduce((acc, line, index) => {
         const firstEqualIndex = line.indexOf('=');
         if (firstEqualIndex > 0) {
           const key = line.slice(0, firstEqualIndex);
           const value = line.slice(firstEqualIndex + 1);
           acc[key] = value;
+          currentKey = key;
+        } else if (separator === '\n' && currentKey !== undefined && index < lines.length - 1) {
+          acc[currentKey] += `\n${line}`;
         }
         return acc;
-      }, {} as NodeJS.ProcessEnv);
+      }, Object.create(null) as NodeJS.ProcessEnv);
     };
 
     const envVars = isEnvNull ? processLines('\0') : processLines('\n');

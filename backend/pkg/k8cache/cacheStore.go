@@ -92,7 +92,7 @@ type CachedResponseData struct {
 func GetResponseBody(bodyBytes []byte, encoding string) (string, error) {
 	var dcmpBody []byte
 
-	if encoding == "gzip" {
+	if isGzipEncoding(encoding) {
 		reader, err := gzip.NewReader(bytes.NewReader(bodyBytes))
 		if err != nil {
 			return "", fmt.Errorf("failed to create gzip reader: %w", err)
@@ -143,7 +143,7 @@ func FilterHeaderForCache(responseHeaders http.Header, encoding string) http.Hea
 	cacheHeader := make(http.Header)
 
 	for idx, header := range responseHeaders {
-		if encoding == gzipEncoding &&
+		if isGzipEncoding(encoding) &&
 			(strings.EqualFold(idx, "Content-Encoding") || strings.EqualFold(idx, "Content-Length")) {
 			continue
 		}
@@ -152,6 +152,10 @@ func FilterHeaderForCache(responseHeaders http.Header, encoding string) http.Hea
 	}
 
 	return cacheHeader
+}
+
+func isGzipEncoding(encoding string) bool {
+	return strings.EqualFold(strings.TrimSpace(encoding), gzipEncoding)
 }
 
 // encodeResponse serializes a cacheable response tagged with the generation of

@@ -2428,9 +2428,20 @@ func normalizeHost(raw string) string {
 
 	host, port, err := net.SplitHostPort(raw)
 	if err != nil {
-		// No port — strip brackets from IPv6 literals (e.g. "[::1]" → "::1"),
-		// then normalize to canonical IP form if applicable.
-		stripped := strings.ToLower(strings.Trim(raw, "[]"))
+		// No port — strip one matching pair of brackets from IPv6 literals
+		// (e.g. "[::1]" → "::1"). Malformed one-sided bracket syntax must not
+		// normalize to a trusted loopback address.
+		stripped := strings.ToLower(raw)
+		if strings.HasPrefix(stripped, "[") && strings.HasSuffix(stripped, "]") {
+			unbracketed := stripped[1 : len(stripped)-1]
+			if ip := net.ParseIP(unbracketed); ip != nil {
+				return ip.String()
+			}
+
+			return stripped
+		} else if strings.ContainsAny(stripped, "[]") {
+			return stripped
+		}
 		if ip := net.ParseIP(stripped); ip != nil {
 			return ip.String()
 		}
@@ -2442,6 +2453,20 @@ func normalizeHost(raw string) string {
 	lower := strings.ToLower(host)
 	if ip := net.ParseIP(lower); ip != nil {
 		lower = ip.String()
+	}
+
+	numericPort := port != ""
+	for _, character := range port {
+		if character < '0' || character > '9' {
+			numericPort = false
+			break
+		}
+	}
+
+	if numericPort {
+		if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
+			port = strconv.FormatUint(parsed, 10)
+		}
 	}
 
 	return net.JoinHostPort(lower, port)
@@ -2901,8 +2926,9 @@ func handleClusterAPI(c *HeadlampConfig, router *mux.Router) {
 		c.authenticatedHandler(http.HandlerFunc(c.handleMultiplexerAuth))).Methods("POST")
 
 	if c.EnableDynamicClusters && c.UseInCluster {
-		router.Handle("/clusters/{clusterName}/dynamic-owner-session",
-			c.authenticatedHandler(http.HandlerFunc(c.handleDynamicOwnerSession))).Methods("POST")
+		ownerSessionHandler := c.authenticatedHandler(http.HandlerFunc(c.handleDynamicOwnerSession))
+		router.Handle("/clusters/{clusterName:.+}/dynamic-owner-session",
+			ownerSessionHandler).Methods("POST")
 	}
 
 	router.Handle("/encoded-clusters/{encodedClusterName}/clear-token",

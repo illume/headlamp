@@ -68,12 +68,10 @@ export function getExcludedAdmissionWebhookResources(
           value => value === '*' || versions.some(version => version === value)
         );
         const matchesResource = rule.resources?.some(value => {
-          const parts = value.split('/');
-          const [name, subresource] = parts;
-          const matchesName = name === resource || name === '*';
-          const matchesBaseResource = parts.length === 1;
-          const matchesAllSubresources = parts.length === 2 && subresource === '*';
-          return matchesName && (matchesBaseResource || matchesAllSubresources);
+          const [name, ...subresource] = value.split('/');
+          return (
+            subresource.length === 0 && (name === resource || name === '*')
+          );
         });
         const matchesScope = !rule.scope || rule.scope === scope || rule.scope === '*';
 

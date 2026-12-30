@@ -15,6 +15,7 @@
  */
 
 import { renderHook } from '@testing-library/react';
+import * as fc from 'fast-check';
 import React from 'react';
 import { Provider } from 'react-redux';
 import store from '../redux/stores/store';
@@ -402,6 +403,18 @@ describe('normalizeUnit', () => {
       expect(normalizeUnit('memory', '-1')).toBe('-1 Bytes');
       expect(normalizeUnit('memory', '-1Gi')).toBe('-1.07 GB');
     });
+
+    it('caps oversized memory quantities at the largest displayed unit', () => {
+      fc.assert(
+        fc.property(fc.integer({ min: 25, max: 400 }), fc.boolean(), (exponent, negative) => {
+          const quantity = `${negative ? '-' : ''}1e${exponent}`;
+          const normalized = normalizeUnit('memory', quantity);
+
+          expect(normalized).toMatch(/ YB$/);
+          expect(normalized).not.toContain('undefined');
+        })
+      );
+    });
   });
 
   describe('cpu', () => {
@@ -423,6 +436,22 @@ describe('normalizeUnit', () => {
 
     it('shows plural cores from decimal', () => {
       expect(normalizeUnit('cpu', '2.0')).toBe('2 cores');
+    });
+
+    it('normalizes valid nanocore and microcore quantities to cores', () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 0, max: 1_000_000 }),
+          fc.constantFrom(['n', 1_000_000_000] as const, ['u', 1_000_000] as const),
+          (value, [suffix, perCore]) => {
+            const [rendered, unit] = normalizeUnit('cpu', `${value}${suffix}`).split(' ');
+
+            expect(Number(rendered)).toBe(value / perCore);
+            expect(unit).toBe(value === perCore ? 'core' : 'cores');
+          }
+        ),
+        { seed: 7111, numRuns: 80, examples: [[0, ['n', 1_000_000_000]]] }
+      );
     });
   });
 });

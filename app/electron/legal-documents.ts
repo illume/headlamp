@@ -41,6 +41,20 @@ export interface LegalDocumentResult {
 }
 
 const VALID_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const WINDOWS_INVALID_NAME_CHARACTERS = /[<>:"|?*\u0000-\u001f]/;
+
+function isPortableFileName(file: string): boolean {
+  return (
+    file !== '.' &&
+    file !== '..' &&
+    file === path.basename(file) &&
+    !WINDOWS_RESERVED_NAME.test(file) &&
+    !WINDOWS_INVALID_NAME_CHARACTERS.test(file) &&
+    !file.endsWith('.') &&
+    !file.endsWith(' ')
+  );
+}
 
 /**
  * Validates legal documents from parsed application build metadata.
@@ -69,15 +83,16 @@ export function getLegalDocuments(packageConfig: unknown): LegalDocument[] {
       typeof id !== 'string' ||
       !VALID_ID.test(id) ||
       typeof title !== 'string' ||
-      title.length === 0 ||
+      title.trim().length === 0 ||
       title.length > 128 ||
+      /[\u0000-\u001f\u007f]/.test(title) ||
       typeof file !== 'string' ||
-      file.length === 0 ||
+      file.trim().length === 0 ||
       file.length > 255 ||
+      file.includes('\u007f') ||
       file.includes('/') ||
       file.includes('\\') ||
-      file === '.' ||
-      file === '..' ||
+      !isPortableFileName(file) ||
       configuredIds.has(id)
     ) {
       return false;
@@ -98,7 +113,7 @@ export function getLegalDocuments(packageConfig: unknown): LegalDocument[] {
 export function getLegalDocumentsResourcePath(
   isDevelopment: boolean,
   resourcesPath: string,
-  cwd: string = process.cwd()
+  cwd: string = process.cwd(),
 ): string {
   return isDevelopment ? path.resolve(cwd) : resourcesPath;
 }
@@ -128,7 +143,7 @@ export function loadLegalDocuments(packagePath: string): LegalDocument[] {
 export function readLegalDocument(
   resourcesPath: string,
   documents: LegalDocument[],
-  id: unknown
+  id: unknown,
 ): LegalDocumentResult {
   const document = typeof id === 'string' ? documents.find(item => item.id === id) : undefined;
   if (!document) {
@@ -136,12 +151,27 @@ export function readLegalDocument(
   }
 
   try {
-    const filePath = path.resolve(resourcesPath, document.file);
-    const relativePath = path.relative(path.resolve(resourcesPath), filePath);
-    if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    const resourcesRoot = path.resolve(resourcesPath);
+    const filePath = path.resolve(resourcesRoot, document.file);
+    const relativePath = path.relative(resourcesRoot, filePath);
+    if (
+      relativePath === '..' ||
+      relativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativePath)
+    ) {
       return { success: false, error: 'Invalid legal document path' };
     }
-    return { success: true, content: fs.readFileSync(filePath, 'utf8') };
+    const canonicalRoot = fs.realpathSync(resourcesRoot);
+    const canonicalFile = fs.realpathSync(filePath);
+    const canonicalRelativePath = path.relative(canonicalRoot, canonicalFile);
+    if (
+      canonicalRelativePath === '..' ||
+      canonicalRelativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(canonicalRelativePath)
+    ) {
+      return { success: false, error: 'Invalid legal document path' };
+    }
+    return { success: true, content: fs.readFileSync(canonicalFile, 'utf8') };
   } catch {
     return { success: false, error: 'Unable to read legal document' };
   }

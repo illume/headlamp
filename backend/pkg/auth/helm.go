@@ -126,6 +126,11 @@ func VerifyUserWithClient(ctx context.Context, cs kubernetes.Interface) (string,
 // ErrNoBearerToken only when requireBearerToken is true, and rejects malformed or
 // non-Bearer authorization instead of treating it as absent.
 func helmRequestBearerToken(r *http.Request, requireBearerToken bool) (string, error) {
+	authorizationValues := r.Header.Values("Authorization")
+	if len(authorizationValues) > 1 {
+		return "", ErrInvalidAuthorization
+	}
+
 	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
 	if authorization == "" && requireBearerToken {
 		return "", ErrNoBearerToken
@@ -157,18 +162,19 @@ func ApplyHelmRequestTokenToContext(
 	clusterName string,
 	context *kubeconfig.Context,
 ) error {
-	if strings.TrimSpace(r.Header.Get("Authorization")) == "" {
+	authorizationValues := r.Header.Values("Authorization")
+	if len(authorizationValues) > 1 {
+		return ErrInvalidAuthorization
+	}
+
+	if len(authorizationValues) == 0 || strings.TrimSpace(authorizationValues[0]) == "" {
 		SetTokenFromCookie(r, clusterName)
 	}
 
-	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
-	parts := strings.Fields(authorization)
-
-	bearerToken := ""
-	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
-		bearerToken = BearerTokenValue(authorization)
+	bearerToken, err := helmRequestBearerToken(r, false)
+	if err != nil {
+		return err
 	}
-
 	if bearerToken == "" {
 		return nil
 	}

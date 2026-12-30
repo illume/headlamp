@@ -719,6 +719,16 @@ describe('cluster registration providers', () => {
     }
   );
 
+  it('rejects every raw whitespace or control character in generated API servers', () => {
+    const invalidCharacters = ['\u0000', '\t', '\n', '\r', ' ', '\u007f'];
+
+    for (const character of invalidCharacters) {
+      expect(() => validateGeneratedKubeconfig(kubeconfig(`https://a${character}b`))).toThrow(
+        "Generated kubeconfig cluster 'shared' has invalid API server"
+      );
+    }
+  });
+
   it('rejects a collision found only in a later KUBECONFIG entry', async () => {
     const destination = path.join(directory, 'new-config');
     const preserved = path.join(directory, 'preserved-config');

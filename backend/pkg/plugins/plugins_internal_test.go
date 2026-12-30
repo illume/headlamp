@@ -17,10 +17,47 @@ limitations under the License.
 package plugins
 
 import (
+	"net/url"
+	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+func FuzzPluginURLPathRoundTrip(f *testing.F) {
+	f.Add("ordinary")
+	f.Add("plugin#one")
+	f.Add("question?")
+	f.Add("percent%2F")
+	f.Add("日本語")
+
+	f.Fuzz(func(t *testing.T, name string) {
+		if name == "" || name == "." || name == ".." ||
+			len(name) > 1024 || strings.ContainsRune(name, '/') || strings.ContainsRune(name, '\x00') {
+			t.Skip()
+		}
+
+		pluginURL := pluginURLPath("plugins", name)
+		parsed, err := url.Parse(pluginURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if parsed.RawQuery != "" || parsed.Fragment != "" {
+			t.Fatalf("plugin name %q became URL query or fragment in %q", name, pluginURL)
+		}
+
+		if got := path.Base(parsed.Path); got != name {
+			t.Fatalf("plugin URL %q decoded name %q, want %q", pluginURL, got, name)
+		}
+
+		if got := pluginNameFromURLPath(pluginURL); got != name {
+			t.Fatalf("pluginNameFromURLPath(%q) = %q, want %q", pluginURL, got, name)
+		}
+	})
+}
 
 func TestIsSubdirectory(t *testing.T) {
 	parent := filepath.FromSlash("/plugins")
@@ -92,4 +129,38 @@ func TestHasWindowsDotAlias(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzPluginInventoryRequiresRegularMain(f *testing.F) {
+	f.Add(false)
+	f.Add(true)
+
+	f.Fuzz(func(t *testing.T, mainIsDirectory bool) {
+		root := t.TempDir()
+		pluginDir := filepath.Join(root, "example")
+		if err := os.Mkdir(pluginDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		mainPath := filepath.Join(pluginDir, "main.js")
+		if mainIsDirectory {
+			if err := os.Mkdir(mainPath, 0o750); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(mainPath, []byte("export {};"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		paths, err := pluginBasePathListForDir(root, "plugins")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if mainIsDirectory && len(paths) != 0 {
+			t.Fatalf("listed plugin whose main.js is a directory: %v", paths)
+		}
+		if !mainIsDirectory && len(paths) != 1 {
+			t.Fatalf("regular main.js produced %d plugin paths, want 1", len(paths))
+		}
+	})
 }

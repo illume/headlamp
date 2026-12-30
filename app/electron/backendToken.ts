@@ -68,7 +68,19 @@ export function resolveBackendToken(
   configuredToken: string | undefined,
   generateToken = () => randomBytes(32).toString('hex')
 ): string {
-  return isDevelopment && useExternalServer && configuredToken ? configuredToken : generateToken();
+  if (!isDevelopment || !useExternalServer || !configuredToken) {
+    return generateToken();
+  }
+  if (
+    configuredToken.length > 8_192 ||
+    configuredToken.trim() !== configuredToken ||
+    /[^\x21-\x7e]/.test(configuredToken)
+  ) {
+    throw new Error(
+      'HEADLAMP_BACKEND_TOKEN must contain 1-8192 printable ASCII characters without edge whitespace'
+    );
+  }
+  return configuredToken;
 }
 
 interface ExternalBackendWaitOptions {
@@ -110,6 +122,19 @@ export async function waitForExternalBackend(
   const delayFn =
     options.delayFn ??
     ((milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds)));
+
+  if (!Number.isSafeInteger(attempts) || attempts < 1) {
+    throw new Error('External backend readiness attempts must be a positive integer');
+  }
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
+    throw new Error('External backend port must be an integer from 1 to 65535');
+  }
+  if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) {
+    throw new Error('External backend retry delay must be a non-negative number');
+  }
+  if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs <= 0) {
+    throw new Error('External backend request timeout must be a positive number');
+  }
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const controller = new AbortController();

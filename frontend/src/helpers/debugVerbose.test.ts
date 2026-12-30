@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { debugVerbose, isDebugVerbose, verboseModDebug } from './debugVerbose';
 
@@ -42,5 +43,20 @@ describe('isDebugVerbose', () => {
 
   it('returns false when nothing was enabled', () => {
     expect(isDebugVerbose('k8s/apiProxy')).toBe(false);
+  });
+
+  it('matches enabled names as module tokens, never as arbitrary substrings', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 1, maxLength: 8 }).filter(value => !/[@\s]/.test(value)),
+        suffix => {
+          const prefix = 'module';
+          debugVerbose(prefix);
+          expect(isDebugVerbose(`${prefix}@${suffix}`)).toBe(true);
+          expect(isDebugVerbose(`other${prefix}`)).toBe(false);
+        }
+      ),
+      { seed: 7105, numRuns: 40, examples: [['symbol']] }
+    );
   });
 });

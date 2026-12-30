@@ -40,6 +40,8 @@ export function output(
   value: string,
   target: 'GITHUB_OUTPUT' | 'GITHUB_ENV' = 'GITHUB_OUTPUT'
 ) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key))
+    throw new Error(`Unexpected output key ${key}`);
   if (/[\r\n]/.test(value)) throw new Error(`Unexpected newline in ${key}`);
   appendFileSync(env(target), `${key}=${value}\n`);
 }

@@ -411,6 +411,20 @@ var buildPortForwardURLTests = []struct {
 		podName:   "my-pod",
 		want:      "https://example.com/k8s/api/v1/namespaces/default/pods/my-pod/portforward?ports=4466&tenant=demo",
 	},
+	{
+		name:      "encoded slash in path prefix is preserved",
+		host:      "https://example.com/k8s%2Ftenant",
+		namespace: "default",
+		podName:   "my-pod",
+		want:      "https://example.com/k8s%2Ftenant/api/v1/namespaces/default/pods/my-pod/portforward?ports=4466",
+	},
+	{
+		name:      "encoded slash at end of path prefix is preserved",
+		host:      "https://example.com/k8s%2F",
+		namespace: "default",
+		podName:   "my-pod",
+		want:      "https://example.com/k8s%2F/api/v1/namespaces/default/pods/my-pod/portforward?ports=4466",
+	},
 }
 
 func TestBuildPortForwardURL(t *testing.T) {
@@ -435,6 +449,9 @@ func TestBuildPortForwardURLInvalidHost(t *testing.T) {
 	}{
 		{"unparseable", "://not a url"},
 		{"empty", ""},
+		{"unsupported scheme", "ftp://example.com"},
+		{"userinfo", "https://user@example.com"},
+		{"fragment", "https://example.com#fragment"},
 	}
 
 	for _, tt := range tests {

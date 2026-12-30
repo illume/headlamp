@@ -189,6 +189,14 @@ describe('validateArchiveURL', () => {
   test('invalid GitLab URL', () => {
     expect(validateArchiveURL('https://gitlab.com/owner/repo/invalid/path')).toBe(false);
   });
+
+  test.each([
+    'https://github.com/?/a/releases/',
+    'https://github.com/a#/releases/a',
+    'https://github.com/a?x/r/archive/a.zip',
+  ])('rejects URLs whose apparent archive path is outside the pathname: %s', url => {
+    expect(validateArchiveURL(url)).toBe(false);
+  });
 });
 
 describe('normalizeChecksum', () => {

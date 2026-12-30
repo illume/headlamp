@@ -17,14 +17,24 @@
 import type VPA from '../../lib/k8s/vpa';
 import { parseCpu, parseRam } from '../../lib/units';
 
+function compareQuantities(
+  a: string | undefined,
+  b: string | undefined,
+  parse: (value: string) => number
+): number {
+  const parsedA = parse(a ?? '');
+  const parsedB = parse(b ?? '');
+  const valueA = Number.isFinite(parsedA) ? parsedA : 0;
+  const valueB = Number.isFinite(parsedB) ? parsedB : 0;
+  return valueA === valueB ? 0 : valueA < valueB ? -1 : 1;
+}
+
 /**
  * Sorts VPAs by their recommended CPU, so 500m comes before 1 core.
  * VPAs without a recommendation yet sort first.
  */
 export function sortByCpuRecommendation(a: VPA, b: VPA) {
-  return (
-    parseCpu(a.targetRecommendations?.cpu ?? '') - parseCpu(b.targetRecommendations?.cpu ?? '')
-  );
+  return compareQuantities(a.targetRecommendations?.cpu, b.targetRecommendations?.cpu, parseCpu);
 }
 
 /**
@@ -32,8 +42,9 @@ export function sortByCpuRecommendation(a: VPA, b: VPA) {
  * VPAs without a recommendation yet sort first.
  */
 export function sortByMemoryRecommendation(a: VPA, b: VPA) {
-  return (
-    parseRam(a.targetRecommendations?.memory ?? '') -
-    parseRam(b.targetRecommendations?.memory ?? '')
+  return compareQuantities(
+    a.targetRecommendations?.memory,
+    b.targetRecommendations?.memory,
+    parseRam
   );
 }

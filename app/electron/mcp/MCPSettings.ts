@@ -73,13 +73,45 @@ function sanitizeServerEnv(serverEnv: unknown): Record<string, string> | undefin
   if (stringEntries.length !== entries.length) {
     console.error('Ignoring non-string MCP server environment values.');
   }
+  const validEntries = stringEntries.filter(([key, value]) => {
+    return key !== '' && !key.includes('=') && !key.includes('\0') && !value.includes('\0');
+  });
+  if (validEntries.length !== stringEntries.length) {
+    console.error('Ignoring invalid MCP server environment entries.');
+  }
   // Windows names are case-insensitive; avoid duplicate PATH/Path keys in the SDK merge.
   return Object.fromEntries(
-    stringEntries.map(([key, value]) => [
+    validEntries.map(([key, value]) => [
       process.platform === 'win32' ? key.toUpperCase() : key,
       value,
     ])
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeServer(value: unknown): MCPServer | null {
+  if (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    value.name.length > 0 &&
+    typeof value.command === 'string' &&
+    value.command.length > 0 &&
+    typeof value.enabled === 'boolean' &&
+    (value.args === undefined ||
+      (Array.isArray(value.args) && value.args.every(argument => typeof argument === 'string')))
+  ) {
+    return {
+      name: value.name,
+      command: value.command,
+      args: value.args ?? [],
+      enabled: value.enabled,
+      ...(value.env !== undefined && { env: value.env as Record<string, string> }),
+    };
+  }
+  return null;
 }
 
 /**
@@ -94,8 +126,16 @@ export function loadMCPSettings(settingsPath: string): MCPSettings | null {
     return null;
   }
 
-  const mcp = (settings as any).mcp;
-  return mcp ? (mcp as MCPSettings) : null;
+  const mcp = (settings as { mcp?: unknown }).mcp;
+  if (!isRecord(mcp) || typeof mcp.enabled !== 'boolean' || !Array.isArray(mcp.servers)) {
+    return null;
+  }
+  return {
+    enabled: mcp.enabled,
+    servers: mcp.servers
+      .map(server => normalizeServer(server))
+      .filter((server): server is MCPServer => server !== null),
+  };
 }
 
 /**
@@ -184,7 +224,7 @@ export function makeMcpServersFromSettings(
   settingsPath: string,
   clusters: string[]
 ): ClientConfig['mcpServers'] {
-  const mcpServers: ClientConfig['mcpServers'] = {};
+  const mcpServers: ClientConfig['mcpServers'] = Object.create(null);
 
   const mcpSettings = loadMCPSettings(settingsPath);
   if (
@@ -197,7 +237,7 @@ export function makeMcpServersFromSettings(
   }
 
   for (const server of mcpSettings.servers) {
-    if (!server.enabled || !server.name || !server.command) {
+    if (!server.enabled) {
       continue;
     }
 
@@ -351,10 +391,7 @@ export async function showSettingsChangeDialog(
 export function hasClusterDependentServers(settingsPath: string): boolean {
   return (
     loadMCPSettings(settingsPath)?.servers.some(
-      server =>
-        server.enabled &&
-        server.args &&
-        server.args.some(arg => arg.includes('HEADLAMP_CURRENT_CLUSTER'))
+      server => server.enabled && server.args?.some(arg => arg.includes('HEADLAMP_CURRENT_CLUSTER'))
     ) || false
   );
 }

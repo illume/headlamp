@@ -52,7 +52,6 @@ class StatefulSet extends KubeObject<KubeStatefulSet> {
   static apiVersion = 'apps/v1';
   static isNamespaced = true;
   static isScalable = true;
-  private revisionHistoryCache?: { resourceVersion?: string; history: RevisionInfo[] };
 
   get spec() {
     return this.jsonData.spec;
@@ -218,10 +217,6 @@ class StatefulSet extends KubeObject<KubeStatefulSet> {
 
       const result = await jsonPatch(url, patchOperations, true, { cluster: this.cluster });
 
-      if (!dryRun) {
-        this.revisionHistoryCache = undefined;
-      }
-
       return {
         success: true,
         message: dryRun
@@ -244,12 +239,6 @@ class StatefulSet extends KubeObject<KubeStatefulSet> {
    * Returns a list of RevisionInfo objects sorted by revision number (descending).
    */
   async getRevisionHistory(): Promise<RevisionInfo[]> {
-    const resourceVersion = this.metadata?.resourceVersion;
-    const cachedHistory = this.revisionHistoryCache;
-    if (cachedHistory && cachedHistory.resourceVersion === resourceVersion) {
-      return cachedHistory.history;
-    }
-
     const revisions = await this.getOwnedControllerRevisions();
 
     // Determine the current revision (highest revision number)
@@ -272,11 +261,6 @@ class StatefulSet extends KubeObject<KubeStatefulSet> {
         podTemplate: template,
       };
     });
-
-    this.revisionHistoryCache = {
-      resourceVersion,
-      history,
-    };
 
     return history;
   }

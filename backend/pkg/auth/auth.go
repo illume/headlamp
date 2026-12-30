@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -205,6 +206,14 @@ func ParseClusterAndTokenWithBaseURL(r *http.Request, baseURL string) (string, s
 		cluster = matches[1]
 	}
 
+	authorizationValues := r.Header.Values("Authorization")
+	// Repeated credentials are ambiguous even when their values happen to
+	// match. Reject the whole transport instead of authenticating the first
+	// one according to Header.Get's order.
+	if len(authorizationValues) > 1 {
+		return cluster, ""
+	}
+
 	// Try Authorization header first (for backward compatibility)
 	token := BearerTokenValue(r.Header.Get("Authorization"))
 	if strings.Contains(token, ",") {
@@ -235,6 +244,14 @@ func GetExpiryUnixTimeUTC(tokenPayload map[string]interface{}) (time.Time, error
 	exp, ok := tokenPayload["exp"].(float64)
 	if !ok {
 		return time.Time{}, errors.New("expiry time not found or invalid")
+	}
+
+	// A float outside int64's range converts to the implementation-dependent
+	// minimum value on Go, turning an absurd future expiry into an old one.
+	// Reject it instead of making the request look immediately expired.
+	if math.IsNaN(exp) || math.IsInf(exp, 0) ||
+		exp < float64(math.MinInt64) || exp >= float64(math.MaxInt64) {
+		return time.Time{}, errors.New("expiry time is out of range")
 	}
 
 	return time.Unix(int64(exp), 0).UTC(), nil

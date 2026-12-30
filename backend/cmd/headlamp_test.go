@@ -6529,6 +6529,10 @@ func TestNormalizeHost(t *testing.T) {
 		{"[0:0:0:0:0:0:0:1]:4466", "[::1]:4466"},
 		// Long-form IPv6 without port.
 		{"[0:0:0:0:0:0:0:1]", "::1"},
+		{"[::1", "[::1"},
+		{"::1]", "::1]"},
+		{"[[::1]]", "[[::1]]"},
+		{"[localhost]", "[localhost]"},
 		{"", ""},
 	}
 
@@ -6537,6 +6541,25 @@ func TestNormalizeHost(t *testing.T) {
 			assert.Equal(t, tt.want, normalizeHost(tt.raw))
 		})
 	}
+}
+
+func FuzzNormalizeHostCanonicalizesPort(f *testing.F) {
+	f.Add(uint8(2), uint16(4466))
+
+	f.Fuzz(func(t *testing.T, padding uint8, port uint16) {
+		if port == 0 || padding > 20 {
+			t.Skip()
+		}
+
+		portText := strconv.Itoa(int(port))
+		padded := strings.Repeat("0", int(padding)) + portText
+		raw := "localhost:" + padded
+		want := "localhost:" + portText
+
+		if got := normalizeHost(raw); got != want {
+			t.Fatalf("normalizeHost(%q) = %q, want %q", raw, got, want)
+		}
+	})
 }
 
 func TestIsLoopbackAddr(t *testing.T) {
@@ -6582,6 +6605,9 @@ func TestHostValidationMiddleware(t *testing.T) {
 		{"ipv6 loopback long form with port", "[0:0:0:0:0:0:0:1]:4466", http.StatusOK},
 		{"ipv6 loopback without port", "[::1]", http.StatusOK},
 		{"ipv6 loopback long form without port", "[0:0:0:0:0:0:0:1]", http.StatusOK},
+		{"ipv6 loopback missing open bracket", "::1]", http.StatusForbidden},
+		{"ipv6 loopback missing close bracket", "[::1", http.StatusForbidden},
+		{"bracketed hostname", "[localhost]", http.StatusForbidden},
 		{"localhost without port", "localhost", http.StatusOK},
 		{"uppercase localhost", "LOCALHOST:4466", http.StatusOK},
 		{"mixed case localhost", "LocalHost:4466", http.StatusOK},
@@ -6594,10 +6620,6 @@ func TestHostValidationMiddleware(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			target := "/config"
-			if tt.host != "" {
-				target = "http://" + tt.host + "/config"
-			}
-
 			req := httptest.NewRequestWithContext(context.Background(), "GET", target, nil)
 
 			req.Host = tt.host

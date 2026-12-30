@@ -19,6 +19,9 @@ import i18n from './i18next.config';
 import { dispatchOAuthCallback } from './oauthProvider';
 import { isProtocolUrl } from './protocol';
 
+const MAX_PENDING_PROTOCOL_URLS = 128;
+const MAX_PROTOCOL_URL_LENGTH = 8 * 1024;
+
 /** Configures product protocol callback validation and fallback behavior. */
 export interface ProtocolHandlerOptions {
   /** Product protocol scheme accepted by the desktop application. */
@@ -94,8 +97,16 @@ export function createProtocolHandler(options: ProtocolHandlerOptions): Protocol
 
   /** Accepts or queues a raw protocol callback URL. */
   function handle(value: string): void {
+    if (value.length > MAX_PROTOCOL_URL_LENGTH) {
+      if (isReady) {
+        showInvalidUrl(value);
+      }
+      return;
+    }
     if (!isReady) {
-      pendingUrls.push(value);
+      if (pendingUrls.length < MAX_PENDING_PROTOCOL_URLS) {
+        pendingUrls.push(value);
+      }
       return;
     }
     processUrl(value);
@@ -148,7 +159,11 @@ export function createProtocolHandler(options: ProtocolHandlerOptions): Protocol
     const baseUrl = options.startUrl.endsWith('/')
       ? options.startUrl.slice(0, options.startUrl.length - 1)
       : options.startUrl;
-    options.getMainWindow()?.loadURL(baseUrl + '#/' + urlParam + callbackUrl.search);
+    options
+      .getMainWindow()
+      ?.loadURL(
+        baseUrl + '#/' + urlParam + callbackUrl.pathname + callbackUrl.search + callbackUrl.hash
+      );
   }
 
   /** Restores and focuses the current window when one is available. */

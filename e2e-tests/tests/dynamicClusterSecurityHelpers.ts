@@ -87,11 +87,39 @@ export async function serverForCluster(
 ): Promise<string> {
   const config = await request.get('/config');
   const body = await config.json();
-  const cluster = body.clusters.find(
-    (candidate: { name: string }) => candidate.name === clusterName
+  const clusters = body && typeof body === 'object' && Array.isArray(body.clusters)
+    ? body.clusters
+    : [];
+  const cluster = clusters.find(
+    (candidate: unknown) =>
+      typeof candidate === 'object' &&
+      candidate !== null &&
+      (candidate as { name?: unknown }).name === clusterName
   );
-  if (!cluster?.server) {
+  if (
+    !cluster ||
+    typeof (cluster as { server?: unknown }).server !== 'string' ||
+    !(cluster as { server: string }).server ||
+    (cluster as { server: string }).server.trim() !== (cluster as { server: string }).server ||
+    !/^https?:\/\//i.test((cluster as { server: string }).server) ||
+    /[\u0000-\u0020\u007f\\]/.test((cluster as { server: string }).server)
+  ) {
     throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
   }
-  return cluster.server;
+  const server = (cluster as { server: string }).server;
+  let url: URL;
+  try {
+    url = new URL(server);
+  } catch {
+    throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
+  }
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hash !== ''
+  ) {
+    throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
+  }
+  return server;
 }

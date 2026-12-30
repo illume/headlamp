@@ -19,7 +19,56 @@
 const fs = require('fs');
 const YAML = require('yaml');
 
-const file = fs.readFileSync('.eslintrc.yml', 'utf8');
-const rules = YAML.parse(file);
+function parseConfig(source) {
+  const config = YAML.parse(source);
+  if (!isPlainObject(config)) {
+    throw new Error('ESLint configuration must be a YAML object');
+  }
+  const ancestors = new Set();
+  function validateJson(value) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+      return;
+    }
+    if (typeof value === 'number') {
+      if (Number.isFinite(value) && !Object.is(value, -0)) {
+        return;
+      }
+    } else if (Array.isArray(value) || isPlainObject(value)) {
+      if (ancestors.has(value)) {
+        throw new Error('ESLint configuration cannot contain cyclic YAML aliases');
+      }
+      ancestors.add(value);
+      for (const child of Object.values(value)) {
+        validateJson(child);
+      }
+      ancestors.delete(value);
+      return;
+    }
+    throw new Error('ESLint configuration must contain only JSON-compatible YAML values');
+  }
+  validateJson(config);
+  return config;
+}
 
-console.log('module.exports = %s;', JSON.stringify(rules, null, '  '));
+function isPlainObject(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function exportConfig(config) {
+  const serialized = JSON.stringify(parseConfig(config), null, '  ').replace(
+    /"__proto__":/g,
+    '["__proto__"]:'
+  );
+  return `module.exports = ${serialized};`;
+}
+
+if (require.main === module) {
+  const file = fs.readFileSync('.eslintrc.yml', 'utf8');
+  console.log(exportConfig(file));
+}
+
+module.exports = { exportConfig, parseConfig };

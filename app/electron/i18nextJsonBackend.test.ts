@@ -86,4 +86,16 @@ describe('createJsonBackend', () => {
       })
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  it('rejects locale resource names containing path separators', async () => {
+    const localesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'headlamp-i18n-'));
+    tempDirs.push(localesDir);
+    const backend = createJsonBackend(localesDir);
+
+    await expect(
+      new Promise((resolve, reject) => {
+        backend.read('../outside', 'app', error => (error ? reject(error) : resolve(undefined)));
+      })
+    ).rejects.toThrow('Invalid locale resource name');
+  });
 });

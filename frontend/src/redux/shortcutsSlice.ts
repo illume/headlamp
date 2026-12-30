@@ -106,18 +106,35 @@ export interface ShortcutsState {
   isShortcutsDialogOpen: boolean;
 }
 
+export function parseStoredShortcuts(stored: string): Record<string, ShortcutConfig> {
+  const parsed: unknown = JSON.parse(stored);
+  const merged = { ...DEFAULT_SHORTCUTS };
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return merged;
+  }
+
+  for (const id of Object.keys(parsed)) {
+    if (!Object.prototype.hasOwnProperty.call(merged, id)) {
+      continue;
+    }
+    const override = (parsed as Record<string, unknown>)[id];
+    if (
+      override &&
+      typeof override === 'object' &&
+      !Array.isArray(override) &&
+      typeof (override as Record<string, unknown>).key === 'string'
+    ) {
+      merged[id] = { ...merged[id], key: (override as { key: string }).key };
+    }
+  }
+  return merged;
+}
+
 function loadStoredShortcuts(): Record<string, ShortcutConfig> {
   try {
     const stored = localStorage.getItem('keyboardShortcuts');
     if (stored) {
-      const parsed = JSON.parse(stored);
-      const merged = { ...DEFAULT_SHORTCUTS };
-      for (const id in parsed) {
-        if (merged[id]) {
-          merged[id] = { ...merged[id], key: parsed[id].key };
-        }
-      }
-      return merged;
+      return parseStoredShortcuts(stored);
     }
   } catch (e) {
     console.error('Failed to load keyboard shortcuts from localStorage:', e);
@@ -136,7 +153,7 @@ export const shortcutsSlice = createSlice({
   reducers: {
     setShortcut(state, action: PayloadAction<{ id: string; key: string }>) {
       const { id, key } = action.payload;
-      if (state.shortcuts[id]) {
+      if (Object.prototype.hasOwnProperty.call(state.shortcuts, id)) {
         state.shortcuts[id] = { ...state.shortcuts[id], key };
         const toStore: Record<string, { key: string }> = {};
         for (const shortcutId in state.shortcuts) {
@@ -147,7 +164,7 @@ export const shortcutsSlice = createSlice({
     },
     resetShortcut(state, action: PayloadAction<string>) {
       const id = action.payload;
-      if (state.shortcuts[id]) {
+      if (Object.prototype.hasOwnProperty.call(state.shortcuts, id)) {
         state.shortcuts[id] = {
           ...state.shortcuts[id],
           key: state.shortcuts[id].defaultKey,

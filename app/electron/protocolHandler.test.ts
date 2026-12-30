@@ -122,6 +122,31 @@ describe('createProtocolHandler', () => {
     expect(loadURL).toHaveBeenCalledWith('file:///headlamp/index.html#/cluster?name=local');
   });
 
+  it('preserves the complete app route for generated unclaimed callbacks', () => {
+    const loadURL = vi.fn();
+    const protocolHandler = createProtocolHandler({
+      protocolScheme: 'headlamp',
+      startUrl: 'file:///headlamp/index.html/',
+      getMainWindow: () =>
+        ({ focus: vi.fn(), isMinimized: () => false, loadURL, restore: vi.fn() } as never),
+    });
+    protocolHandler.setReady([]);
+
+    const cases = [
+      'headlamp://cluster/',
+      'headlamp://cluster/namespaces/default',
+      'headlamp://cluster/c%2Fd?name=a%2Fb&mode=full',
+      'headlamp://cluster/workloads#details',
+    ];
+    for (const value of cases) {
+      const url = new URL(value);
+      protocolHandler.handle(value);
+      expect(loadURL).toHaveBeenLastCalledWith(
+        `file:///headlamp/index.html#/${url.hostname}${url.pathname}${url.search}${url.hash}`
+      );
+    }
+  });
+
   it('shows a user-visible error when an OAuth provider fails', () => {
     const error = new Error('provider failure');
     const protocolHandler = createProtocolHandler({

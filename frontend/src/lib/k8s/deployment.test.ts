@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
 import { jsonPatch } from './api/v1/clusterRequests';
@@ -108,7 +109,7 @@ describe('Deployment class', () => {
     expect(base.spec.selector?.matchLabels).toEqual({ app: 'headlamp' });
   });
 
-  it('lists owned ReplicaSets and caches revision history', async () => {
+  it('lists owned ReplicaSets and refreshes revision history', async () => {
     const cancelFn = vi.fn();
     const rs1 = makeReplicaSet('rs1', 'dep-uid', '1', 'nginx:1.0');
     const rs2 = makeReplicaSet('rs2', 'dep-uid', '2', 'nginx:2.0');
@@ -129,11 +130,32 @@ describe('Deployment class', () => {
     expect(history[1]).toMatchObject({ revision: 1, isCurrent: false, images: ['nginx:1.0'] });
     expect(cancelFn).toHaveBeenCalledTimes(1);
 
-    // Second call with same resourceVersion uses cache
-    const cached = await dep.getRevisionHistory();
-    expect(cached).toBe(history);
-    expect(spy).toHaveBeenCalledTimes(1);
+    const refreshed = await dep.getRevisionHistory();
+    expect(refreshed).toEqual(history);
+    expect(refreshed).not.toBe(history);
+    expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
+  });
+
+  it('does not reuse stale ReplicaSet history for an unchanged Deployment', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(fc.integer({ min: 1, max: 100 }), { minLength: 2, maxLength: 2 }),
+        async revisions => {
+          const dep = makeDeployment();
+          const [firstRevision, nextRevision] = revisions;
+          const spy = vi
+            .spyOn(dep, 'getOwnedReplicaSets')
+            .mockResolvedValueOnce([makeReplicaSet('rs1', 'dep-uid', String(firstRevision))])
+            .mockResolvedValueOnce([makeReplicaSet('rs2', 'dep-uid', String(nextRevision))]);
+
+          expect((await dep.getRevisionHistory())[0].revision).toBe(firstRevision);
+          expect((await dep.getRevisionHistory())[0].revision).toBe(nextRevision);
+          expect(spy).toHaveBeenCalledTimes(2);
+        }
+      ),
+      { seed: 20261230, numRuns: 30, examples: [[[1, 2]]] }
+    );
   });
 
   it('handles rollback failure cases and paused deployments', async () => {

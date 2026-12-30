@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -39,6 +40,25 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/clientcmd/api"
 )
+
+func FuzzHelmRequestBearerTokenRejectsAmbiguousHeaders(f *testing.F) {
+	f.Add("token", "other")
+
+	f.Fuzz(func(t *testing.T, first, second string) {
+		if first == "" || second == "" || strings.ContainsAny(first, " \t\r\n,") ||
+			strings.ContainsAny(second, " \t\r\n,") {
+			t.Skip()
+		}
+
+		request := httptest.NewRequestWithContext(
+			context.Background(), http.MethodGet, "/", nil)
+		request.Header["Authorization"] = []string{"Bearer " + first, "Bearer " + second}
+
+		if token, err := helmRequestBearerToken(request, true); err == nil {
+			t.Fatalf("accepted ambiguous Authorization headers as token %q", token)
+		}
+	})
+}
 
 type helmRoundTripperFunc func(*http.Request) (*http.Response, error)
 

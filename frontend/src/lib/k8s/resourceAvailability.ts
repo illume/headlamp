@@ -41,7 +41,15 @@ export async function isResourceServed(
     const path = version.includes('/') ? `/apis/${version}` : `/api/${version}`;
     try {
       const response = await request(path, { cluster });
-      if (response?.resources?.some((resource: { name?: string }) => resource.name === apiName)) {
+      if (
+        Array.isArray(response?.resources) &&
+        response.resources.some(
+          (resource: unknown) =>
+            Boolean(resource) &&
+            typeof resource === 'object' &&
+            (resource as { name?: unknown }).name === apiName
+        )
+      ) {
         return true;
       }
     } catch {

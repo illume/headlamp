@@ -201,6 +201,18 @@ describe('certificates', () => {
 
       expect(caCerts).toEqual([]);
     });
+
+    it('ignores malformed text outside complete PEM blocks', () => {
+      mockReadFileSync.mockReturnValue(
+        'bundle comment\n' +
+          '-----BEGIN CERTIFICATE-----\nvalid-ca\n-----END CERTIFICATE-----\n' +
+          'trailing comment\n-----BEGIN CERTIFICATE-----\nincomplete'
+      );
+
+      expect(loadCustomCAs('/path/to/ca-bundle.crt')).toEqual([
+        '-----BEGIN CERTIFICATE-----\nvalid-ca\n-----END CERTIFICATE-----',
+      ]);
+    });
   });
 
   describe('setupCustomCAs', () => {

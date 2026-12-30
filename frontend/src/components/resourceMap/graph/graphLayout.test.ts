@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { getGraphCacheKey, hashString } from './graphLayout';
 import { GraphEdge, GraphNode } from './graphModel';
 
@@ -425,5 +426,21 @@ describe('getGraphCacheKey', () => {
     const key = getGraphCacheKey(graph, 1.0);
     expect(typeof key).toBe('string');
     expect(key.length).toBeGreaterThan(0);
+  });
+
+  it('changes when a node weight changes even if topology is unchanged', () => {
+    fc.assert(
+      fc.property(fc.integer(), fc.integer(), (first, second) => {
+        fc.pre(first !== second);
+        const withWeight = (weight: number): GraphNode => ({
+          id: 'root',
+          nodes: [{ id: 'node', weight }],
+        });
+        expect(getGraphCacheKey(withWeight(first), 1)).not.toBe(
+          getGraphCacheKey(withWeight(second), 1)
+        );
+      }),
+      { seed: 20261230, numRuns: 30 }
+    );
   });
 });

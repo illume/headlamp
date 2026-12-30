@@ -58,7 +58,16 @@ import {
 
 const require = createRequire(import.meta.url);
 const { getConfig } = require('app-builder-lib/out/util/config/config');
+const { sign: signWithEsrp } = require('../scripts/esrp.js');
 const appPath = path.resolve(__dirname, '..');
+
+describe('ESRP signing options', () => {
+  it('reports invalid operations without treating the operations object as an array', () => {
+    expect(() => signWithEsrp('esrp.exe', 'invalid', __filename)).toThrow(
+      /Invalid operation.*apple-sign.*apple-notarize.*windows-sign/
+    );
+  });
+});
 
 describe('build resource validation', () => {
   it.each([null, [], 'manifest'])('rejects an invalid manifest value: %j', manifest => {
@@ -207,6 +216,15 @@ describe('build resource validation', () => {
       'Invalid build manifest resources.mac[0]'
     );
   });
+
+  it.each(['../outside', '/absolute', 'C:\\absolute'])(
+    'rejects unsafe resource destinations: %s',
+    to => {
+      expect(() =>
+        applyBuildResources({}, { resources: { common: [{ from: 'tools', to }] } })
+      ).toThrow('Invalid build manifest resources.common[0]');
+    }
+  );
 });
 
 describe('build target validation', () => {
@@ -624,6 +642,24 @@ describe('product metadata', () => {
     });
   });
 
+  it.each([`example-/desktop`, `${'a'.repeat(40)}/desktop`, `example/${'a'.repeat(101)}`])(
+    'rejects an invalid release repository boundary: %s',
+    releaseRepository => {
+      expect(() => applyProductMetadata({}, { product: { releaseRepository } })).toThrow(
+        'GitHub owner/name pair'
+      );
+    }
+  );
+
+  it('accepts release repository fields at GitHub length limits', () => {
+    const releaseRepository = `${'a'.repeat(39)}/${'b'.repeat(100)}`;
+    const config = applyProductMetadata<Record<string, unknown>>(
+      {},
+      { product: { releaseRepository } }
+    );
+    expect(config.extraMetadata).toBeDefined();
+  });
+
   it('preserves the configuration when product metadata is absent', () => {
     const defaults = { appId: 'io.headlamp', productName: 'Headlamp' };
 
@@ -633,6 +669,24 @@ describe('product metadata', () => {
   it.each([null, [], 'headlamp'])('rejects an invalid product value: %j', product => {
     expect(() => applyProductMetadata({}, { product })).toThrow(
       'Build manifest product must be an object'
+    );
+  });
+
+  it.each([
+    '',
+    '.',
+    '..',
+    '../outside',
+    'name/path',
+    'name\\path',
+    'name:',
+    ' name',
+    'name ',
+    'name.',
+    'CON',
+  ])('rejects an unsafe product directory name: %s', productName => {
+    expect(() => applyProductMetadata({}, { product: { productName } })).toThrow(
+      'safe directory name'
     );
   });
 
@@ -832,7 +886,21 @@ describe('product metadata', () => {
     schemes => {
       expect(() =>
         applyProductMetadata({}, { product: { protocols: { name: 'example', schemes } } })
-      ).toThrow('Build manifest product.protocols.schemes must be a non-empty array of strings');
+      ).toThrow(
+        'Build manifest product.protocols.schemes must be a non-empty array of valid protocol schemes'
+      );
+    }
+  );
+
+  it.each(['1example', 'example scheme', 'example:', 'example/path'])(
+    'rejects malformed protocol scheme %j',
+    scheme => {
+      const manifest = { product: { protocols: { schemes: [scheme] } } };
+      expect(() => applyProductMetadata({}, manifest)).toThrow('valid protocol schemes');
+      const schema = JSON.parse(
+        fs.readFileSync(path.join(appPath, 'app-build-manifest.schema.json'), 'utf8')
+      );
+      expect(addFormats(new Ajv()).compile(schema)(manifest)).toBe(false);
     }
   );
 
@@ -2558,6 +2626,9 @@ describe('plugin archive download', () => {
       'plugin.tar.gz'
     );
     expect(() => getArchiveFileName('https://plugins.example/')).toThrow(
+      'does not contain a file name'
+    );
+    expect(() => getArchiveFileName('https://plugins.example/releases/')).toThrow(
       'does not contain a file name'
     );
   });

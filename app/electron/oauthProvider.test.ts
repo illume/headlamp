@@ -107,6 +107,46 @@ describe('registerOAuthProvider', () => {
     );
   });
 
+  it('accepts exactly DNS-style callback hostnames in an exhaustive corpus', () => {
+    const alphabet = ['a', '-', '.'];
+    const corpus = [''];
+
+    for (let length = 1; length <= 4; length += 1) {
+      const next = [];
+      for (const prefix of corpus.filter(value => value.length === length - 1)) {
+        next.push(...alphabet.map(character => prefix + character));
+      }
+      corpus.push(...next);
+    }
+
+    for (const hostname of corpus) {
+      const labels = hostname.split('.');
+      const expected =
+        hostname.length <= 253 &&
+        labels.every(
+          label =>
+            label.length >= 1 &&
+            label.length <= 63 &&
+            /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label)
+        );
+      const candidate = registration({
+        callback: { hostname, pathname: '/callback' },
+      });
+
+      if (expected) {
+        register(candidate)();
+      } else {
+        expect(() => registerOAuthProvider(candidate)).toThrow(
+          'Invalid OAuth provider registration'
+        );
+      }
+    }
+
+    expect(() =>
+      registerOAuthProvider(registration({ callback: { hostname: 'a..b', pathname: '/callback' } }))
+    ).toThrow('Invalid OAuth provider registration');
+  });
+
   it('does not let stale cleanup remove a replacement provider', () => {
     const firstUnregister = register(registration());
     firstUnregister();
@@ -146,6 +186,14 @@ describe('dispatchOAuthCallback', () => {
 
     expect(dispatchOAuthCallback(url, 'headlamp')).toBe(true);
     expect(handleCallback).toHaveBeenCalledWith(url);
+  });
+
+  it('treats the configured protocol as case-insensitive', () => {
+    const handleCallback = vi.fn();
+    register(registration({ handleCallback }));
+
+    expect(dispatchOAuthCallback(new URL('headlamp://oauth/callback'), 'HEADLAMP')).toBe(true);
+    expect(handleCallback).toHaveBeenCalledOnce();
   });
 
   it.each([

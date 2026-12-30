@@ -122,11 +122,15 @@ async function filterOwnedPidsWindows(pids: number[]): Promise<number[]> {
       continue;
     }
 
-    const pid = parseInt(columns[1], 10);
+    const pidText = columns[1];
+    if (!/^[1-9]\d*$/.test(pidText)) {
+      continue;
+    }
+    const pid = Number(pidText);
     // User Name is DOMAIN\user; compare the user part case-insensitively.
     const owner = columns[6].split('\\').pop()?.toLowerCase();
 
-    if (!isNaN(pid) && owner === username) {
+    if (Number.isSafeInteger(pid) && owner === username) {
       ownedPids.add(pid);
     }
   }

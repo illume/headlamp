@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import * as fc from 'fast-check';
 import { matchesLabelSelector, trimSelectorWhitespace } from './labelSelectorMatch';
 
 describe('trimSelectorWhitespace', () => {
@@ -290,6 +291,59 @@ describe('matchesLabelSelector', () => {
       ['only a non-breaking space', '\u00a0'],
     ])('fails closed on whitespace the apiserver rejects: %s', (_, selector) => {
       expect(matchesLabelSelector({}, selector)).toBe(false);
+    });
+  });
+
+  describe('generated inputs', () => {
+    const key = fc.stringMatching(/^[a-z]([a-z0-9-]{0,14}[a-z0-9])?$/);
+    const value = fc.stringMatching(/^[A-Za-z0-9]([-A-Za-z0-9_.]{0,15}[A-Za-z0-9])?$/);
+
+    it('preserves equivalence across supported set and equality forms', () => {
+      fc.assert(
+        fc.property(key, value, (labelKey, labelValue) => {
+          const labels = { [labelKey]: labelValue };
+
+          expect(matchesLabelSelector(labels, `${labelKey}=${labelValue}`)).toBe(true);
+          expect(matchesLabelSelector(labels, `${labelKey} in (${labelValue})`)).toBe(true);
+          expect(matchesLabelSelector(labels, `${labelKey}!=${labelValue}`)).toBe(false);
+          expect(matchesLabelSelector(labels, `${labelKey} notin (${labelValue})`)).toBe(false);
+        })
+      );
+    });
+
+    it('treats conjunction order as irrelevant', () => {
+      fc.assert(
+        fc.property(value, value, (first, second) => {
+          const labels = { first, second };
+          const forward = `first=${first},second in (${second})`;
+          const reversed = `second in (${second}),first=${first}`;
+
+          expect(matchesLabelSelector(labels, forward)).toBe(true);
+          expect(matchesLabelSelector(labels, reversed)).toBe(true);
+        })
+      );
+    });
+
+    it('handles generated int64 comparisons without precision loss', () => {
+      fc.assert(
+        fc.property(fc.bigInt({ min: BigInt(0), max: BigInt('9223372036854775806') }), integer => {
+          const labelValue = integer.toString();
+          const greater = (integer + BigInt(1)).toString();
+
+          expect(matchesLabelSelector({ x: labelValue }, `x<${greater}`)).toBe(true);
+          expect(matchesLabelSelector({ x: greater }, `x>${labelValue}`)).toBe(true);
+          expect(matchesLabelSelector({ x: labelValue }, `x>${labelValue}`)).toBe(false);
+        })
+      );
+    });
+
+    it('always fails malformed generated strings without throwing', () => {
+      fc.assert(
+        fc.property(fc.string({ maxLength: 128 }), selector => {
+          expect(() => matchesLabelSelector({ a: 'b' }, selector)).not.toThrow();
+          expect(typeof matchesLabelSelector({ a: 'b' }, selector)).toBe('boolean');
+        })
+      );
     });
   });
 });

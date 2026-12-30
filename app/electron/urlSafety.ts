@@ -24,6 +24,8 @@
  * normalizes the scheme so casing variants like "HTTPS:" cannot slip past.
  */
 
+const URL_CONTROL_CHARACTERS = /[\u0000-\u0020\u007f]/;
+
 /**
  * Returns true only for absolute http/https URLs, the ones safe to hand to
  * `shell.openExternal`.
@@ -34,6 +36,9 @@
  */
 export function isSafeExternalUrl(url: string): boolean {
   try {
+    if (URL_CONTROL_CHARACTERS.test(url)) {
+      return false;
+    }
     const parsed = new URL(url);
 
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -56,6 +61,9 @@ export function isSafeExternalUrl(url: string): boolean {
  */
 export function isAppUrl(url: string, startUrl: string): boolean {
   try {
+    if (URL_CONTROL_CHARACTERS.test(url) || URL_CONTROL_CHARACTERS.test(startUrl)) {
+      return false;
+    }
     const parsed = new URL(url);
     const appUrl = new URL(startUrl);
 
@@ -78,13 +86,11 @@ export function isAppUrl(url: string, startUrl: string): boolean {
       return false;
     }
 
-    if (parsed.protocol === 'file:') {
-      // Sibling paths inside appDir must not contain encoded separators (%2f, %5c),
-      // encoded dots (%2e), or double-encoding (%25) that would escape appDir when resolved.
-      const relative = parsed.pathname.slice(appDir.length);
-      if (/%(?:2f|5c|2e|25)/i.test(relative)) {
-        return false;
-      }
+    // A server or filesystem may decode reserved path bytes after the URL
+    // parser has checked the lexical prefix. Reject them for every scheme.
+    const relative = parsed.pathname.slice(appDir.length);
+    if (/%(?:2f|5c|2e|25)/i.test(relative)) {
+      return false;
     }
 
     return true;

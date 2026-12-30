@@ -708,6 +708,33 @@ describe('managed desktop policy', () => {
     });
   });
 
+  it('preserves Windows environment casing as an explicit policy override', () => {
+    const variants = [
+      'HEADLAMP_CONFIG_LOG_LEVEL',
+      'headlamp_config_log_level',
+      'Headlamp_Config_Log_Level',
+      'HeAdLaMp_CoNfIg_lOg_LeVeL',
+    ];
+
+    for (const [index, envKey] of variants.entries()) {
+      const result = applyManagedBackendPolicy(
+        { source: 'managed-file', backend: { 'log-level': 'warn' } },
+        { [envKey]: `user-${index}` },
+        [],
+        'win32'
+      );
+
+      expect(result.environment[envKey]).toBe(`user-${index}`);
+      expect(result.environment.HEADLAMP_CONFIG_LOG_LEVEL).toBe(
+        envKey === 'HEADLAMP_CONFIG_LOG_LEVEL' ? `user-${index}` : undefined
+      );
+      expect(result.diagnostics).toContainEqual({
+        key: 'backend.log-level',
+        source: 'environment',
+      });
+    }
+  });
+
   it('uses the last value when a string backend option is repeated on the command line', () => {
     const spawn = vi.fn(() => ({ pid: 7 } as any));
     const launch = spawnBackendWithManagedPolicy(
