@@ -25,11 +25,19 @@ import (
 func TestSameOriginAcceptsExplicitDefaultPort(t *testing.T) {
 	t.Parallel()
 
-	expected := mustParseOrigin(t, "http://a")
-	actual := mustParseOrigin(t, "http://a:80")
-
-	if !sameOrigin(expected, actual) {
-		t.Fatal("URLs differing only by an explicit default port are not the same origin")
+	for _, test := range []struct {
+		expected string
+		actual   string
+	}{
+		{"http://a", "http://a:80"},
+		{"http://a", "http://a:080"},
+		{"https://a", "https://a:0443"},
+	} {
+		expected := mustParseOrigin(t, test.expected)
+		actual := mustParseOrigin(t, test.actual)
+		if !sameOrigin(expected, actual) {
+			t.Fatalf("URLs %q and %q are not recognized as the same origin", expected, actual)
+		}
 	}
 }
 

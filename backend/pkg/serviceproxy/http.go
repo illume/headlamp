@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,6 +81,11 @@ func sameOrigin(expected, actual *url.URL) bool {
 
 func effectivePort(u *url.URL) string {
 	if port := u.Port(); port != "" {
+		parsed, err := strconv.ParseUint(port, 10, 16)
+		if err == nil {
+			return strconv.FormatUint(parsed, 10)
+		}
+
 		return port
 	}
 
