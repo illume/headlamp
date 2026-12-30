@@ -74,7 +74,23 @@ func HTTPGetStream(ctx context.Context, uri string, w http.ResponseWriter) error
 func sameOrigin(expected, actual *url.URL) bool {
 	return expected != nil && actual != nil &&
 		strings.EqualFold(expected.Scheme, actual.Scheme) &&
-		strings.EqualFold(expected.Host, actual.Host)
+		strings.EqualFold(expected.Hostname(), actual.Hostname()) &&
+		effectivePort(expected) == effectivePort(actual)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+
+	switch {
+	case strings.EqualFold(u.Scheme, "http"):
+		return "80"
+	case strings.EqualFold(u.Scheme, "https"):
+		return "443"
+	default:
+		return ""
+	}
 }
 
 func setResponseSecurityHeaders(w http.ResponseWriter) {
