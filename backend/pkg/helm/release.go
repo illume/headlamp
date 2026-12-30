@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1221,7 +1222,33 @@ func chartDownloadCredentialsAreAllowed(
 	}
 
 	return options.PassCredentialsAll ||
-		(repositoryURL.Scheme == chartTarget.Scheme && repositoryURL.Host == chartTarget.Host), nil
+		sameChartDownloadOrigin(repositoryURL, chartTarget), nil
+}
+
+func sameChartDownloadOrigin(left, right *url.URL) bool {
+	return strings.EqualFold(left.Scheme, right.Scheme) &&
+		strings.EqualFold(left.Hostname(), right.Hostname()) &&
+		chartDownloadOriginPort(left) == chartDownloadOriginPort(right)
+}
+
+func chartDownloadOriginPort(target *url.URL) string {
+	if port := target.Port(); port != "" {
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err == nil {
+			return strconv.FormatUint(number, 10)
+		}
+
+		return port
+	}
+
+	switch strings.ToLower(target.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
 }
 
 // verifyUserTimeout bounds the whoami request, so an unreachable API server

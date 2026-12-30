@@ -87,8 +87,9 @@ export const pluginConfigSlice = createSlice({
       state,
       action: PayloadAction<{ configKey: string; payload: { [key: string]: any } }>
     ) {
-      state[action.payload.configKey] = action.payload.payload;
-      debouncedSetItemInLocalStorage(PLUGIN_CONFIG_KEY, JSON.stringify(state));
+      const next = { ...state, [action.payload.configKey]: action.payload.payload };
+      debouncedSetItemInLocalStorage(PLUGIN_CONFIG_KEY, JSON.stringify(next));
+      return next;
     },
 
     /**
@@ -103,11 +104,18 @@ export const pluginConfigSlice = createSlice({
       state,
       action: PayloadAction<{ configKey: string; payload: { [key: string]: any } }>
     ) {
-      state[action.payload.configKey] = {
-        ...state[action.payload.configKey],
-        ...action.payload.payload,
+      const current = Object.prototype.hasOwnProperty.call(state, action.payload.configKey)
+        ? state[action.payload.configKey]
+        : undefined;
+      const next = {
+        ...state,
+        [action.payload.configKey]: {
+          ...current,
+          ...action.payload.payload,
+        },
       };
-      debouncedSetItemInLocalStorage(PLUGIN_CONFIG_KEY, JSON.stringify(state));
+      debouncedSetItemInLocalStorage(PLUGIN_CONFIG_KEY, JSON.stringify(next));
+      return next;
     },
   },
 });

@@ -134,6 +134,16 @@ describe('MultiPluginManagement', () => {
         });
       }
       test.each([
+        'https://artifacthub.io/packages/..',
+        'https://artifacthub.io/packages/headlamp/example/..',
+        'https://artifacthub.io/packages/headlamp/example/%2e%2e',
+      ])('rejects normalized Artifact Hub source %j', async source => {
+        config({ source });
+        await expect(installer.validateConfig(configPath)).rejects.toThrow(
+          /Configuration validation failed/
+        );
+      });
+      test.each([
         '0.0.0',
         '1.2.3',
         '12.34.56',

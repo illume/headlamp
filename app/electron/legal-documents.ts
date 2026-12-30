@@ -100,7 +100,7 @@ export function getLegalDocuments(packageConfig: unknown): LegalDocument[] {
 export function getLegalDocumentsResourcePath(
   isDevelopment: boolean,
   resourcesPath: string,
-  cwd: string = process.cwd()
+  cwd: string = process.cwd(),
 ): string {
   return isDevelopment ? path.resolve(cwd) : resourcesPath;
 }
@@ -130,7 +130,7 @@ export function loadLegalDocuments(packagePath: string): LegalDocument[] {
 export function readLegalDocument(
   resourcesPath: string,
   documents: LegalDocument[],
-  id: unknown
+  id: unknown,
 ): LegalDocumentResult {
   const document = typeof id === 'string' ? documents.find(item => item.id === id) : undefined;
   if (!document) {
@@ -138,8 +138,9 @@ export function readLegalDocument(
   }
 
   try {
-    const filePath = path.resolve(resourcesPath, document.file);
-    const relativePath = path.relative(path.resolve(resourcesPath), filePath);
+    const resourcesRoot = path.resolve(resourcesPath);
+    const filePath = path.resolve(resourcesRoot, document.file);
+    const relativePath = path.relative(resourcesRoot, filePath);
     if (
       relativePath === '..' ||
       relativePath.startsWith(`..${path.sep}`) ||
@@ -147,7 +148,17 @@ export function readLegalDocument(
     ) {
       return { success: false, error: 'Invalid legal document path' };
     }
-    return { success: true, content: fs.readFileSync(filePath, 'utf8') };
+    const canonicalRoot = fs.realpathSync(resourcesRoot);
+    const canonicalFile = fs.realpathSync(filePath);
+    const canonicalRelativePath = path.relative(canonicalRoot, canonicalFile);
+    if (
+      canonicalRelativePath === '..' ||
+      canonicalRelativePath.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(canonicalRelativePath)
+    ) {
+      return { success: false, error: 'Invalid legal document path' };
+    }
+    return { success: true, content: fs.readFileSync(canonicalFile, 'utf8') };
   } catch {
     return { success: false, error: 'Unable to read legal document' };
   }

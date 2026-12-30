@@ -97,12 +97,14 @@ try {
       filter: src => {
         // Skip node_modules, dist, and other build artifacts
         const relativePath = path.relative(sourcePath, src);
-        if (relativePath.includes('node_modules')) return false;
-        if (relativePath.includes('dist')) return false;
-        if (relativePath.includes('.git')) return false;
-        if (relativePath.includes('.eslintcache')) return false;
-        if (relativePath.includes('storybook-static')) return false;
-        if (relativePath.includes('package-lock.json')) return false;
+        const pathSegments = relativePath.split(path.sep);
+        if (
+          pathSegments.some(segment =>
+            ['node_modules', 'dist', '.git', '.eslintcache', 'storybook-static'].includes(segment)
+          )
+        )
+          return false;
+        if (path.basename(relativePath) === 'package-lock.json') return false;
         return true;
       },
     });

@@ -292,3 +292,27 @@ func FuzzCacheKeyFieldBoundaries(f *testing.F) {
 		}
 	})
 }
+
+func FuzzDiscovererRejectsEntryAtExpiry(f *testing.F) {
+	f.Add("key")
+
+	f.Fuzz(func(t *testing.T, key string) {
+		if len(key) > 4096 {
+			t.Skip()
+		}
+
+		now := time.Unix(100, 0)
+		discoverer := New()
+		discoverer.now = func() time.Time { return now }
+		discoverer.cache = map[string]cacheEntry{
+			key: {
+				result:    Result{Status: StatusAll},
+				expiresAt: now,
+			},
+		}
+
+		if _, ok := discoverer.cached(key); ok {
+			t.Fatalf("cache entry %q remained valid at its expiry", key)
+		}
+	})
+}

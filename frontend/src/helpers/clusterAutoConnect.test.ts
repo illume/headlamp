@@ -15,6 +15,7 @@
  */
 
 import { act, renderHook } from '@testing-library/react';
+import * as fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getAutoConnectClusterNames, useAutoConnectClusters } from './clusterAutoConnect';
 import { getRecentClusters, setRecentCluster } from './recentClusters';
@@ -52,6 +53,20 @@ describe('clusterAutoConnect', () => {
   });
 
   describe('useAutoConnectClusters', () => {
+    it('ignores non-string values in stored session connections', () => {
+      fc.assert(
+        fc.property(
+          fc.oneof(fc.integer(), fc.boolean(), fc.constant(null), fc.constant({})),
+          value => {
+            sessionStorage.setItem('session_connected_clusters', JSON.stringify(['valid', value]));
+            const { result } = renderHook(() => useAutoConnectClusters([]));
+            expect([...result.current.connectedClusters]).toEqual(['valid']);
+          },
+        ),
+        { seed: 1205, examples: [[0]] },
+      );
+    });
+
     it('connects only to recently-used clusters by default', () => {
       setRecentCluster('b');
 

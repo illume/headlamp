@@ -42,7 +42,7 @@ const routesSlice = createSlice({
      * Adds or updates a route in the state.
      */
     setRoute(state, action: PayloadAction<Route>) {
-      state.routes[action.payload.path] = action.payload;
+      state.routes = { ...state.routes, [action.payload.path]: action.payload };
     },
 
     /**

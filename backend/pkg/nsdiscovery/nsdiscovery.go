@@ -227,7 +227,7 @@ func (d *Discoverer) cached(key string) (Result, bool) {
 	defer d.mu.Unlock()
 
 	entry, ok := d.cache[key]
-	if !ok || d.timeNow().After(entry.expiresAt) {
+	if !ok || !d.timeNow().Before(entry.expiresAt) {
 		return Result{}, false
 	}
 

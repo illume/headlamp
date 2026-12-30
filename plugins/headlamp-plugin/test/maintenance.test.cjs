@@ -143,6 +143,7 @@ test('official-plugin fetch copies only source, cleans a successful checkout and
           const checkout = args.at(-1);
           for (const file of [
             'demo/src/index.tsx',
+            'demo/src/distinctive.txt',
             'demo/node_modules/x',
             'demo/dist/x',
             'demo/.git/x',
@@ -159,6 +160,7 @@ test('official-plugin fetch copies only source, cleans a successful checkout and
   };
   load('scripts/fetch-official-plugins.js', options);
   assert.ok(fs.existsSync(path.join(sdk, 'official-plugins/demo/src/index.tsx')));
+  assert.ok(fs.existsSync(path.join(sdk, 'official-plugins/demo/src/distinctive.txt')));
   assert.deepEqual(fs.readdirSync(path.join(sdk, 'official-plugins/demo')), ['src']);
   assert.ok(!fs.existsSync(path.join(sdk, '.temp-official-plugins')));
   assert.throws(() => load('scripts/fetch-official-plugins.js', options), /exit:0/);

@@ -169,6 +169,7 @@ function createViteTestConfiguration(base, value) {
       include: options.include,
       exclude: options.exclude,
       environment: options.environment === 'dom' ? 'jsdom' : 'node',
+      watch: options.watch,
     },
   };
 }

@@ -107,6 +107,42 @@ const pluginNameSchema = {
   pattern: '^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?(?![\\s\\S])',
   minLength: 1,
 };
+
+function isArtifactHubPluginSource(source: string): boolean {
+  const prefix = 'https://artifacthub.io/packages/headlamp/';
+  if (!source.startsWith(prefix)) return false;
+  try {
+    const url = new URL(source);
+    if (
+      url.origin !== 'https://artifacthub.io' ||
+      url.username ||
+      url.password
+    ) {
+      return false;
+    }
+    const rawPath = source
+      .slice('https://artifacthub.io'.length)
+      .split(/[?#]/, 1)[0]
+      .replace(/\/$/, '');
+    const segments = rawPath.split('/');
+    if (
+      segments.length !== 5 ||
+      segments[1] !== 'packages' ||
+      segments[2] !== 'headlamp' ||
+      !segments[3] ||
+      !segments[4]
+    ) {
+      return false;
+    }
+    return segments.slice(3).every(segment => {
+      const decoded = decodeURIComponent(segment);
+      return decoded !== '.' && decoded !== '..' && !/[/\\\0-\x1f\x7f]/.test(decoded);
+    });
+  } catch {
+    return false;
+  }
+}
+
 // Plugin configuration schema
 const pluginConfigSchema = {
   type: 'object',
@@ -121,7 +157,7 @@ const pluginConfigSchema = {
           name: pluginNameSchema,
           source: {
             type: 'string',
-            pattern: '^https://artifacthub\\.io/packages/[^\\s]+$',
+            format: 'artifact-hub-plugin',
           },
           version: {
             type: 'string',
@@ -155,6 +191,7 @@ const pluginConfigSchema = {
 };
 
 const ajv = new Ajv({ allErrors: true });
+ajv.addFormat('artifact-hub-plugin', isArtifactHubPluginSource);
 // node-semver accepts a leading "v" and surrounding whitespace; configuration
 // versions must instead be complete, unprefixed SemVer identifiers.
 ajv.addFormat(

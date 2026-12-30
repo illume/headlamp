@@ -126,6 +126,11 @@ func VerifyUserWithClient(ctx context.Context, cs kubernetes.Interface) (string,
 // ErrNoBearerToken only when requireBearerToken is true, and rejects malformed or
 // non-Bearer authorization instead of treating it as absent.
 func helmRequestBearerToken(r *http.Request, requireBearerToken bool) (string, error) {
+	authorizationValues := r.Header.Values("Authorization")
+	if len(authorizationValues) > 1 {
+		return "", ErrInvalidAuthorization
+	}
+
 	authorization := strings.TrimSpace(r.Header.Get("Authorization"))
 	if authorization == "" && requireBearerToken {
 		return "", ErrNoBearerToken

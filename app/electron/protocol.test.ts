@@ -37,7 +37,7 @@ describe('getProtocolScheme', () => {
 
   it('uses the first scheme when the product registers several', () => {
     expect(getProtocolScheme(manifestWithSchemes(['my-desktop', 'legacy-desktop']))).toBe(
-      'my-desktop'
+      'my-desktop',
     );
   });
 
@@ -45,14 +45,14 @@ describe('getProtocolScheme', () => {
     'falls back for product metadata without protocols: %j',
     buildManifest => {
       expect(getProtocolScheme(buildManifest)).toBe('headlamp');
-    }
+    },
   );
 
   it.each([undefined, null, [], 'my-desktop', [1], [''], [null]])(
     'falls back for an unusable schemes value: %j',
     schemes => {
       expect(getProtocolScheme(manifestWithSchemes(schemes))).toBe('headlamp');
-    }
+    },
   );
 
   it('ignores a top-level protocolScheme key that packaging never registers', () => {
@@ -63,14 +63,14 @@ describe('getProtocolScheme', () => {
     'falls back for an invalid protocol: %s',
     scheme => {
       expect(getProtocolScheme(manifestWithSchemes([scheme]))).toBe('headlamp');
-    }
+    },
   );
 
   it.each(['desktop+auth', 'desktop.auth', 'desktop-auth'])(
     'accepts URL scheme punctuation: %s',
     scheme => {
       expect(getProtocolScheme(manifestWithSchemes([scheme]))).toBe(scheme);
-    }
+    },
   );
 });
 
@@ -109,7 +109,7 @@ describe('isProtocolUrl', () => {
     'accepts a URL for the configured protocol: %s',
     value => {
       expect(isProtocolUrl(value, 'my-desktop')).toBe(true);
-    }
+    },
   );
 
   it.each([
@@ -119,8 +119,14 @@ describe('isProtocolUrl', () => {
     'my-desktop:cluster',
     'my-desktop://',
     'my-desktop://user@cluster',
+    '\tmy-desktop://cluster',
+    'my-desktop://cluster\t',
   ])('rejects malformed URLs, other protocols, and hostless URLs: %s', value => {
     expect(isProtocolUrl(value, 'my-desktop')).toBe(false);
+  });
+
+  it('rejects controls that the URL parser would otherwise strip', () => {
+    expect(isProtocolUrl('my-desktop://cluster\0', 'my-desktop')).toBe(false);
   });
 
   it('matches protocol casing independently of the URL spelling', () => {
@@ -137,13 +143,13 @@ describe('isProtocolUrl', () => {
 describe('findProtocolUrl', () => {
   it('finds a configured protocol URL among process arguments', () => {
     expect(
-      findProtocolUrl(['electron', '.', '--flag', 'my-desktop://cluster?name=local'], 'my-desktop')
+      findProtocolUrl(['electron', '.', '--flag', 'my-desktop://cluster?name=local'], 'my-desktop'),
     ).toBe('my-desktop://cluster?name=local');
   });
 
   it('ignores malformed URLs and URLs for other protocols', () => {
     expect(
-      findProtocolUrl(['electron', '.', 'not a URL', 'headlamp://cluster'], 'my-desktop')
+      findProtocolUrl(['electron', '.', 'not a URL', 'headlamp://cluster'], 'my-desktop'),
     ).toBeUndefined();
   });
 });

@@ -118,6 +118,13 @@ export const imported = translate();`;
   );
 });
 
+test('Vite test configuration preserves the configured watch mode', () => {
+  const { createViteTestConfiguration } = load('bin/test-config.js');
+
+  assert.equal(createViteTestConfiguration({}, { watch: true }).test.watch, true);
+  assert.equal(createViteTestConfiguration({}, { watch: false }).test.watch, false);
+});
+
 test('Vite configuration keeps external globals and k8s aliases compatible with plugin consumers', () => {
   const marker = () => ({});
   const config = load('config/vite.config.mjs', {

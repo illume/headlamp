@@ -15,6 +15,7 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
+import * as fc from 'fast-check';
 import type { Route } from '../lib/router/Route';
 import routesReducer, { setRoute, setRouteFilter } from './routesSlice';
 
@@ -34,6 +35,23 @@ describe('routesSlice', () => {
   });
 
   describe('setRoute', () => {
+    it('stores route paths as own properties for prototype-like names', () => {
+      fc.assert(
+        fc.property(fc.constantFrom('__proto__', 'constructor', 'toString'), path => {
+          const route: Route = {
+            path,
+            component: () => <div>Test</div>,
+            sidebar: null,
+          };
+          store.dispatch(setRoute(route));
+          const routes = store.getState().routes.routes;
+          expect(Object.prototype.hasOwnProperty.call(routes, path)).toBe(true);
+          expect(routes[path]).toEqual(route);
+        }),
+        { seed: 1201, examples: [['__proto__']] },
+      );
+    });
+
     it('should add a new route to the state', () => {
       const testRoute: Route = {
         path: '/test',

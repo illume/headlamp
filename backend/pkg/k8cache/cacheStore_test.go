@@ -21,11 +21,43 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/kubernetes-sigs/headlamp/backend/pkg/k8cache"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func FuzzGetResponseBodyRecognizesGzipCase(f *testing.F) {
+	f.Add(true)
+	f.Fuzz(func(t *testing.T, upper bool) {
+		plain := []byte(`{"kind":"Pod"}`)
+		var compressed bytes.Buffer
+		writer := gzip.NewWriter(&compressed)
+		_, err := writer.Write(plain)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+
+		encoding := "gzip"
+		if upper {
+			encoding = "GZip"
+		}
+
+		got, err := k8cache.GetResponseBody(compressed.Bytes(), encoding)
+		require.NoError(t, err)
+		require.Equal(t, string(plain), got)
+
+		headers := http.Header{}
+		headers.Set("Content-Encoding", encoding)
+		headers.Set("Content-Length", strconv.Itoa(compressed.Len()))
+		headers.Set("ETag", `"v1"`)
+		filtered := k8cache.FilterHeaderForCache(headers, encoding)
+		assert.Empty(t, filtered.Get("Content-Encoding"))
+		assert.Empty(t, filtered.Get("Content-Length"))
+		assert.Equal(t, `"v1"`, filtered.Get("ETag"))
+	})
+}
 
 // createGzipPayload creates a gzip-compressed byte slice of the specified uncompressed size using repeated zeros.
 func createGzipPayload(size int) []byte {

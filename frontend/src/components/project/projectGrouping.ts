@@ -126,7 +126,8 @@ export function findProject(
 ): ProjectDefinition | undefined {
   const matchingProjects = projects.filter(project => project.id === name);
   if (projectKey) {
-    return matchingProjects.find(project => project.key === projectKey);
+    const keyed = matchingProjects.find(project => project.key === projectKey);
+    if (keyed) return keyed;
   }
   return matchingProjects.find(project => !project.key) ?? matchingProjects[0];
 }

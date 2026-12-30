@@ -42,3 +42,26 @@ describe.runIf(process.platform === 'linux')('Linux environment paths', () => {
     expect(() => envPaths('../escape')).toThrow('path-safe application name');
   });
 });
+
+describe('Windows environment paths', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('ignores relative application data directories', () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
+    vi.stubEnv('APPDATA', '\\x');
+    vi.stubEnv('LOCALAPPDATA', '\\y');
+
+    try {
+      const paths = envPaths('Headlamp');
+
+      expect(paths.config.startsWith('relative')).toBe(false);
+      expect(paths.data.startsWith('relative')).toBe(false);
+    } finally {
+      Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform });
+    }
+  });
+});

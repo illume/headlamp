@@ -28,6 +28,7 @@ import {
 } from '../src/lib/translations';
 import { getCompletionPercentage, getProgressBar } from '../src/lib/stats';
 import { Translations } from '../src/lib/types';
+import { commandExtract } from '../src/lib/commands';
 
 let testDir = '';
 
@@ -105,6 +106,17 @@ describe('translations module integration tests', () => {
         key4: '',
       });
       assert.equal(Object.keys(empty).length, 2);
+    });
+
+    it('uses the final path component when defaulting an extensionless output filename', () => {
+      const directory = path.join(testDir, 'locale.v2');
+      const input = path.join(directory, 'translation');
+      fs.mkdirSync(directory);
+      fs.writeFileSync(input, JSON.stringify({ missing: '' }));
+
+      commandExtract(testDir, path.relative(testDir, input));
+
+      assert.equal(fs.existsSync(path.join(directory, 'translation_empty.json')), true);
     });
   });
 

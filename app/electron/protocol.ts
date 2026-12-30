@@ -19,6 +19,7 @@ import fs from 'node:fs';
 /** Protocol scheme used when product metadata does not provide a valid override. */
 const DEFAULT_PROTOCOL_SCHEME = 'headlamp';
 const VALID_PROTOCOL_SCHEME = /^[a-z][a-z0-9+.-]*$/i;
+const URL_CONTROL_CHARACTERS = /[\u0000-\u0020\u007f]/;
 
 /**
  * Gets a normalized custom protocol scheme from product metadata.
@@ -83,7 +84,7 @@ export function readProtocolScheme(manifestPath: string): string {
  */
 export function isProtocolUrl(value: string, protocolScheme: string): boolean {
   try {
-    if (!VALID_PROTOCOL_SCHEME.test(protocolScheme)) {
+    if (URL_CONTROL_CHARACTERS.test(value) || !VALID_PROTOCOL_SCHEME.test(protocolScheme)) {
       return false;
     }
     const url = new URL(value);
@@ -107,7 +108,7 @@ export function isProtocolUrl(value: string, protocolScheme: string): boolean {
  */
 export function findProtocolUrl(
   commandLine: readonly string[],
-  protocolScheme: string
+  protocolScheme: string,
 ): string | undefined {
   return commandLine.find(value => isProtocolUrl(value, protocolScheme));
 }

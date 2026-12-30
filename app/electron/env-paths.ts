@@ -62,8 +62,17 @@ function macos(name: string) {
 }
 
 function windows(name: string) {
-  const appData = env.APPDATA || path.join(homedir, 'AppData', 'Roaming');
-  const localAppData = env.LOCALAPPDATA || path.join(homedir, 'AppData', 'Local');
+  const isAbsoluteWindowsPath = (value: string) =>
+    path.win32.isAbsolute(value) &&
+    (/^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]+\\[^\\]+/.test(value));
+  const appData =
+    env.APPDATA && isAbsoluteWindowsPath(env.APPDATA)
+      ? env.APPDATA
+      : path.join(homedir, 'AppData', 'Roaming');
+  const localAppData =
+    env.LOCALAPPDATA && isAbsoluteWindowsPath(env.LOCALAPPDATA)
+      ? env.LOCALAPPDATA
+      : path.join(homedir, 'AppData', 'Local');
 
   return {
     // Data/config/cache/log are invented by me as Windows isn't opinionated about this

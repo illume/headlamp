@@ -69,7 +69,10 @@ export class ConfigStore<T> {
    */
   public get(): T {
     const state: any = store.getState();
-    return state?.pluginConfigs?.[this.configKey] as T;
+    const configs = state?.pluginConfigs;
+    return Object.prototype.hasOwnProperty.call(configs ?? {}, this.configKey)
+      ? (configs[this.configKey] as T)
+      : undefined!;
   }
 
   /**
@@ -82,7 +85,12 @@ export class ConfigStore<T> {
   public useConfig() {
     const configKey = this.configKey; // Capture the configKey for closure
     return function useConfigHook(): T {
-      return useSelector((state: any) => state?.pluginConfigs?.[configKey] as T);
+      return useSelector((state: any) => {
+        const configs = state?.pluginConfigs;
+        return Object.prototype.hasOwnProperty.call(configs ?? {}, configKey)
+          ? (configs[configKey] as T)
+          : undefined!;
+      });
     };
   }
 }

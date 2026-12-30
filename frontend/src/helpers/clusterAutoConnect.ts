@@ -39,7 +39,9 @@ const sessionConnectedStorageKey = 'session_connected_clusters';
 function getSessionConnectedClusters(): string[] {
   try {
     const stored = JSON.parse(sessionStorage.getItem(sessionConnectedStorageKey) || '[]');
-    return Array.isArray(stored) ? stored : [];
+    return Array.isArray(stored)
+      ? stored.filter((name): name is string => typeof name === 'string')
+      : [];
   } catch {
     return [];
   }

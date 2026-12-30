@@ -105,7 +105,14 @@ test('invalid inputs and declined confirmations never dispatch a release workflo
   t.mock.method(inquirer, 'prompt', async () => ({ confirmed: false }));
   await assert.rejects(run('draft', '0.47.0rc1'), /Invalid release version/);
   await assert.rejects(run('upload', '0.47.0'), /required option/);
-  for (const ids of ['0', '12,12', '12,', '12,mac', '1,2,3,4']) {
+  for (const ids of [
+    '0',
+    '12,12',
+    '12,',
+    '12,mac',
+    '1,2,3,4',
+    String(Number.MAX_SAFE_INTEGER + 1),
+  ]) {
     await assert.rejects(run('upload', '0.47.0', '--run-ids', ids), /distinct positive/);
   }
   await run('draft', '0.47.0');

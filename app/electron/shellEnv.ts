@@ -33,14 +33,14 @@ const execFilePromisify = promisify(execFile);
 export function sanitizeExecutableEnvironment(
   environment: NodeJS.ProcessEnv,
   excludedRoots: readonly string[],
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const entries = Object.entries(environment).filter(([key]) => key.toUpperCase() === 'PATH');
   const value =
     entries.find(([key, value]) => key === 'PATH' && value !== undefined)?.[1] ??
     entries.find(([, value]) => value !== undefined)?.[1];
   const sanitized = Object.fromEntries(
-    Object.entries(environment).filter(([key]) => key.toUpperCase() !== 'PATH')
+    Object.entries(environment).filter(([key]) => key.toUpperCase() !== 'PATH'),
   );
   if (value === undefined) {
     return sanitized;
@@ -51,10 +51,14 @@ export function sanitizeExecutableEnvironment(
     PATH: value
       .split(paths.delimiter)
       .map(directory =>
-        platform === 'win32' ? directory.trim().replace(/^"([^"]*)"$/, '$1') : directory
+        platform === 'win32' ? directory.trim().replace(/^"([^"]*)"$/, '$1') : directory,
       )
       .filter(directory => {
-        if (!paths.isAbsolute(directory) || (platform === 'win32' && directory.includes('"'))) {
+        if (
+          directory.includes('\0') ||
+          !paths.isAbsolute(directory) ||
+          (platform === 'win32' && directory.includes('"'))
+        ) {
           return false;
         }
         return excludedRoots.every(root => {
@@ -120,7 +124,7 @@ const executeShellCommand: ShellCommandExecutor = async (file, args, environment
  * @returns A promise that resolves to the shell path.
  */
 export async function getShell(
-  dependencies: ShellLookupDependencies = defaultShellLookupDependencies
+  dependencies: ShellLookupDependencies = defaultShellLookupDependencies,
 ): Promise<string> {
   const shells = ['/bin/zsh', '/bin/bash', '/bin/sh'];
 
@@ -158,7 +162,7 @@ export async function getShellEnv(
     environment: process.env,
     getShell,
     execute: executeShellCommand,
-  }
+  },
 ): Promise<NodeJS.ProcessEnv> {
   const isWindows = dependencies.platform === 'win32';
 

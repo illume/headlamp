@@ -2455,6 +2455,20 @@ func normalizeHost(raw string) string {
 		lower = ip.String()
 	}
 
+	numericPort := port != ""
+	for _, character := range port {
+		if character < '0' || character > '9' {
+			numericPort = false
+			break
+		}
+	}
+
+	if numericPort {
+		if parsed, parseErr := strconv.ParseUint(port, 10, 16); parseErr == nil {
+			port = strconv.FormatUint(parsed, 10)
+		}
+	}
+
 	return net.JoinHostPort(lower, port)
 }
 

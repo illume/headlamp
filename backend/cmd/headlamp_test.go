@@ -6543,6 +6543,25 @@ func TestNormalizeHost(t *testing.T) {
 	}
 }
 
+func FuzzNormalizeHostCanonicalizesPort(f *testing.F) {
+	f.Add(uint8(2), uint16(4466))
+
+	f.Fuzz(func(t *testing.T, padding uint8, port uint16) {
+		if port == 0 || padding > 20 {
+			t.Skip()
+		}
+
+		portText := strconv.Itoa(int(port))
+		padded := strings.Repeat("0", int(padding)) + portText
+		raw := "localhost:" + padded
+		want := "localhost:" + portText
+
+		if got := normalizeHost(raw); got != want {
+			t.Fatalf("normalizeHost(%q) = %q, want %q", raw, got, want)
+		}
+	})
+}
+
 func TestIsLoopbackAddr(t *testing.T) {
 	tests := []struct {
 		addr string
