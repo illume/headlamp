@@ -65,6 +65,9 @@ function extractImages(content) {
 
     const match = instruction.exec(logicalLine);
     if (match) {
+      if (!digestPattern.test(match[3])) {
+        throw new Error(`Malformed pinned image on line ${startLine + 1}: ${logicalLine}`);
+      }
       images.push({
         image: match[2],
         digest: match[3],

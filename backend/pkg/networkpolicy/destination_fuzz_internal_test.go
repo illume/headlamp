@@ -18,6 +18,7 @@ package networkpolicy
 
 import (
 	"net/netip"
+	"strings"
 	"testing"
 )
 
@@ -93,6 +94,39 @@ func FuzzParseAllowances(f *testing.F) {
 		for _, port := range append(DefaultAllowedPorts, allowances.Ports...) {
 			if !policy.AllowsPort(port.First) || !policy.AllowsPort(port.Last) {
 				t.Fatalf("accepted port range %+v is not allowed", port)
+			}
+		}
+	})
+}
+
+func FuzzParseAllowedPortsUsesUnsignedDecimal(f *testing.F) {
+	f.Add("+1")
+	f.Add("1")
+	f.Add("1-2")
+
+	f.Fuzz(func(t *testing.T, value string) {
+		ports, err := ParseAllowedPorts(value)
+		if err != nil {
+			return
+		}
+
+		for _, part := range strings.Split(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+
+			first, last, ranged := strings.Cut(part, "-")
+			if !ranged {
+				last = first
+			}
+
+			for _, endpoint := range []string{strings.TrimSpace(first), strings.TrimSpace(last)} {
+				for _, character := range endpoint {
+					if character < '0' || character > '9' {
+						t.Fatalf("accepted non-decimal port %q in %q as %+v", endpoint, value, ports)
+					}
+				}
 			}
 		}
 	})

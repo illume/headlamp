@@ -224,3 +224,55 @@ func TestRequestHandlerRecordingMethods(t *testing.T) {
 	nilRH.RecordClusterProxyRequestsCount(ctx)
 	nilRH.RecordRequestCount(ctx, req)
 }
+
+type fuzzHeaderRecorder struct {
+	header http.Header
+	codes  []int
+}
+
+func (r *fuzzHeaderRecorder) Header() http.Header {
+	return r.header
+}
+
+func (r *fuzzHeaderRecorder) WriteHeader(code int) {
+	r.codes = append(r.codes, code)
+}
+
+func (r *fuzzHeaderRecorder) Write(body []byte) (int, error) {
+	return len(body), nil
+}
+
+func FuzzResponseWriterCommitsFirstStatus(f *testing.F) {
+	f.Add([]byte{0, 0})
+	f.Add([]byte{1})
+
+	f.Fuzz(func(t *testing.T, operations []byte) {
+		if len(operations) == 0 || len(operations) > 64 {
+			t.Skip()
+		}
+
+		recorder := &fuzzHeaderRecorder{header: make(http.Header)}
+		wrapper := newResponseWriter(recorder)
+
+		for _, operation := range operations {
+			if operation%2 == 0 {
+				wrapper.WriteHeader(http.StatusCreated)
+			} else {
+				wrapper.WriteHeader(http.StatusAccepted)
+			}
+		}
+
+		if len(recorder.codes) != 1 {
+			t.Fatalf("forwarded %d header writes for %d operations, want 1: %v",
+				len(recorder.codes), len(operations), recorder.codes)
+		}
+
+		want := http.StatusCreated
+		if operations[0]%2 != 0 {
+			want = http.StatusAccepted
+		}
+		if recorder.codes[0] != want || wrapper.statusCode != want {
+			t.Fatalf("first status was %d/%d, want %d", recorder.codes[0], wrapper.statusCode, want)
+		}
+	})
+}

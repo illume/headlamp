@@ -318,5 +318,34 @@ describe('Ingress class', () => {
       // Rules object should be reused from cache (same identity)
       expect(rules1).toBe(rules2);
     });
+
+    it('invalidates normalized rules when the source rules are mutated', () => {
+      fc.assert(
+        fc.property(
+          fc.tuple(
+            fc.stringMatching(/^[a-z][a-z0-9-]{0,10}\.example$/),
+            fc.stringMatching(/^[a-z][a-z0-9-]{0,10}\.example$/)
+          ).filter(([first, second]) => first !== second),
+          ([firstHost, secondHost]) => {
+            const data = JSON.parse(JSON.stringify(mockIngressData));
+            data.spec.rules[0].host = firstHost;
+            const ingress = new Ingress(data);
+
+            const first = ingress.getRules();
+            data.spec.rules[0].host = secondHost;
+            const second = ingress.getRules();
+
+            expect(first[0].host).toBe(firstHost);
+            expect(second[0].host).toBe(secondHost);
+            expect(second).not.toBe(first);
+          }
+        ),
+        {
+          seed: 20261230,
+          numRuns: 30,
+          examples: [[['a.example', 'b.example']]],
+        }
+      );
+    });
   });
 });

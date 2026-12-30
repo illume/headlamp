@@ -403,6 +403,53 @@ describe('HPA class', () => {
     );
   });
 
+  it('does not assign a status with a different identity to an earlier spec metric', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/), {
+          minLength: 2,
+          maxLength: 4,
+        }),
+        names => {
+          const specMetrics = names.map(name => ({
+            type: 'Resource',
+            resource: {
+              name,
+              target: { type: 'AverageValue', averageValue: `target-${name}` },
+            },
+          }));
+          const availableName = names[names.length - 1];
+          const hpa = new HPA({
+            ...mockHpaData,
+            spec: { ...mockHpaData.spec, metrics: specMetrics },
+            status: {
+              ...mockHpaData.status,
+              currentMetrics: [
+                {
+                  type: 'Resource',
+                  resource: {
+                    name: availableName,
+                    current: { averageValue: `current-${availableName}` },
+                  },
+                },
+              ],
+            },
+          } as any);
+
+          expect(hpa.metrics(mockT).map(metric => metric.value)).toEqual([
+            ...names.slice(0, -1).map(name => `<unknown>/target-${name}`),
+            `current-${availableName}/target-${availableName}`,
+          ]);
+        }
+      ),
+      {
+        seed: 20261230,
+        numRuns: 50,
+        examples: [[['missing', 'present']]],
+      }
+    );
+  });
+
   it('matches external metrics by selector as well as name', () => {
     const metric = (tenant: string, value: string) => ({
       type: 'External',

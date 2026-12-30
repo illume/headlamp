@@ -287,6 +287,30 @@ plugins:
         `Duplicate plugin sources found: ${PLUGIN_DATA[1].source}`
       );
     });
+
+    it('rejects semantically duplicate Artifact Hub plugin URLs', async () => {
+      const variants = [
+        PLUGIN_DATA[1].source,
+        `${PLUGIN_DATA[1].source}/`,
+        `${PLUGIN_DATA[1].source}?view=1`,
+        `${PLUGIN_DATA[1].source}#install`,
+        PLUGIN_DATA[1].source.replace('headlamp-kubescape-plugin', 'headlamp%2Dkubescape%2Dplugin'),
+      ];
+
+      for (let index = 1; index < variants.length; index++) {
+        const config = {
+          plugins: [
+            { name: 'first-plugin', source: variants[0] },
+            { name: 'second-plugin', source: variants[index] },
+          ],
+        };
+        fs.writeFileSync(configPath, JSON.stringify(config));
+
+        await expect(installer.validateConfig(configPath)).rejects.toThrow(
+          `Duplicate plugin sources found: ${variants[index]}`
+        );
+      }
+    });
   });
 
   describe('dependency handling', () => {

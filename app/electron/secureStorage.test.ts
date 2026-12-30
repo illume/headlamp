@@ -167,6 +167,36 @@ describe('secure storage validation', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it.each(['write', 'sync', 'rename'])(
+    'removes the temporary snapshot after a %s failure',
+    failure => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'headlamp-secure-storage-failure-'));
+      const storagePath = path.join(directory, 'secure-storage.json');
+      const failurePoint =
+        failure === 'write'
+          ? vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+              throw new Error('write failed');
+            })
+          : failure === 'sync'
+          ? vi.spyOn(fs, 'fsyncSync').mockImplementationOnce(() => {
+              throw new Error('sync failed');
+            })
+          : vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+              throw new Error('rename failed');
+            });
+
+      try {
+        expect(() => writeSecureStorageFile(storagePath, { 'plugin:token': 'ciphertext' })).toThrow(
+          `${failure} failed`
+        );
+        expect(fs.readdirSync(directory)).toEqual([]);
+      } finally {
+        failurePoint.mockRestore();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  );
 });
 
 describe('PluginSecureStorage', () => {

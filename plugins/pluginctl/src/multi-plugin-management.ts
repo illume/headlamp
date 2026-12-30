@@ -143,6 +143,15 @@ function isArtifactHubPluginSource(source: string): boolean {
   }
 }
 
+function artifactHubPluginIdentity(source: string): string {
+  const url = new URL(source);
+  return url.pathname
+    .replace(/\/+$/, '')
+    .split('/')
+    .map(segment => decodeURIComponent(segment))
+    .join('/');
+}
+
 // Plugin configuration schema
 const pluginConfigSchema = {
   type: 'object',
@@ -574,10 +583,13 @@ export class MultiPluginManager {
         throw new Error(`Duplicate plugin names found: ${duplicatesNames.join(', ')}`);
       }
       // duplicate sources
-      const sources = config.plugins.map(p => p.source);
+      const sources = config.plugins.map(p => artifactHubPluginIdentity(p.source));
       const duplicateSources = sources.filter((source, index) => sources.indexOf(source) !== index);
       if (duplicateSources.length > 0) {
-        throw new Error(`Duplicate plugin sources found: ${duplicateSources.join(', ')}`);
+        const duplicateSource =
+          config.plugins[sources.lastIndexOf(duplicateSources[0])]?.source ??
+          duplicateSources[0];
+        throw new Error(`Duplicate plugin sources found: ${duplicateSource}`);
       }
       this._checkCircularDependencies(config.plugins);
       return config;

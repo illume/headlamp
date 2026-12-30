@@ -25,6 +25,12 @@ describe('serverForCluster', () => {
     { clusters: 'invalid' },
     { clusters: [null] },
     { clusters: [{ name: 'test', server: 42 }] },
+    { clusters: [{ name: 'test', server: '' }] },
+    { clusters: [{ name: 'test', server: ' ' }] },
+    { clusters: [{ name: 'test', server: 'https://cluster.example ' }] },
+    { clusters: [{ name: 'test', server: 'cluster.example' }] },
+    { clusters: [{ name: 'test', server: 'file:///kubeconfig' }] },
+    { clusters: [{ name: 'test', server: 'javascript:alert(1)' }] },
   ])(
     'reports missing clusters for malformed config %j',
     async body => {
@@ -34,4 +40,17 @@ describe('serverForCluster', () => {
       );
     }
   );
+
+  test.each([
+    'http://127.0.0.1:6443',
+    'https://cluster.example',
+    'https://[2001:db8::1]:6443/api',
+    'https://cluster.example/base/path?watch=true',
+  ])('accepts the absolute API server URL %s', async server => {
+    const request = {
+      get: async () => ({ json: async () => ({ clusters: [{ name: 'test', server }] }) }),
+    };
+
+    await expect(serverForCluster(request, 'test')).resolves.toBe(server);
+  });
 });

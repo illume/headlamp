@@ -175,6 +175,50 @@ describe('MultiServerMCPClient', () => {
     expect(MCP.makeMcpServersFromSettings('/cfg', ['c'])).toEqual({});
   });
 
+  it('skips malformed settings and server entries without throwing', () => {
+    const malformedSettings = [
+      null,
+      false,
+      'enabled',
+      [],
+      {},
+      { enabled: 'true', servers: [] },
+      { enabled: true, servers: 'server' },
+    ];
+    for (const mcp of malformedSettings) {
+      (loadSettings as Mock).mockReturnValue({ mcp });
+      expect(() => MCP.makeMcpServersFromSettings('/cfg', ['cluster'])).not.toThrow();
+      expect(() => MCP.hasClusterDependentServers('/cfg')).not.toThrow();
+    }
+
+    (loadSettings as Mock).mockReturnValue({
+      mcp: {
+        enabled: true,
+        servers: [
+          null,
+          false,
+          'server',
+          { name: 'missing-fields', enabled: true },
+          {
+            name: 'invalid-args',
+            command: 'command',
+            enabled: true,
+            args: 'not-an-array',
+          },
+          {
+            name: 'invalid-arg',
+            command: 'command',
+            enabled: true,
+            args: ['ok', 42],
+          },
+          { name: 'valid', command: 'command', enabled: true, args: ['ok'] },
+        ],
+      },
+    });
+    expect(Object.keys(MCP.makeMcpServersFromSettings('/cfg', ['cluster']))).toEqual(['valid']);
+    expect(MCP.hasClusterDependentServers('/cfg')).toBe(false);
+  });
+
   it('keeps prototype-like server names as ordinary entries', () => {
     (loadSettings as Mock).mockReturnValue({
       mcp: {

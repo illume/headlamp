@@ -280,6 +280,33 @@ function currentMetricMatches(
   }
 }
 
+function currentMetricHasIdentity(status: CurrentMetricStatus): boolean {
+  switch (status.type) {
+    case 'Resource':
+      return typeof status.resource?.name === 'string';
+    case 'ContainerResource':
+      return (
+        typeof status.containerResource?.name === 'string' &&
+        typeof status.containerResource.container === 'string'
+      );
+    case 'External':
+    case 'Pods':
+      return (
+        typeof (status.type === 'External' ? status.external?.metric : status.pods?.metric)?.name ===
+        'string'
+      );
+    case 'Object':
+      return (
+        typeof status.object?.metric.name === 'string' &&
+        typeof status.object.describedObject?.apiVersion === 'string' &&
+        typeof status.object.describedObject.kind === 'string' &&
+        typeof status.object.describedObject.name === 'string'
+      );
+    default:
+      return false;
+  }
+}
+
 class HPA extends KubeObject<KubeHPA> {
   static kind = 'HorizontalPodAutoscaler';
   static apiName = 'horizontalpodautoscalers';
@@ -317,8 +344,13 @@ class HPA extends KubeObject<KubeHPA> {
       const typeIndexes = remainingStatuses
         .map((status, index) => (status.type === spec.type ? index : -1))
         .filter(index => index !== -1);
+      const fallbackIndex = typeIndexes.length === 1 ? typeIndexes[0] : -1;
       const statusIndex =
-        exactIndex !== -1 ? exactIndex : typeIndexes.length === 1 ? typeIndexes[0] : -1;
+        exactIndex !== -1
+          ? exactIndex
+          : fallbackIndex !== -1 && !currentMetricHasIdentity(remainingStatuses[fallbackIndex])
+          ? fallbackIndex
+          : -1;
       const [status] = statusIndex === -1 ? [] : remainingStatuses.splice(statusIndex, 1);
       switch (spec.type) {
         case 'External':

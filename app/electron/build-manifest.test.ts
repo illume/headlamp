@@ -642,6 +642,24 @@ describe('product metadata', () => {
     });
   });
 
+  it.each([`example-/desktop`, `${'a'.repeat(40)}/desktop`, `example/${'a'.repeat(101)}`])(
+    'rejects an invalid release repository boundary: %s',
+    releaseRepository => {
+      expect(() => applyProductMetadata({}, { product: { releaseRepository } })).toThrow(
+        'GitHub owner/name pair'
+      );
+    }
+  );
+
+  it('accepts release repository fields at GitHub length limits', () => {
+    const releaseRepository = `${'a'.repeat(39)}/${'b'.repeat(100)}`;
+    const config = applyProductMetadata<Record<string, unknown>>(
+      {},
+      { product: { releaseRepository } }
+    );
+    expect(config.extraMetadata).toBeDefined();
+  });
+
   it('preserves the configuration when product metadata is absent', () => {
     const defaults = { appId: 'io.headlamp', productName: 'Headlamp' };
 

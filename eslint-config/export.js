@@ -28,7 +28,11 @@ function parseConfig(source) {
 }
 
 function exportConfig(config) {
-  return `module.exports = ${JSON.stringify(parseConfig(config), null, '  ')};`;
+  const serialized = JSON.stringify(parseConfig(config), null, '  ').replace(
+    /"__proto__":/g,
+    '["__proto__"]:'
+  );
+  return `module.exports = ${serialized};`;
 }
 
 if (require.main === module) {

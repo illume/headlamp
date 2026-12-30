@@ -16,6 +16,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const vm = require('node:vm');
 const { exportConfig, parseConfig } = require('./export');
 
 test('ESLint YAML export requires an object configuration', () => {
@@ -27,4 +28,26 @@ test('ESLint YAML export requires an object configuration', () => {
 test('ESLint YAML export preserves nested configuration', () => {
   const output = exportConfig('rules:\n  eqeqeq: error\n');
   assert.equal(output, 'module.exports = {\n  "rules": {\n    "eqeqeq": "error"\n  }\n};');
+});
+
+test('ESLint YAML export preserves __proto__ keys as own properties', () => {
+  for (const depth of [0, 1, 2, 4]) {
+    let source = '__proto__: safe\n';
+    for (let index = 0; index < depth; index++) {
+      source = `level${index}:\n${source
+        .split('\n')
+        .map(line => (line ? `  ${line}` : line))
+        .join('\n')}`;
+    }
+
+    const module = { exports: undefined };
+    vm.runInNewContext(exportConfig(source), { module });
+    let actual = module.exports;
+    for (let index = depth - 1; index >= 0; index--) {
+      actual = actual[`level${index}`];
+    }
+
+    assert.equal(Object.prototype.hasOwnProperty.call(actual, '__proto__'), true);
+    assert.equal(actual.__proto__, 'safe');
+  }
 });

@@ -99,9 +99,20 @@ export async function serverForCluster(
   if (
     !cluster ||
     typeof (cluster as { server?: unknown }).server !== 'string' ||
-    !(cluster as { server: string }).server
+    !(cluster as { server: string }).server ||
+    (cluster as { server: string }).server.trim() !== (cluster as { server: string }).server
   ) {
     throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
   }
-  return (cluster as { server: string }).server;
+  const server = (cluster as { server: string }).server;
+  let url: URL;
+  try {
+    url = new URL(server);
+  } catch {
+    throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`Cluster ${clusterName} did not expose a server in /config`);
+  }
+  return server;
 }

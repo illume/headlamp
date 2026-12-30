@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -141,6 +142,44 @@ func FuzzValidateBaseURL(f *testing.F) {
 		for _, segment := range strings.Split(value, "/") {
 			if segment == "." || segment == ".." {
 				t.Fatalf("accepted base URL %q with dot segment %q", value, segment)
+			}
+		}
+	})
+}
+
+func FuzzValidateAPIProxyURL(f *testing.F) {
+	f.Add("http://@h")
+	f.Add("http://h?q")
+	f.Add("http://h#")
+	f.Add("http://h:")
+	f.Add("http://h:0")
+	f.Add("http://h:65536")
+	f.Add("https://proxy.example.com/kubernetes")
+
+	f.Fuzz(func(t *testing.T, value string) {
+		config := Config{
+			OidcAPIProxy:     value,
+			OidcClientID:     "client",
+			OidcIdpIssuerURL: "https://issuer.example.com",
+		}
+		if config.validateAPIProxy() != nil {
+			return
+		}
+
+		parsed, err := url.Parse(value)
+		if err != nil {
+			t.Fatalf("accepted proxy URL %q does not parse: %v", value, err)
+		}
+
+		if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery ||
+			strings.Contains(value, "#") || parsed.Opaque != "" || strings.HasSuffix(parsed.Host, ":") {
+			t.Fatalf("accepted proxy URL %q contains an unsafe authority component", value)
+		}
+
+		if port := parsed.Port(); port != "" {
+			number, err := strconv.ParseUint(port, 10, 16)
+			if err != nil || number == 0 {
+				t.Fatalf("accepted proxy URL %q with invalid port %q", value, port)
 			}
 		}
 	})

@@ -18,6 +18,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -63,4 +64,45 @@ func TestCacheEvictionPanicRecovery(t *testing.T) {
 	case <-time.After(500 * time.Millisecond):
 		t.Fatal("cleanup goroutine died or stopped processing evictions after panic")
 	}
+}
+
+func FuzzCacheHonorsCanceledContext(f *testing.F) {
+	f.Add("", "")
+
+	f.Fuzz(func(t *testing.T, key, value string) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		c := &cache[string]{
+			store: map[string]cacheValue[string]{
+				key: {value: value},
+			},
+		}
+
+		operations := []func() error{
+			func() error { return c.Set(ctx, key, value) },
+			func() error { return c.SetWithTTL(ctx, key, value, time.Minute) },
+			func() error { return c.UpdateIf(ctx, key, value, func(string) bool { return true }) },
+			func() error { return c.Delete(ctx, key) },
+			func() error {
+				_, err := c.Get(ctx, key)
+				return err
+			},
+			func() error {
+				_, err := c.GetAll(ctx, nil)
+				return err
+			},
+			func() error { return c.UpdateTTL(ctx, key, time.Minute) },
+		}
+
+		for _, operation := range operations {
+			if err := operation(); !errors.Is(err, context.Canceled) {
+				t.Fatalf("operation with canceled context returned %v, want %v", err, context.Canceled)
+			}
+		}
+
+		if got := c.store[key].value; got != value {
+			t.Fatalf("canceled operations changed stored value to %q, want %q", got, value)
+		}
+	})
 }

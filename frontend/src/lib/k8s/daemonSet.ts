@@ -48,7 +48,6 @@ class DaemonSet extends KubeObject<KubeDaemonSet> {
   static apiName = 'daemonsets';
   static apiVersion = 'apps/v1';
   static isNamespaced = true;
-  private revisionHistoryCache?: { resourceVersion?: string; history: RevisionInfo[] };
 
   get spec() {
     return this.jsonData.spec;
@@ -221,10 +220,6 @@ class DaemonSet extends KubeObject<KubeDaemonSet> {
 
       const result = await jsonPatch(url, patchOperations, true, { cluster: this.cluster });
 
-      if (!dryRun) {
-        this.revisionHistoryCache = undefined;
-      }
-
       return {
         success: true,
         message: dryRun
@@ -247,12 +242,6 @@ class DaemonSet extends KubeObject<KubeDaemonSet> {
    * Returns a list of RevisionInfo objects sorted by revision number (descending).
    */
   async getRevisionHistory(): Promise<RevisionInfo[]> {
-    const resourceVersion = this.metadata?.resourceVersion;
-    const cachedHistory = this.revisionHistoryCache;
-    if (cachedHistory && cachedHistory.resourceVersion === resourceVersion) {
-      return cachedHistory.history;
-    }
-
     const revisions = await this.getOwnedControllerRevisions();
 
     // Determine the current revision (highest revision number)
@@ -275,11 +264,6 @@ class DaemonSet extends KubeObject<KubeDaemonSet> {
         podTemplate: template,
       };
     });
-
-    this.revisionHistoryCache = {
-      resourceVersion,
-      history,
-    };
 
     return history;
   }

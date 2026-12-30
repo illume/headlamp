@@ -79,12 +79,20 @@ func (c *cache[T]) Set(ctx context.Context, key string, value T) error {
 
 // UpdateIf replaces a live entry only if it still matches the caller's expected value.
 func (c *cache[T]) UpdateIf(ctx context.Context, key string, value T, matches func(T) bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	if matches == nil {
 		return errors.New("cache update matcher is required")
 	}
 
 	c.lock.Lock()
 	defer c.lock.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	current, ok := c.store[key]
 	if !ok || (!current.expiresAt.IsZero() && !current.expiresAt.After(time.Now())) {
@@ -103,8 +111,16 @@ func (c *cache[T]) UpdateIf(ctx context.Context, key string, value T, matches fu
 
 // SetWithTTL stores a value in the cache with a TTL.
 func (c *cache[T]) SetWithTTL(ctx context.Context, key string, value T, ttl time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	c.lock.Lock()
 	defer c.lock.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	expiresAt := time.Time{}
 	if ttl != 0 {
@@ -121,8 +137,16 @@ func (c *cache[T]) SetWithTTL(ctx context.Context, key string, value T, ttl time
 
 // Delete removes a value from the cache.
 func (c *cache[T]) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	c.lock.Lock()
 	defer c.lock.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	delete(c.store, key)
 
@@ -131,25 +155,42 @@ func (c *cache[T]) Delete(ctx context.Context, key string) error {
 
 // Get retrieves a value from the cache.
 func (c *cache[T]) Get(ctx context.Context, key string) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+
 	value, ok := c.store[key]
 	if !ok {
-		return *new(T), ErrNotFound
+		return zero, ErrNotFound
 	}
 
 	if value.expiresAt.IsZero() || value.expiresAt.After(time.Now()) {
 		return value.value, nil
 	}
 
-	return *new(T), ErrNotFound
+	return zero, ErrNotFound
 }
 
 // GetAll retrieves all values from the cache.
 func (c *cache[T]) GetAll(ctx context.Context, selectFunc Matcher) (map[string]T, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	c.lock.RLock()
 	defer c.lock.RUnlock()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	values := make(map[string]T)
 
@@ -226,8 +267,16 @@ func (c *cache[T]) SetOnEvicted(f func(key string, value T)) {
 // It returns ErrNotFound if the key is missing or already expired, matching Get.
 // A ttl of 0 clears the expiry, matching SetWithTTL.
 func (c *cache[T]) UpdateTTL(ctx context.Context, key string, ttl time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	c.lock.Lock()
 	defer c.lock.Unlock()
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	value, ok := c.store[key]
 	if !ok {

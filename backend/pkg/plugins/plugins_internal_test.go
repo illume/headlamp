@@ -18,6 +18,7 @@ package plugins
 
 import (
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -128,4 +129,38 @@ func TestHasWindowsDotAlias(t *testing.T) {
 			}
 		})
 	}
+}
+
+func FuzzPluginInventoryRequiresRegularMain(f *testing.F) {
+	f.Add(false)
+	f.Add(true)
+
+	f.Fuzz(func(t *testing.T, mainIsDirectory bool) {
+		root := t.TempDir()
+		pluginDir := filepath.Join(root, "example")
+		if err := os.Mkdir(pluginDir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+
+		mainPath := filepath.Join(pluginDir, "main.js")
+		if mainIsDirectory {
+			if err := os.Mkdir(mainPath, 0o750); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(mainPath, []byte("export {};"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		paths, err := pluginBasePathListForDir(root, "plugins")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if mainIsDirectory && len(paths) != 0 {
+			t.Fatalf("listed plugin whose main.js is a directory: %v", paths)
+		}
+		if !mainIsDirectory && len(paths) != 1 {
+			t.Fatalf("regular main.js produced %d plugin paths, want 1", len(paths))
+		}
+	})
 }

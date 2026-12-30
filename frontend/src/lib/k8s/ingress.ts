@@ -130,8 +130,8 @@ class Ingress extends KubeObject<KubeIngress> {
     return baseObject;
   }
 
-  // Normalized, cached rules.
-  private cachedRules: IngressRule[] = [];
+  private cachedRules: IngressRule[] | undefined;
+  private cachedRulesSource: string | undefined;
 
   get spec(): KubeIngress['spec'] {
     return this.jsonData.spec;
@@ -150,7 +150,8 @@ class Ingress extends KubeObject<KubeIngress> {
   }
 
   getRules(): IngressRule[] {
-    if (this.cachedRules.length > 0) {
+    const rulesSource = JSON.stringify(this.spec?.rules ?? null);
+    if (this.cachedRules && this.cachedRulesSource === rulesSource) {
       return this.cachedRules;
     }
 
@@ -209,6 +210,7 @@ class Ingress extends KubeObject<KubeIngress> {
     });
 
     this.cachedRules = rules;
+    this.cachedRulesSource = rulesSource;
     return rules;
   }
 }

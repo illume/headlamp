@@ -224,7 +224,14 @@ func ParseAllowedPorts(value string) ([]PortRange, error) {
 
 // parsePort parses a decimal TCP port in 1-65535, ignoring surrounding space.
 func parsePort(value string) (uint16, error) {
-	port, err := strconv.ParseUint(strings.TrimSpace(value), 10, 16)
+	value = strings.TrimSpace(value)
+	for _, character := range value {
+		if character < '0' || character > '9' {
+			return 0, fmt.Errorf("invalid port %q", value)
+		}
+	}
+
+	port, err := strconv.ParseUint(value, 10, 16)
 	if err != nil || port == 0 {
 		return 0, fmt.Errorf("invalid port %q", value)
 	}

@@ -216,7 +216,25 @@ func (c *Config) validateOIDC() error {
 func (c *Config) validateAPIProxy() error {
 	if c.OidcAPIProxy != "" {
 		proxyURL, err := url.Parse(c.OidcAPIProxy)
-		if err != nil || proxyURL.Host == "" || (proxyURL.Scheme != "http" && proxyURL.Scheme != "https") {
+		invalidURL := err != nil ||
+			proxyURL.Host == "" ||
+			(proxyURL.Scheme != "http" && proxyURL.Scheme != "https") ||
+			proxyURL.User != nil ||
+			proxyURL.RawQuery != "" ||
+			proxyURL.ForceQuery ||
+			strings.Contains(c.OidcAPIProxy, "#") ||
+			proxyURL.Opaque != ""
+
+		if !invalidURL {
+			invalidURL = strings.HasSuffix(proxyURL.Host, ":")
+
+			if port := proxyURL.Port(); port != "" {
+				parsedPort, portErr := strconv.ParseUint(port, 10, 16)
+				invalidURL = invalidURL || portErr != nil || parsedPort == 0
+			}
+		}
+
+		if invalidURL {
 			return errors.New("oidc-api-proxy must be a valid http(s) URL")
 		}
 

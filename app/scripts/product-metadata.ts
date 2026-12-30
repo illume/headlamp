@@ -14,8 +14,25 @@
  * limitations under the License.
  */
 
-/** A GitHub `owner/name` pair, excluding the reserved names `.`, `..`, and `*.git`. */
-const githubRepositoryPattern = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$|.*\.git$)[A-Za-z0-9._-]+$/;
+/** A syntactically possible GitHub `owner/name` pair. */
+function isGitHubRepository(value: string): boolean {
+  const separator = value.indexOf('/');
+  if (separator <= 0 || separator !== value.lastIndexOf('/')) {
+    return false;
+  }
+  const owner = value.slice(0, separator);
+  const name = value.slice(separator + 1);
+  return (
+    owner.length <= 39 &&
+    /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(owner) &&
+    name.length > 0 &&
+    name.length <= 100 &&
+    /^[A-Za-z0-9._-]+$/.test(name) &&
+    name !== '.' &&
+    name !== '..' &&
+    !name.toLowerCase().endsWith('.git')
+  );
+}
 const protocolSchemePattern = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 
 /** Product identity fields consumed by Electron Builder and the app runtime. */
@@ -95,10 +112,7 @@ export function readProductMetadata(manifest: unknown): ProductMetadata | undefi
   ) {
     throw new Error('Build manifest product.backendAppName must be non-blank printable ASCII');
   }
-  if (
-    metadata.releaseRepository !== undefined &&
-    !githubRepositoryPattern.test(metadata.releaseRepository)
-  ) {
+  if (metadata.releaseRepository !== undefined && !isGitHubRepository(metadata.releaseRepository)) {
     throw new Error('Build manifest product.releaseRepository must be a GitHub owner/name pair');
   }
   if (

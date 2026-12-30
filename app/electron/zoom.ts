@@ -30,7 +30,7 @@ export function clampZoom(factor: number) {
 const SAVE_DEBOUNCE_MS = 250;
 
 let saveTimer: NodeJS.Timeout | null = null;
-let pendingSave: { filePath: string; factor: number } | null = null;
+const pendingSaves = new Map<string, number>();
 
 function writeZoomFactor(filePath: string, factor: number) {
   try {
@@ -47,7 +47,7 @@ function writeZoomFactor(filePath: string, factor: number) {
  * value isn't lost (see issue #3948).
  */
 export function saveZoomFactor(filePath: string, factor: number) {
-  pendingSave = { filePath, factor };
+  pendingSaves.set(filePath, factor);
 
   if (saveTimer !== null) {
     clearTimeout(saveTimer);
@@ -56,10 +56,9 @@ export function saveZoomFactor(filePath: string, factor: number) {
   saveTimer = setTimeout(() => {
     saveTimer = null;
 
-    if (pendingSave) {
-      const { filePath, factor } = pendingSave;
-      pendingSave = null;
-      writeZoomFactor(filePath, factor);
+    for (const [path, value] of pendingSaves) {
+      pendingSaves.delete(path);
+      writeZoomFactor(path, value);
     }
   }, SAVE_DEBOUNCE_MS);
 }
@@ -71,9 +70,8 @@ export function flushZoomFactorSave() {
     saveTimer = null;
   }
 
-  if (pendingSave) {
-    const { filePath, factor } = pendingSave;
-    pendingSave = null;
+  for (const [filePath, factor] of pendingSaves) {
+    pendingSaves.delete(filePath);
     writeZoomFactor(filePath, factor);
   }
 }

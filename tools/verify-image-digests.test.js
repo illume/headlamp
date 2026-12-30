@@ -67,6 +67,21 @@ test("extracts pins from Docker line continuations and retains source offsets", 
   assert.equal(source.slice(image.start, image.start + oldDigest.length), oldDigest);
 });
 
+test("rejects noncanonical uppercase digest pins", () => {
+  const noncanonical = [
+    oldDigest.toUpperCase(),
+    oldDigest.replace("sha256", "SHA256"),
+    `sha256:${"A".repeat(64)}`,
+  ];
+
+  for (const digest of noncanonical) {
+    assert.throws(
+      () => extractImages(`FROM node:22@${digest} AS build\n`),
+      /Malformed pinned image/
+    );
+  }
+});
+
 test("accepts existing multi-arch pins without resolving mutable tags", t => {
   const options = fixture(t);
   const calls = [];

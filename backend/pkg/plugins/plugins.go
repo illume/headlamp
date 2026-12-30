@@ -410,13 +410,19 @@ func pluginBasePathListForDir(pluginDir string, baseURL string) ([]string, error
 
 		pluginPath := filepath.Join(pluginDir, f.Name(), "main.js")
 
-		_, err := os.Stat(pluginPath)
+		mainInfo, err := os.Stat(pluginPath)
 		if err != nil {
 			// Only log if it's not a "does not exist" error (which is expected during deletion)
 			if !os.IsNotExist(err) {
 				logger.Log(logger.LevelInfo, map[string]string{"pluginPath": pluginPath},
 					err, "Not including plugin path, error checking main.js")
 			}
+
+			continue
+		}
+		if !mainInfo.Mode().IsRegular() {
+			logger.Log(logger.LevelInfo, map[string]string{"pluginPath": pluginPath},
+				nil, "Not including plugin path, main.js is not a regular file")
 
 			continue
 		}
