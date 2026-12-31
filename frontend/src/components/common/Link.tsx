@@ -15,7 +15,6 @@
  */
 
 import MuiLink from '@mui/material/Link';
-import { useQueryClient } from '@tanstack/react-query';
 import { parsePath } from 'history';
 import React, { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -25,6 +24,7 @@ import type { KubeObject } from '../../lib/k8s/KubeObject';
 import type { RouteURLProps } from '../../lib/router/createRouteURL';
 import { createRouteURL } from '../../lib/router/createRouteURL';
 import { useTypedSelector } from '../../redux/hooks';
+import { useRtkQueryStore } from '../../redux/queryAdapter';
 import { Activity } from '../activity/Activity';
 import { canRenderDetails } from '../resourceMap/details/supportedKinds';
 import { KubeIcon } from '../resourceMap/kubeIcon/KubeIcon';
@@ -92,7 +92,7 @@ function KubeObjectLink(props: {
 }) {
   const { kubeObject, onClick, ...otherProps } = props;
 
-  const client = useQueryClient();
+  const client = useRtkQueryStore();
   const { namespace, name } = kubeObject.metadata;
   const { endpoint } = useEndpoints(kubeObject._class().apiEndpoint.apiInfo, kubeObject.cluster);
 

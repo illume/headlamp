@@ -15,7 +15,6 @@
  */
 
 import type { Dispatch, UnknownAction } from '@reduxjs/toolkit';
-import { QueryClient, QueryObserver, queryOptions } from '@tanstack/react-query';
 import { omit } from 'lodash';
 import { hasClusterPreOpenHooks, runClusterPreOpenHooks } from '../plugin/clusterPreOpen';
 import {
@@ -24,6 +23,7 @@ import {
   startClusterPreparing,
 } from '../redux/clusterProviderSlice';
 import type { ConfigState } from '../redux/configSlice';
+import { queryOptions, RtkQueryObserver, RtkQueryStore } from '../redux/queryAdapter';
 import { findKubeconfigByClusterName } from '../stateless/findKubeconfigByClusterName';
 import type { Cluster } from './k8s/cluster';
 import {
@@ -183,7 +183,7 @@ export function clusterPreOpenOptions(
  * query deduplicates open-cluster work; releasing it allows once-per-open eviction.
  */
 export async function withPreparedCluster<T>(
-  client: QueryClient,
+  client: RtkQueryStore,
   options: ReturnType<typeof clusterPreOpenOptions>,
   signal: AbortSignal,
   read: () => Promise<T>
@@ -192,7 +192,7 @@ export async function withPreparedCluster<T>(
   if (!hasClusterPreOpenHooks()) {
     return read();
   }
-  const observer = new QueryObserver(client, options);
+  const observer = new RtkQueryObserver(client, options);
   let unsubscribe = () => {};
   let onAbort = () => {};
   try {

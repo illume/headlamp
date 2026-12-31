@@ -25,6 +25,7 @@ export default mergeConfig(
     test: {
       globals: true,
       environment: 'jsdom',
+      execArgv: process.env.HEADLAMP_STORYBOOK_GC ? ['--expose-gc'] : [],
       alias: [
         {
           find: /^history$/,

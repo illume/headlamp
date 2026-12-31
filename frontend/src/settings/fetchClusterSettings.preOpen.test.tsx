@@ -15,7 +15,6 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { Provider } from 'react-redux';
@@ -37,6 +36,7 @@ import {
 import { pluginsLoaded, pluginsLoadFailed } from '../plugin/pluginsSlice';
 import { ClusterPreOpenContext, clusterPreOpenHooksChanged } from '../redux/clusterProviderSlice';
 import { setConfig, setStatelessConfig, setStatelessConfigError } from '../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../redux/queryAdapter';
 import reducers from '../redux/reducers/reducers';
 import { findKubeconfigByClusterName } from '../stateless/findKubeconfigByClusterName';
 import { setAdminSettings, SettingsSource } from './adminSettingsSlice';

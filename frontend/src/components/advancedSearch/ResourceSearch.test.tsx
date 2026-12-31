@@ -17,13 +17,13 @@
 // Registers the app's routes (via setDefaultRoutes) so Link's createRouteURL has routes to resolve.
 import '../../lib/router';
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { ApiResource } from '../../lib/k8s/api/v2/ApiResource';
 import { KubeObject } from '../../lib/k8s/KubeObject';
 import Pod from '../../lib/k8s/pod';
 import { createRouteURL } from '../../lib/router/createRouteURL';
 import { createMuiTheme } from '../../lib/themes';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import { ResourceSearch } from './ResourceSearch';
 

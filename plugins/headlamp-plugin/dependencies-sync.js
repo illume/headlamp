@@ -76,7 +76,6 @@ const dependenciesToNotCopy = [
   'remark-gfm',
   'resize-observer-polyfill',
   'vitest-canvas-mock',
-  '@tanstack/react-query-devtools',
   'remark-gfm',
   '@typescript/native-preview',
   '@chanzuckerberg/axe-storybook-testing',

@@ -50,6 +50,150 @@ function makePod(name: string, resourceVersion: string) {
   };
 }
 
+test('does not reuse authorization between same-named pods in different namespaces', async ({
+  page,
+}) => {
+  await page.routeWebSocket(/.*/, () => {});
+
+  await page.route('**/clusters/test/**', async route => {
+    await route.fulfill({
+      json: { kind: 'List', apiVersion: 'v1', metadata: {}, items: [] },
+    });
+  });
+  await page.route('**/plugins', async route => {
+    await route.fulfill({ json: [] });
+  });
+  await page.route('**/config', async route => {
+    await route.fulfill({
+      json: {
+        clusters: [{ name: 'test', auth_type: '' }],
+        isDynamicClusterEnabled: false,
+        oidcAutoLogin: false,
+      },
+    });
+  });
+  await page.route(
+    '**/clusters/test/apis/authorization.k8s.io/**/selfsubjectrulesreviews',
+    async route => {
+      await route.fulfill({
+        json: {
+          apiVersion: 'authorization.k8s.io/v1',
+          kind: 'SelfSubjectRulesReview',
+          status: { resourceRules: [], nonResourceRules: [], incomplete: false },
+        },
+      });
+    }
+  );
+  await page.route('**/clusters/test/version', async route => {
+    await route.fulfill({ json: { gitVersion: 'v1.32.0' } });
+  });
+
+  await page.route('**/clusters/test/api/v1/namespaces/*/pods/shared-pod', async route => {
+    const namespace = new URL(route.request().url()).pathname.split('/')[6];
+    const pod = {
+      ...makePod('shared-pod', '1'),
+      metadata: {
+        ...makePod('shared-pod', '1').metadata,
+        namespace,
+      },
+    };
+    await route.fulfill({ json: pod });
+  });
+  await page.route('**/clusters/test/api/v1/namespaces/*/events*', async route => {
+    await route.fulfill({ json: { apiVersion: 'v1', kind: 'EventList', items: [], metadata: {} } });
+  });
+
+  const authorizationReviews: string[] = [];
+  await page.route('**/selfsubjectaccessreviews', async route => {
+    const attributes = route.request().postDataJSON()?.spec?.resourceAttributes;
+    if (attributes?.resource === 'pods' && attributes?.verb === 'update') {
+      authorizationReviews.push(attributes.namespace);
+      await route.fulfill({
+        json: {
+          apiVersion: 'authorization.k8s.io/v1',
+          kind: 'SelfSubjectAccessReview',
+          status: {
+            allowed: attributes.namespace === 'allowed',
+            reason: attributes.namespace === 'allowed' ? 'allowed in fixture' : 'denied in fixture',
+          },
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  // Warm the app shell once so a dev-server first-load compile cannot consume the
+  // assertion window for the authorization-specific navigation under test.
+  await page.goto('/');
+  await page.waitForLoadState('domcontentloaded');
+  await page.goto('/c/test/pods/allowed/shared-pod');
+  await expect(page.getByRole('heading', { name: 'Pod: shared-pod' })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/c/test/pods/restricted/shared-pod');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+
+  await expect(page).toHaveURL(/\/pods\/restricted\/shared-pod$/);
+  await expect
+    .poll(() => authorizationReviews.filter(namespace => namespace === 'restricted'))
+    .toHaveLength(1);
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+});
+
+test('removes a cached pod detail after an identity reset', async ({ page }) => {
+  await page.routeWebSocket(/.*/, () => {});
+
+  let denied = false;
+  let podRequests = 0;
+  await page.route('**/clusters/test/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/api/v1/namespaces/default/pods/sensitive-pod')) {
+      podRequests += 1;
+      if (denied) {
+        await route.fulfill({ status: 403, json: { kind: 'Status', status: 'Failure' } });
+        return;
+      }
+      await route.fulfill({ json: makePod('sensitive-pod', '1') });
+      return;
+    }
+    await route.fulfill({ json: { kind: 'List', apiVersion: 'v1', metadata: {}, items: [] } });
+  });
+  await page.route('**/plugins', route => route.fulfill({ json: [] }));
+  await page.route('**/config', route =>
+    route.fulfill({
+      json: {
+        clusters: [{ name: 'test', auth_type: '' }],
+        isDynamicClusterEnabled: false,
+        oidcAutoLogin: false,
+      },
+    })
+  );
+  await page.route('**/clusters/test/version', route =>
+    route.fulfill({ json: { gitVersion: 'v1.32.0' } })
+  );
+
+  await page.goto('/');
+  await page.goto('/c/test/pods/default/sensitive-pod');
+  await expect(page.getByRole('heading', { name: 'Pod: sensitive-pod' })).toBeVisible();
+
+  denied = true;
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('headlamp-identity-reset');
+    channel.postMessage({ cluster: 'test' });
+    channel.close();
+  });
+
+  await expect.poll(() => podRequests).toBeGreaterThan(1);
+  await expect(page.getByRole('heading', { name: 'Pod: sensitive-pod' })).toHaveCount(0);
+});
+
 test('loads the next page of pods', async ({ page }) => {
   // The mocked list uses a synthetic snapshot. Keep live watches from expiring it
   // and refetching the first page before the assertions can inspect pagination.

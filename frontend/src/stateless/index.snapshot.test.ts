@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient } from '@tanstack/react-query';
 import { IDBFactory } from 'fake-indexeddb';
 import * as yaml from 'js-yaml';
 import { decodeBase64, encodeBase64 } from '../helpers/base64';
@@ -27,6 +26,7 @@ import {
   retainPreparedClusterConnection,
 } from '../lib/preparedClusterConnection';
 import { setStatelessConfig } from '../redux/configSlice';
+import { QueryClient } from '../redux/queryAdapter';
 import store from '../redux/stores/store';
 import {
   fetchStatelessClusterKubeConfigs,

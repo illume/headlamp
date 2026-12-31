@@ -24,7 +24,6 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { skipToken, useQuery } from '@tanstack/react-query';
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useDispatch } from 'react-redux';
@@ -38,6 +37,7 @@ import { getClusterAuthQueryState } from '../../../lib/k8s/clusterAuthType';
 import { createRouteURL } from '../../../lib/router/createRouteURL';
 import { setAppSettings } from '../../../redux/configSlice';
 import { useTypedSelector } from '../../../redux/hooks';
+import { skipToken, useQuery } from '../../../redux/queryAdapter';
 import { useSetting } from '../../../settings/useAdminSettings';
 import { Dialog } from '../Dialog';
 

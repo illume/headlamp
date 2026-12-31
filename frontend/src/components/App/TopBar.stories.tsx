@@ -16,13 +16,13 @@
 
 import { configureStore } from '@reduxjs/toolkit';
 import { Meta, StoryFn } from '@storybook/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { get } from 'lodash';
 import { http, HttpResponse } from 'msw';
 import { PropsWithChildren } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router-dom';
 import { AppBarActionsProcessor } from '../../redux/actionButtonsSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { uiSlice } from '../../redux/uiSlice';
 import { API_BASE } from '../../test';
 import { initialState as themeInitialState } from './themeSlice';
@@ -51,7 +51,7 @@ export default {
   argTypes: {},
   decorators: [
     Story => {
-      // Create a fresh QueryClient per story to prevent cache bleeding
+      // Create a fresh RTK query store per story to prevent cache bleeding.
       // between stories (PureTopBar caches ['clusterMe', clusterName] with staleTime).
       const storyQueryClient = new QueryClient({
         defaultOptions: {

@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { useQuery } from '../../redux/queryAdapter';
 import { useSelectedClusters } from '.';
 import { request } from './api/v1/clusterRequests';
 import CompositePodGroup from './compositePodGroup';

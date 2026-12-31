@@ -16,7 +16,6 @@
 
 import '../../lib/router/index';
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { createBrowserHistory, createHashHistory, History } from 'history';
@@ -41,6 +40,7 @@ import {
   clusterPreOpenHooksChanged,
 } from '../../redux/clusterProviderSlice';
 import { setConfig, setStatelessConfig, setStatelessConfigError } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import store from '../../redux/stores/store';
 import { UIPanel } from '../../redux/uiSlice';
 import { storeStatelessClusterKubeconfig } from '../../stateless';

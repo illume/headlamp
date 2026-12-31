@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createElement, ReactNode } from 'react';
 import { encodeBase64 } from '../../helpers/base64';
@@ -31,6 +30,12 @@ import {
   runClusterPreOpenHooks,
 } from '../../plugin/clusterPreOpen';
 import { reloadPage, setPluginSettings } from '../../plugin/pluginsSlice';
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from '../../redux/queryAdapter';
 import { fetchStatelessClusterKubeConfigs } from '../../stateless';
 import { findKubeconfigByClusterName } from '../../stateless/findKubeconfigByClusterName';
 import { useClusterPreOpen } from './useClusterPreOpen';
@@ -141,7 +146,7 @@ users:
     onlineManager.setOnline(true);
   });
 
-  it('runs preparation while React Query is offline', async () => {
+  it('runs preparation while RTK Query is offline', async () => {
     onlineManager.setOnline(false);
     const { result } = renderHook(() => useClusterPreOpen(), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));

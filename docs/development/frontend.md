@@ -34,8 +34,9 @@ This command starts the Rsbuild development server for the frontend
 (by default at `localhost:3000`). To use the Vite fallback, run
 `npm --prefix frontend run start:vite`.
 
-We use [react-query](https://tanstack.com/query/latest/docs/framework/react/overview)
-for network requests. If you need the devtools for react-query, you can simply set `REACT_APP_ENABLE_REACT_QUERY_DEVTOOLS=true` in the `.env` file.
+Network requests use [RTK Query](https://redux-toolkit.js.org/rtk-query/overview),
+provided by Redux Toolkit. Query state is shared with the Redux store and is
+reset when cluster credentials or identity change.
 
 Packaged products can generate the frontend version, product name, and source
 revision from app build inputs. See [Custom product builds](./app.md#custom-product-builds)
@@ -91,7 +92,7 @@ cd e2e-tests && npx playwright test tests/welcome.spec.ts --project=chromium
 
 Sidebar hook tests mock CRD listing and resource availability rather than
 contacting a backend. They assert that no fetch requests escape, unmount hook
-consumers, and cancel and clear React Query work before restoring mocks. Keep
+consumers, and cancel and clear RTK Query work before restoring mocks. Keep
 these boundaries when adding sidebar cases so pending requests cannot log after
 the Vitest worker starts shutting down.
 

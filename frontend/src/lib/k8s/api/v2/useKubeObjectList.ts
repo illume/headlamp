@@ -14,19 +14,19 @@
  * limitations under the License.
  */
 
-import type { QueryObserverOptions } from '@tanstack/react-query';
-import { hashKey, skipToken, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getDiscoveredNamespaces,
   hasAllowedNamespacesRestriction,
   loadClusterSettings,
 } from '../../../../helpers/clusterSettings';
+import type { RtkQueryObserverOptions } from '../../../../redux/queryAdapter';
+import { hashKey, skipToken, useQueries, useRtkQueryStore } from '../../../../redux/queryAdapter';
 import {
   getClusterIdentityGeneration,
   IDENTITY_RESET_EVENT,
   isObjectIdentityCurrent,
-  registerIdentityQueryClient,
+  registerIdentityRtkQueryStore,
   rememberListSnapshotCompleteness,
 } from '../../../queryClient';
 import type { KubeObject, KubeObjectClass } from '../../KubeObject';
@@ -189,7 +189,7 @@ function allowedNamespaceListQuery<K extends KubeObject>(
   cluster: string,
   queryParams: QueryParameters,
   refetchInterval?: number
-): QueryObserverOptions<ListResponse<K> | undefined | null, ApiError> {
+): RtkQueryObserverOptions<ListResponse<K> | undefined | null, ApiError> {
   const settings = loadClusterSettings(cluster);
   const allowedNamespaces = settings.allowedNamespaces ?? [];
   const configuredSelector = settings.allowedNamespacesSelector?.trim();
@@ -411,7 +411,7 @@ export function kubeObjectListQuery<K extends KubeObject>(
   queryParams: QueryParameters,
   refetchInterval?: number,
   asTable = false
-): QueryObserverOptions<ListResponse<K> | undefined | null, ApiError> {
+): RtkQueryObserverOptions<ListResponse<K> | undefined | null, ApiError> {
   const configuredSelector =
     loadClusterSettings(cluster).allowedNamespacesSelector?.trim() || undefined;
   const isResolvingAllowedNamespaces =
@@ -606,8 +606,8 @@ function useWatchKubeObjectListsMultiplexed<K extends KubeObject>({
   watchQueryParams?: QueryParameters;
   enabled?: boolean;
 }): ApiError[] {
-  const client = useQueryClient();
-  useEffect(() => registerIdentityQueryClient(client), [client]);
+  const client = useRtkQueryStore();
+  useEffect(() => registerIdentityRtkQueryStore(client), [client]);
   const [watchErrors, setWatchErrors] = useState<Record<string, ApiError>>({});
   const endpointFor = useCallback(
     (cluster: string) => endpointByCluster[cluster],
@@ -702,7 +702,7 @@ function useWatchKubeObjectListsMultiplexed<K extends KubeObject>({
         return;
       }
 
-      // Update React Query cache with new data
+      // Update RTK Query cache with new data
       client.setQueryData(queryKey, (oldResponse: ListResponse<any> | undefined | null) => {
         if (!oldResponse) {
           return undefined;
@@ -878,8 +878,8 @@ function useWatchKubeObjectListsLegacy<K extends KubeObject>({
   lists: Array<{ cluster: string; namespace?: string; resourceVersion: string }>;
   enabled?: boolean;
 }): ApiError[] {
-  const client = useQueryClient();
-  useEffect(() => registerIdentityQueryClient(client), [client]);
+  const client = useRtkQueryStore();
+  useEffect(() => registerIdentityRtkQueryStore(client), [client]);
   const endpointFor = useCallback(
     (cluster: string) => endpointByCluster[cluster],
     [endpointByCluster]
@@ -936,7 +936,7 @@ function useWatchKubeObjectListsLegacy<K extends KubeObject>({
     resourceVersion: string;
   }
   const states = useQueries({
-    queries: entries.map<QueryObserverOptions<WatchState, ApiError>>(entry => ({
+    queries: entries.map<RtkQueryObserverOptions<WatchState, ApiError>>(entry => ({
       queryKey: entry.stateKey,
       enabled: false,
       queryFn: skipToken,
@@ -967,17 +967,19 @@ function useWatchKubeObjectListsLegacy<K extends KubeObject>({
         current.expiredResourceVersion !== undefined &&
         (!resourceVersion || resourceVersion === current.expiredResourceVersion)
       ) {
-        // Reopening at the rejected cursor can make every 410 immediately trigger another LIST.
-        client.setQueryData<WatchState>(entry.stateKey, {
-          ...current,
-          error: new ApiError(
-            'Kubernetes watch could not resume because the list snapshot is out of date',
-            {
-              cluster: entry.cluster,
-              namespace: entry.namespace,
-            }
-          ),
-        });
+        if (!current.error) {
+          // Reopening at the rejected cursor can make every 410 immediately trigger another LIST.
+          client.setQueryData<WatchState>(entry.stateKey, {
+            ...current,
+            error: new ApiError(
+              'Kubernetes watch could not resume because the list snapshot is out of date',
+              {
+                cluster: entry.cluster,
+                namespace: entry.namespace,
+              }
+            ),
+          });
+        }
         return;
       }
       client.setQueryData<WatchState>(entry.stateKey, {
@@ -1315,7 +1317,7 @@ export function useKubeObjectList<K extends KubeObject>({
     return { clusters: Object.keys(byCluster), namespacesByCluster: byCluster };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the serialized requests
   }, [requestsKey]);
-  const queryClient = useQueryClient();
+  const queryClient = useRtkQueryStore();
 
   // Every cluster resolves its own endpoint. Clusters do not have to serve the same
   // version of a resource, and a cluster that serves none of them has to report that
@@ -1469,7 +1471,7 @@ export function useKubeObjectList<K extends KubeObject>({
       // A cluster gets one request per allowed namespace, so group the results by cluster and
       // combine them, instead of letting the last namespace replace the others. Every request
       // counts, also the ones still loading or failed. A request still loading shows its
-      // placeholder data, which React Query reports as a success, so isPlaceholderData is what
+      // placeholder data, which RTK Query reports as a success, so isPlaceholderData is what
       // marks it as loading.
       const resultsByCluster = Object.create(null) as Record<string, typeof results>;
       results.forEach((result, index) => {
@@ -1628,7 +1630,10 @@ export function useKubeObjectList<K extends KubeObject>({
   const error = endpointErrors[0] ?? paginationError ?? query.errors.find(Boolean) ?? null;
   // A failed recovery LIST can already be the same error reported by the query.
   const watchErrors = [...new Set(subscriptionErrors)].filter(
-    warning => !endpointErrors.includes(warning) && !errors.includes(warning)
+    warning =>
+      !endpointErrors.includes(warning) &&
+      !errors.includes(warning) &&
+      !query.errors.some(error => error.cluster === warning.cluster)
   );
   const clusterResults = watchErrors.length ? { ...query.clusterResults } : query.clusterResults;
   for (const warning of watchErrors) {
@@ -1638,7 +1643,7 @@ export function useKubeObjectList<K extends KubeObject>({
     clusterResults[cluster] = { ...result, watchErrors: [...(result.watchErrors ?? []), warning] };
   }
 
-  useEffect(() => registerIdentityQueryClient(queryClient), [queryClient]);
+  useEffect(() => registerIdentityRtkQueryStore(queryClient), [queryClient]);
   const loadMorePromiseRef = useRef<Promise<void> | null>(null);
   const paginationAbortRef = useRef<AbortController | null>(null);
 
@@ -1843,7 +1848,8 @@ export function useKubeObjectList<K extends KubeObject>({
     asTable,
   ]);
 
-  const resultItems = allEndpointsFailed ? [] : query.items;
+  const resultItems =
+    allEndpointsFailed || (query.items === null && errors.length > 0) ? [] : query.items;
   const hasCompleteSnapshot =
     query.data !== null &&
     query.data !== undefined &&

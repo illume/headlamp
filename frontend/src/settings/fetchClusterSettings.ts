@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useDispatch, useStore } from 'react-redux';
 import {
@@ -29,10 +28,11 @@ import { selectVisibleClusters } from '../lib/k8s/discoveryOrigin';
 import {
   getClusterIdentityGeneration,
   IDENTITY_RESET_EVENT,
-  registerIdentityQueryClient,
+  registerIdentityRtkQueryStore,
   registerIdentitySettingsStore,
 } from '../lib/queryClient';
 import { useTypedSelector } from '../redux/hooks';
+import { useQueries, useRtkQueryStore } from '../redux/queryAdapter';
 import type { SettingsSource } from './adminSettingsSlice';
 import {
   clearClusterSettings,
@@ -252,7 +252,7 @@ export async function fetchAllClusterSettings(
  */
 export function useClusterDefinedSettings() {
   const dispatch = useDispatch();
-  const queryClient = useQueryClient();
+  const queryClient = useRtkQueryStore();
   const settingsStore = useStore();
   const sources = useTypedSelector(state => state.adminSettings.sources);
   const clusters = useClustersConf();
@@ -279,7 +279,7 @@ export function useClusterDefinedSettings() {
   const readinessGeneration = useRef(0);
 
   const hasSources = Object.keys(sources).length > 0;
-  useEffect(() => registerIdentityQueryClient(queryClient), [queryClient]);
+  useEffect(() => registerIdentityRtkQueryStore(queryClient), [queryClient]);
   useEffect(() => registerIdentitySettingsStore(settingsStore), [settingsStore]);
   useLayoutEffect(() => {
     if (legacyMode) return;
@@ -298,6 +298,7 @@ export function useClusterDefinedSettings() {
         void queryClient.invalidateQueries({
           queryKey: ['cluster-defined-settings'],
           refetchType: 'active',
+          cancelRefetch: false,
         });
       }
     });

@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { setDiscoveredNamespaces } from '../../../../helpers/clusterSettings';
+import { QueryClient, QueryClientProvider, useQuery } from '../../../../redux/queryAdapter';
 import { resetAccessibleNamespaces } from '../../../queryClient';
 import { KubeObject } from '../../KubeObject';
 import Pod from '../../pod';
@@ -2527,6 +2527,28 @@ describe('useKubeObjectList', () => {
     expect(clusterResult.status).toBe('error');
   });
 
+  it('settles an all-failed list with an empty item array', async () => {
+    const error = new ApiError('Forbidden', { status: 403 });
+    mockClusterFetch.mockRejectedValue(error);
+
+    const { result } = renderHook(
+      () =>
+        useKubeObjectList({
+          kubeObjectClass: mockClass,
+          requests: [{ cluster: 'default', namespaces: ['a'] }],
+        }),
+      {
+        wrapper: queryClientWrapper(new QueryClient()),
+      }
+    );
+
+    await waitFor(() => expect(result.current.errors).toContain(error));
+
+    expect(result.current.items).toEqual([]);
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isError).toBe(true);
+  });
+
   it('should report a namespace that is still loading in clusterResults', async () => {
     const namespaceB = deferred<Response>();
     mockClusterFetch
@@ -3068,12 +3090,12 @@ describe('useKubeObjectList', () => {
       }
     );
 
-    expect(spy.mock.calls[1][0].connections.length).toBe(2);
+    expect(spy.mock.calls.at(-1)![0].connections.length).toBe(2);
 
     result.rerender({ requests: [{ cluster: 'cluster-1' }] });
 
-    expect(spy.mock.calls[3][0].connections.length).toBe(1);
-    expect(spy.mock.calls[3][0].connections[0].cluster).toBe('cluster-1');
+    await waitFor(() => expect(spy.mock.calls.at(-1)?.[0].connections.length).toBe(1));
+    expect(spy.mock.calls.at(-1)![0].connections[0].cluster).toBe('cluster-1');
   });
 });
 

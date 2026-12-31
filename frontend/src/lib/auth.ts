@@ -25,7 +25,9 @@ import store from '../redux/stores/store';
 import { backendFetch } from './k8s/api/v2/fetch';
 import { canLogoutFromProvider } from './k8s/clusterAuthType';
 import { encodeClusterPath, redirectToOIDCLogout } from './oidcLogout';
-import { queryClient, resetAccessibleNamespaces } from './queryClient';
+import { resetAccessibleNamespaces, rtkQueryClient } from './queryClient';
+
+const queryClient = rtkQueryClient;
 
 /**
  * Retrieves the authentication token for a given cluster.
@@ -132,7 +134,7 @@ export function setToken(cluster: string, token: string | null) {
         queryClient.cancelQueries({ queryKey: ['auth', cluster] });
         queryClient.removeQueries({ queryKey: ['auth', cluster] });
       }
-      if (previousToken !== token) {
+      if (previousToken !== token || token !== null) {
         const preserveActivePreOpen = isClusterPreOpenHookRunning(cluster);
         if (preserveActivePreOpen) resetAccessibleNamespaces(cluster, { preserveActivePreOpen });
         else resetAccessibleNamespaces(cluster);

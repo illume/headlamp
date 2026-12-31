@@ -55,3 +55,8 @@ export default {
 const Template: StoryFn = () => <ReleaseNotes />;
 
 export const Default = Template.bind({});
+Default.parameters = {
+  storyshots: {
+    waitForDynamicImports: true,
+  },
+};

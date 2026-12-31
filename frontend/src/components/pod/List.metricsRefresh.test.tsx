@@ -21,12 +21,12 @@
  */
 
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import Pod from '../../lib/k8s/pod';
 import { PodMetrics } from '../../lib/k8s/PodMetrics';
 import { createMuiTheme } from '../../lib/themes';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import { PodListRenderer } from './List';
 

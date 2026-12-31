@@ -15,7 +15,6 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +24,7 @@ import {
 } from '../../helpers/backstageMessageReceiver';
 import { pluginsLoaded } from '../../plugin/pluginsSlice';
 import { setConfig, setStatelessConfig, setStatelessConfigError } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import reducers from '../../redux/reducers/reducers';
 import store from '../../redux/stores/store';
 import { uiSlice } from '../../redux/uiSlice';

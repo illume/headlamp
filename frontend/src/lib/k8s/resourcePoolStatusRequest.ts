@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useQuery } from '../../redux/queryAdapter';
 import { post, remove, request } from './api/v1/clusterRequests';
 import type { ApiError } from './api/v2/ApiError';
 import type { KubeCondition } from './cluster';

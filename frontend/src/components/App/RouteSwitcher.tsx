@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import React, { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDispatch } from 'react-redux';
@@ -30,6 +29,7 @@ import { getRouteUseClusterURL } from '../../lib/router/getRouteUseClusterURL';
 import { NotFoundRoute } from '../../lib/router/notFoundRoute';
 import { Route as RouteType } from '../../lib/router/Route';
 import { useTypedSelector } from '../../redux/hooks';
+import { useQuery, useQuery as useRtkQuery } from '../../redux/queryAdapter';
 import { uiSlice } from '../../redux/uiSlice';
 import { testAuthWithRetry } from '../authchooser/testAuthWithRetry';
 import ErrorBoundary from '../common/ErrorBoundary';
@@ -186,7 +186,7 @@ export function AuthRoute(props: AuthRouteProps) {
     config,
     clusters
   );
-  const configQuery = useQuery({
+  const configQuery = useRtkQuery({
     queryKey: ['cluster-fetch'],
     queryFn: async () => undefined,
     enabled: false,

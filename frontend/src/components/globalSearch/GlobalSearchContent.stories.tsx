@@ -16,11 +16,11 @@
 
 import { configureStore } from '@reduxjs/toolkit';
 import type { Meta, StoryObj } from '@storybook/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { delay, http, HttpResponse } from 'msw';
 import type { Cluster } from '../../lib/k8s/cluster';
 import Pod from '../../lib/k8s/pod';
 import { initialState as configInitialState } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import reducers from '../../redux/reducers/reducers';
 import { API_BASE, TestContext } from '../../test';
 import { generateK8sResourceList } from '../../test/mocker';

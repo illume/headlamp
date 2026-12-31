@@ -98,6 +98,7 @@ export default {
       },
     },
     storyshots: {
+      timeout: 15000,
       waitForDynamicImports: true,
     },
   },

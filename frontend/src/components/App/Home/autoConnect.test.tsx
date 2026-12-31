@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, Mock, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '../../../redux/queryAdapter';
 import { TestContext } from '../../../test';
 
 // Mock the data-fetching hooks so we can assert exactly which clusters Home

@@ -15,7 +15,6 @@
  */
 
 import { configureStore } from '@reduxjs/toolkit';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { BrowserRouter } from 'react-router-dom';
@@ -24,6 +23,7 @@ import { isElectron } from '../../../helpers/isElectron';
 import { Cluster } from '../../../lib/k8s/cluster';
 import { getClusterAuthQueryState } from '../../../lib/k8s/clusterAuthType';
 import { setAppSettings, setConfig } from '../../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../../redux/queryAdapter';
 import reducers from '../../../redux/reducers/reducers';
 import store from '../../../redux/stores/store';
 import type { DisplayMode } from '../../../settings/adminSettingsSlice';

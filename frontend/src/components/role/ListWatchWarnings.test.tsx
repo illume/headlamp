@@ -16,7 +16,6 @@
 
 import '../../lib/router';
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../lib/k8s/api/v2/ApiError';
@@ -27,6 +26,7 @@ import Namespace from '../../lib/k8s/namespace';
 import Role from '../../lib/k8s/role';
 import RoleBinding from '../../lib/k8s/roleBinding';
 import { createMuiTheme } from '../../lib/themes';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import RoleBindingList from './BindingList';
 import RoleList from './List';

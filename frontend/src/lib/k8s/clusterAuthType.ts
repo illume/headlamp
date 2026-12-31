@@ -26,7 +26,7 @@ type ClusterConfigSource = 'unresolved' | 'stateless' | 'server' | 'fallback';
  * @param cluster - Selected cluster name, or null when no cluster is selected.
  * @param config - Current configuration state.
  * @param allClusters - Merged cluster config used as the final fallback.
- * @returns The resolved config, its source, and a stable React Query key.
+ * @returns The resolved config, its source, and a stable RTK Query key.
  */
 export function getClusterAuthQueryState(
   cluster: string | null,

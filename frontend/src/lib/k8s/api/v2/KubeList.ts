@@ -53,6 +53,26 @@ export const KubeList = {
     itemClass: ObjectClass,
     cluster: string
   ): KubeList<KubeObject<ObjectInterface>> {
+    // Avoid copying large item arrays for events that do not mutate the list.
+    if (update.type === 'ERROR') {
+      console.error('Error in update', update);
+      return list;
+    }
+
+    if (
+      update.type !== 'ADDED' &&
+      update.type !== 'MODIFIED' &&
+      update.type !== 'DELETED' &&
+      update.type !== 'BOOKMARK'
+    ) {
+      console.error('Unknown update type', update);
+      return list;
+    }
+
+    if (!update.object?.metadata) {
+      return list;
+    }
+
     // Ignore a replay with the same opaque resource-version token.
     if (
       list.metadata.resourceVersion &&
@@ -62,8 +82,24 @@ export const KubeList = {
       return list;
     }
 
+    // Find the target before copying so a missing delete remains a no-op.
+    const index = list.items.findIndex(item => item.metadata.uid === update.object.metadata.uid);
+
+    if (update.type === 'DELETED' && index === -1) {
+      return list;
+    }
+
+    if (update.type === 'BOOKMARK') {
+      return {
+        ...list,
+        metadata: {
+          ...list.metadata,
+          resourceVersion: update.object.metadata.resourceVersion!,
+        },
+      };
+    }
+
     const newItems = [...list.items];
-    const index = newItems.findIndex(item => item.metadata.uid === update.object.metadata.uid);
 
     switch (update.type) {
       case 'ADDED':
@@ -75,17 +111,8 @@ export const KubeList = {
         }
         break;
       case 'DELETED':
-        if (index !== -1) {
-          newItems.splice(index, 1);
-        }
+        newItems.splice(index, 1);
         break;
-      case 'BOOKMARK':
-        break;
-      case 'ERROR':
-        console.error('Error in update', update);
-        break;
-      default:
-        console.error('Unknown update type', update);
     }
 
     return {

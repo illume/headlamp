@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 import { useDispatch } from 'react-redux';
 import { isElectron } from '../../helpers/isElectron';
@@ -26,6 +25,7 @@ import {
 } from '../../plugin/clusterPreOpen';
 import { reloadPage, setPluginSettings } from '../../plugin/pluginsSlice';
 import { useTypedSelector } from '../../redux/hooks';
+import { useQuery, useRtkQueryStore } from '../../redux/queryAdapter';
 import { fetchStatelessClusterKubeConfigs } from '../../stateless';
 
 /** Preparation state for the active or requested destination cluster. */
@@ -70,7 +70,7 @@ export interface ClusterPreOpenState {
  */
 export function useClusterPreOpen(destinationClusters?: string[]): ClusterPreOpenState {
   const dispatch = useDispatch();
-  const client = useQueryClient();
+  const client = useRtkQueryStore();
   const activeCluster = useCluster();
   const activeClusters = useSelectedClusters();
   const cluster = destinationClusters ? destinationClusters[0] ?? null : activeCluster;

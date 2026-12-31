@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, waitFor } from '@testing-library/react';
 import { clusterFetch } from '../../lib/k8s/api/v2/fetch';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import { NamespacesAutocomplete } from './NamespacesAutocomplete';
 

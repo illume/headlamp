@@ -14,13 +14,11 @@
  * limitations under the License.
  */
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import React, { useEffect, useRef } from 'react';
 import { getCluster } from '../../../lib/cluster';
 import { KubeObject } from '../../../lib/k8s/KubeObject';
 import { KubeObjectClass } from '../../../lib/k8s/KubeObject';
-import { registerIdentityQueryClient } from '../../../lib/queryClient';
-import { getClusterIdentityGeneration } from '../../../lib/queryClient';
+import { skipToken, useQuery } from '../../../redux/queryAdapter';
 
 /** List of valid request verbs. See https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb. */
 const VALID_AUTH_VERBS = [
@@ -58,14 +56,13 @@ export interface AuthVisibleProps extends React.PropsWithChildren<{}> {
 /** A component that will only render its children if the user is authorized to perform the specified action on the given resource.
  * @param props The props for the component.
  */
+type AuthorizationResult = Awaited<ReturnType<KubeObject['getAuthorization']>>;
+
 export default function AuthVisible(props: AuthVisibleProps) {
   const { item, authVerb, subresource, namespace, onError, onAuthResult, children } = props;
   const { cluster: clusterProp } = props;
-  const queryClient = useQueryClient();
 
   const isAuthVerbValid = VALID_AUTH_VERBS.includes(authVerb);
-  useEffect(() => registerIdentityQueryClient(queryClient), [queryClient]);
-
   useEffect(() => {
     if (!isAuthVerbValid) {
       console.warn(`Invalid authVerb provided: "${authVerb}". Skipping authorization check.`);
@@ -77,8 +74,7 @@ export default function AuthVisible(props: AuthVisibleProps) {
   const itemNamespace = (item as KubeObject)?.getNamespace?.();
   const cluster = clusterProp ?? (item as KubeObject)?.cluster ?? getCluster();
 
-  const { data } = useQuery<any>({
-    enabled: !!item && isAuthVerbValid,
+  const { data, error: queryError } = useQuery<AuthorizationResult>({
     queryKey: [
       'authVisible',
       itemName,
@@ -86,40 +82,45 @@ export default function AuthVisible(props: AuthVisibleProps) {
       itemClass?.apiVersion,
       authVerb,
       subresource,
-      namespace,
+      namespace ?? itemNamespace,
       itemNamespace,
-      cluster,
+      cluster ?? '',
     ],
-    queryFn: async ({ signal }) => {
-      const identityGeneration = getClusterIdentityGeneration(cluster ?? '');
-      try {
-        const res = await item!.getAuthorization(
-          authVerb,
-          { subresource, namespace },
-          cluster ?? undefined
-        );
-        return res;
-      } catch (e: any) {
-        if (!signal.aborted && identityGeneration === getClusterIdentityGeneration(cluster ?? '')) {
-          onError?.(e);
-        }
-      }
-    },
+    queryFn:
+      item && itemClass && isAuthVerbValid
+        ? () =>
+            item.getAuthorization(
+              authVerb,
+              { subresource, namespace: namespace ?? itemNamespace },
+              cluster ?? undefined
+            )
+        : skipToken,
+    retry: false,
   });
 
-  const visible = data?.status?.allowed ?? false;
-  const hasReportedAuthorization = useRef(false);
+  const visible = queryError ? false : data?.status?.allowed ?? false;
+  const onErrorRef = useRef(onError);
+  const onAuthResultRef = useRef(onAuthResult);
 
   useEffect(() => {
-    if (data || hasReportedAuthorization.current) {
-      hasReportedAuthorization.current = true;
-      onAuthResult?.({
+    onErrorRef.current = onError;
+    onAuthResultRef.current = onAuthResult;
+  }, [onError, onAuthResult]);
+
+  useEffect(() => {
+    if (queryError) {
+      onErrorRef.current?.(queryError as Error);
+    }
+  }, [queryError]);
+
+  useEffect(() => {
+    if (data) {
+      onAuthResultRef.current?.({
         allowed: visible,
         reason: data?.status?.reason ?? '',
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [data, visible]);
 
   if (!isAuthVerbValid) {
     return null;

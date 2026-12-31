@@ -16,13 +16,13 @@
 
 // Initialize routes as at app startup, before Layout's sidebar imports.
 import '../../lib/router';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import nock from 'nock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAppUrl } from '../../helpers/getAppUrl';
 import { setConfig, setStatelessConfig } from '../../redux/configSlice';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import store from '../../redux/stores/store';
 import { storeStatelessClusterKubeconfig } from '../../stateless';
 import { TestContext } from '../../test';

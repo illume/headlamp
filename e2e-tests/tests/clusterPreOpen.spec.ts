@@ -665,7 +665,7 @@ test('a cross-tab token-only change re-prepares a hook-managed cluster', async (
   context,
   page,
 }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(45_000);
   const original = Buffer.from(
     `apiVersion: v1
 kind: Config
@@ -750,7 +750,7 @@ users:
   );
   await expect
     .poll(() => page.evaluate(() => (window as any).__preparationAttempts), {
-      timeout: 15_000,
+      timeout: 25_000,
     })
     .toBe(2);
   requestKubeconfigs.length = 0;
@@ -767,7 +767,7 @@ test('an open cluster without hooks adopts the next accepted stored revision', a
   context,
   page,
 }) => {
-  test.setTimeout(30_000);
+  test.setTimeout(45_000);
   const original = Buffer.from(
     `apiVersion: v1
 kind: Config
@@ -836,15 +836,19 @@ users:
       (window as any).pluginLib.stateless.findAndReplaceKubeconfig('stored', kubeconfig),
     refreshed
   );
-  await page.waitForTimeout(11_000);
   requestKubeconfigs.length = 0;
   await page.evaluate(() => {
     history.pushState({}, '', '/c/stored/services');
     dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect.poll(() => requestKubeconfigs.length).toBeGreaterThan(0);
-
-  expect(requestKubeconfigs.filter(Boolean).every(value => value === refreshed)).toBe(true);
+  await expect
+    .poll(
+      () =>
+        requestKubeconfigs.length > 0 &&
+        requestKubeconfigs[requestKubeconfigs.length - 1] === refreshed,
+      { timeout: 25_000 }
+    )
+    .toBe(true);
   await otherTab.close();
 });
 

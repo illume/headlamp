@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { createTheme, ThemeProvider } from '@mui/material/styles';
+import { ThemeProvider } from '@mui/material/styles';
 import { Meta, StoryFn } from '@storybook/react';
 import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
@@ -35,15 +35,12 @@ const AUTH_URL = `${API_BASE}/clusters/${CLUSTER_NAME}/apis/authorization.k8s.io
 // Store the initial path at module scope, so we can always restore to it
 const INITIAL_PATH = window.location.pathname;
 
-const theme = createTheme({
-  components: {
-    MuiButtonBase: {
-      defaultProps: {
-        disableRipple: true,
-      },
-    },
+const theme = createMuiTheme({ base: 'light', name: 'light' });
+theme.components!.MuiButtonBase = {
+  defaultProps: {
+    disableRipple: true,
   },
-});
+};
 const kubernetes138Theme = createMuiTheme({ base: 'light', name: 'light' });
 
 export default {

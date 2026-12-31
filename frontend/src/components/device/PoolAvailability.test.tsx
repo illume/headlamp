@@ -16,7 +16,6 @@
 
 import '../../i18n/config';
 import { ThemeProvider } from '@mui/material/styles';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +28,7 @@ import type {
 import ResourcePoolStatusRequest from '../../lib/k8s/resourcePoolStatusRequest';
 import ResourceSlice from '../../lib/k8s/resourceSlice';
 import { createMuiTheme } from '../../lib/themes';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import PoolAvailability from './PoolAvailability';
 import { RESOURCE_SLICE_DUMMY_DATA } from './storyHelper';

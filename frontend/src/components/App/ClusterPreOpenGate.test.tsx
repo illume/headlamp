@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render as testingRender, screen } from '@testing-library/react';
 import { ReactNode, useEffect, useState } from 'react';
 import { MemoryRouter, Route, useLocation } from 'react-router-dom';
@@ -28,6 +27,7 @@ import {
   releaseImportedClusterConnection,
   resetPreparedClusterConnections,
 } from '../../lib/preparedClusterConnection';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import type { UIPanel } from '../../redux/uiSlice';
 import ClusterLayout from './ClusterLayout';
 import { ClusterPreOpenState, useClusterPreOpen } from './useClusterPreOpen';

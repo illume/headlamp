@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
+import { useQuery } from '../../redux/queryAdapter';
 import { useSelectedClusters } from './api/v1/hooks';
 import { clusterFetch } from './api/v2/fetch';
 import {
@@ -24,7 +24,7 @@ import {
   useGatewayL4RouteAvailability,
 } from './gatewayL4RouteAvailability';
 
-vi.mock('@tanstack/react-query', () => ({
+vi.mock('../../redux/queryAdapter', () => ({
   useQuery: vi.fn(),
 }));
 vi.mock('./api/v1/hooks', () => ({

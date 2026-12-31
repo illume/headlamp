@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError } from '../../lib/k8s/api/v2/ApiError';
@@ -22,6 +21,7 @@ import * as apiFetch from '../../lib/k8s/api/v2/fetch';
 import { WebSocketManager } from '../../lib/k8s/api/v2/multiplexer';
 import CustomResourceDefinition from '../../lib/k8s/crd';
 import { KubeObject } from '../../lib/k8s/KubeObject';
+import { QueryClient, QueryClientProvider } from '../../redux/queryAdapter';
 import { TestContext } from '../../test';
 import { ClusterGroupErrorMessage } from '../cluster/ClusterGroupErrorMessage';
 import { CrInstanceList } from './CustomResourceInstancesList';

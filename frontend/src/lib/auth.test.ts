@@ -26,7 +26,7 @@ import { deleteTokens, getUserInfo, logout, setToken } from './auth';
 import { backendFetch } from './k8s/api/v2/fetch';
 import { canLogoutFromProvider } from './k8s/clusterAuthType';
 import { encodeClusterPath } from './oidcLogout';
-import { queryClient, resetAccessibleNamespaces } from './queryClient';
+import { resetAccessibleNamespaces, rtkQueryClient } from './queryClient';
 
 // Mock the dependencies
 vi.mock('./k8s/api/v2/fetch');
@@ -37,20 +37,24 @@ vi.mock('../redux/stores/store', () => ({
   },
 }));
 vi.mock('./k8s/clusterAuthType');
-vi.mock('./queryClient', () => ({
-  queryClient: {
+vi.mock('./queryClient', () => {
+  const client = {
     removeQueries: vi.fn(),
     invalidateQueries: vi.fn(),
     resetQueries: vi.fn(),
     cancelQueries: vi.fn(),
-  },
-  resetAccessibleNamespaces: vi.fn(),
-}));
+  };
+  return {
+    queryClient: client,
+    rtkQueryClient: client,
+    resetAccessibleNamespaces: vi.fn(),
+  };
+});
 
 const mockBackendFetch = vi.mocked(backendFetch);
 const mockStore = vi.mocked(store);
 const mockProviderLogout = vi.mocked(canLogoutFromProvider);
-const mockQueryClient = vi.mocked(queryClient);
+const mockQueryClient = vi.mocked(rtkQueryClient);
 
 describe('auth', () => {
   beforeEach(() => {
