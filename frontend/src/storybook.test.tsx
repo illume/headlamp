@@ -18,6 +18,7 @@ import { composeStories, type Meta, setProjectAnnotations, type StoryFn } from '
 import { act, cleanup, render as testingLibraryRender, waitFor } from '@testing-library/react';
 import { getWorker } from 'msw-storybook-addon';
 import path from 'path';
+import { setTimeout as delay } from 'timers/promises';
 import * as previewAnnotations from '../.storybook/preview';
 import { loadXtermWithSearch } from './components/common/loadXterm';
 import { resetWebSocketManagerForTesting } from './lib/k8s/api/v2/multiplexer';
@@ -56,19 +57,32 @@ const compose = (entry: StoryFile) => {
   }
 };
 
-function getAllStoryFiles() {
-  // Place the glob you want to match your story files
-  const storyFiles = Object.entries(
-    import.meta.glob<StoryFile>('./**/*.stories.tsx', {
-      eager: true,
-    })
-  );
+const shardCount = Number(process.env.HEADLAMP_STORYBOOK_SHARD_COUNT ?? 1);
+const shardIndex = Number(process.env.HEADLAMP_STORYBOOK_SHARD_INDEX ?? 0);
+if (
+  !Number.isInteger(shardCount) ||
+  shardCount < 1 ||
+  !Number.isInteger(shardIndex) ||
+  shardIndex < 0 ||
+  shardIndex >= shardCount
+) {
+  throw new Error(`Invalid Storybook shard ${shardIndex + 1}/${shardCount}`);
+}
 
-  return storyFiles.map(([filePath, storyFile]) => {
+const storyLoaders = Object.entries(import.meta.glob<StoryFile>('./**/*.stories.tsx')).filter(
+  (_, index) => index % shardCount === shardIndex
+);
+const storyFiles = await Promise.all(
+  storyLoaders.map(async ([filePath, loadStoryFile]) => {
+    const storyFile = await loadStoryFile();
     const storyDir = path.dirname(filePath);
     const componentName = path.basename(filePath).replace(/\.(stories|story)\.[^/.]+$/, '');
     return { filePath, storyFile, componentName, storyDir };
-  });
+  })
+);
+
+function getAllStoryFiles() {
+  return storyFiles;
 }
 
 // Recreate similar options to Storyshots. Place your configuration below
@@ -236,94 +250,109 @@ describe('Storybook Tests', () => {
             }
             worker.events.on('request:unhandled', onUnhandledRequest);
 
-            act(() => {
-              new Set([previewAnnotations.queryClient, ...getActiveQueryClients()]).forEach(
-                client => client.clear()
-              );
-            });
-            await act(async () => {
-              await story!.run();
-            });
-            if (story!.parameters?.storyshots?.waitForDynamicImports) {
-              await act(async () => {
-                await vi.dynamicImportSettled();
-              });
-            }
-
-            // There are a bunch of waterfall requests in the stories
-            // So to make sure all requests are sent we need to skip over some ticks
-            const tickSkipCount = 10;
-            for (let i = 0; i < tickSkipCount; i++) {
-              // Advance timers enough for stuff to appear
-              // but not too much that things like notifications/toasts are hidden
-              act(() => vi.advanceTimersByTime(100));
-              await act(() => new Promise(res => process.nextTick(res)));
-            }
-
-            // And now we make sure all the requests that have been sent have ended
-            await waitFor(() => {
-              if (requestsSent !== requestsEnded) {
-                throw new Error('waiting');
-              }
-            });
-
-            expect(
-              unhandledRequests,
-              'MSW: intercepted a request without a matching request handler. Please create a request handler for it'
-            ).toEqual([]);
-
-            await waitFor(() => {
-              if (previewAnnotations.queryClient.isFetching()) {
-                const pendingQueries = previewAnnotations.queryClient
-                  .getQueryCache()
-                  .findAll({ fetchStatus: 'fetching' });
-
-                throw new Error(
-                  'The react-query is still fetching following queries:\n' +
-                    pendingQueries
-                      .map((it, i) => String(i + 1) + ': ' + JSON.stringify(it.queryKey))
-                      .join('\n')
+            try {
+              act(() => {
+                new Set([previewAnnotations.queryClient, ...getActiveQueryClients()]).forEach(
+                  client => client.clear()
                 );
-              }
-            });
-
-            // RTK Query fulfillment updates Redux before React consumes the
-            // external-store notification. Flush that final render before
-            // serializing isolated story providers.
-            await act(async () => {
-              await Promise.resolve();
-            });
-
-            const waitForStoryState = story!.parameters?.storyshots?.waitForState;
-            if (waitForStoryState) {
-              await waitFor(waitForStoryState, {
-                timeout: story!.parameters?.storyshots?.waitForStateTimeout ?? 5000,
               });
+              await act(async () => {
+                await Promise.race([
+                  story!.run(),
+                  delay(5000).then(() => {
+                    throw new Error(`Story "${title} / ${name}" did not finish rendering`);
+                  }),
+                ]);
+              });
+              if (story!.parameters?.storyshots?.waitForDynamicImports) {
+                await act(async () => {
+                  await vi.dynamicImportSettled();
+                });
+              }
+
+              // There are a bunch of waterfall requests in the stories
+              // So to make sure all requests are sent we need to skip over some ticks
+              const tickSkipCount = 10;
+              for (let i = 0; i < tickSkipCount; i++) {
+                // Advance timers enough for stuff to appear
+                // but not too much that things like notifications/toasts are hidden
+                act(() => vi.advanceTimersByTime(100));
+                await act(() => new Promise(res => process.nextTick(res)));
+              }
+
+              vi.useRealTimers();
+
+              // And now we make sure all the requests that have been sent have ended
+              await waitFor(
+                () => {
+                  if (requestsSent !== requestsEnded) {
+                    throw new Error('waiting');
+                  }
+                },
+                { timeout: 5000 }
+              );
+
+              expect(
+                unhandledRequests,
+                'MSW: intercepted a request without a matching request handler. Please create a request handler for it'
+              ).toEqual([]);
+
+              await waitFor(
+                () => {
+                  const pendingQueries = getActiveQueryClients().flatMap(store =>
+                    store.isFetching()
+                      ? store.getQueryCache().findAll({ fetchStatus: 'fetching' })
+                      : []
+                  );
+                  if (pendingQueries.length > 0) {
+                    throw new Error(
+                      'The RTK Query is still fetching following queries:\n' +
+                        pendingQueries
+                          .map((it, i) => String(i + 1) + ': ' + JSON.stringify(it.queryKey))
+                          .join('\n')
+                    );
+                  }
+                },
+                { timeout: 5000 }
+              );
+
+              // RTK Query fulfillment updates Redux before React consumes the
+              // external-store notification. Flush that final render before
+              // serializing isolated story providers.
+              await act(async () => {
+                await Promise.resolve();
+              });
+
+              const waitForStoryState = story!.parameters?.storyshots?.waitForState;
+              if (waitForStoryState) {
+                await waitFor(waitForStoryState, {
+                  timeout: story!.parameters?.storyshots?.waitForStateTimeout ?? 5000,
+                });
+              }
+
+              // Put snapshot next to the story
+              const snapshotPath = path.join(
+                storyDir,
+                options.snapshotsDirName,
+                `${componentName}.${name}${options.snapshotExtension}`
+              );
+
+              // Get rid of random id's in the ouput
+              replaceUseId(document);
+
+              document.body.removeAttribute('style');
+
+              await expect(document.body).toMatchFileSnapshot(snapshotPath);
+            } finally {
+              worker.events.removeListener('request:start', onStart);
+              worker.events.removeListener('request:end', onEnd);
+              worker.events.removeListener('request:unhandled', onUnhandledRequest);
+              story = undefined;
+              composedStory = undefined;
+              entry.story = undefined;
             }
-
-            // Cleanup listeners
-            worker.events.removeListener('request:start', onStart);
-            worker.events.removeListener('request:end', onEnd);
-            worker.events.removeListener('request:unhandled', onUnhandledRequest);
-
-            // Put snapshot next to the story
-            const snapshotPath = path.join(
-              storyDir,
-              options.snapshotsDirName,
-              `${componentName}.${name}${options.snapshotExtension}`
-            );
-
-            // Get rid of random id's in the ouput
-            replaceUseId(document);
-
-            document.body.removeAttribute('style');
-
-            await expect(document.body).toMatchFileSnapshot(snapshotPath);
-            story = undefined;
-            composedStory = undefined;
-            entry.story = undefined;
           },
-          timeout
+          timeout ?? 15_000
         );
       });
     });

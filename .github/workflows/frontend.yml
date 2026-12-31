@@ -93,8 +93,15 @@ jobs:
           make frontend-i18n-check
 
   storybook:
-    name: storybook snapshots
+    name: storybook snapshots (${{ matrix.shard }})
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      HEADLAMP_STORYBOOK_SHARD_COUNT: 8
+      HEADLAMP_STORYBOOK_SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
