@@ -109,7 +109,7 @@ jobs:
         run: make frontend-install
 
       - name: Run Storybook snapshots
-        run: cd frontend && npm test -- --run src/storybook.test.tsx
+        run: cd frontend && npm run test:storybook-snapshots
 
   build:
     name: build

@@ -158,13 +158,17 @@ describe('Storybook Tests', () => {
   beforeAll(async () => {
     await loadXtermWithSearch();
   });
-  afterEach(() => {
-    cleanup();
+  afterEach(async () => {
+    await act(async () => {
+      cleanup();
+      await Promise.resolve();
+    });
     getActiveQueryClients().forEach(client => client.clear());
     resetWebSocketManagerForTesting();
     resetWebSocketsForTesting();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    (globalThis as typeof globalThis & { gc?: () => void }).gc?.();
   });
 
   getAllStoryFiles().forEach(({ storyFile, componentName, storyDir }) => {
@@ -179,7 +183,7 @@ describe('Storybook Tests', () => {
     describe(title, () => {
       const stories = Object.entries(compose(storyFile)).map(([name, story]) => ({
         name,
-        story,
+        story: story as typeof story | undefined,
       }));
 
       if (stories.length <= 0) {
@@ -188,13 +192,17 @@ describe('Storybook Tests', () => {
         );
       }
 
-      stories.forEach(({ name, story }) => {
-        if (story.parameters?.storyshots?.disable) return;
+      stories.forEach(entry => {
+        const { name } = entry;
+        let composedStory = entry.story;
+        if (!composedStory || composedStory.parameters?.storyshots?.disable) return;
+        const timeout = composedStory.parameters?.storyshots?.timeout;
+        let story: typeof composedStory | undefined = composedStory;
 
         test(
           name,
           async () => {
-            if (story.parameters?.storyshots?.fakeAnimationFrames) {
+            if (story!.parameters?.storyshots?.fakeAnimationFrames) {
               vi.useFakeTimers({
                 toFake: [
                   'Date',
@@ -234,9 +242,9 @@ describe('Storybook Tests', () => {
               );
             });
             await act(async () => {
-              await story.run();
+              await story!.run();
             });
-            if (story.parameters?.storyshots?.waitForDynamicImports) {
+            if (story!.parameters?.storyshots?.waitForDynamicImports) {
               await act(async () => {
                 await vi.dynamicImportSettled();
               });
@@ -279,9 +287,18 @@ describe('Storybook Tests', () => {
               }
             });
 
-            const waitForStoryState = story.parameters?.storyshots?.waitForState;
+            // RTK Query fulfillment updates Redux before React consumes the
+            // external-store notification. Flush that final render before
+            // serializing isolated story providers.
+            await act(async () => {
+              await Promise.resolve();
+            });
+
+            const waitForStoryState = story!.parameters?.storyshots?.waitForState;
             if (waitForStoryState) {
-              await waitFor(waitForStoryState);
+              await waitFor(waitForStoryState, {
+                timeout: story!.parameters?.storyshots?.waitForStateTimeout ?? 5000,
+              });
             }
 
             // Cleanup listeners
@@ -302,8 +319,11 @@ describe('Storybook Tests', () => {
             document.body.removeAttribute('style');
 
             await expect(document.body).toMatchFileSnapshot(snapshotPath);
+            story = undefined;
+            composedStory = undefined;
+            entry.story = undefined;
           },
-          story.parameters?.storyshots?.timeout
+          timeout
         );
       });
     });
